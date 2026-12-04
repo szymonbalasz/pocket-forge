@@ -10,7 +10,7 @@
 | Gate MCP | — | — | **closed (#67)**: D1 A, D2 A+, rest accepted, ADR 0005, deps hyper/hyper-util/getrandom | — |
 | Step 0: consolidate (MCP spec + PRJ/RGN/EXP/GEN/REF/schema amendments) | — | merged (7be5c5c) | done: FR-MCP-28/29, FR-PRJ-60–65, FR-RGN-47–54, FR-EXP-34–35, FR-GEN-37–39, FR-REF-30 | owner sets MCP `complete` |
 | Slice 1: seam (pf-mcp, deps, bridge, Settings, read tools, mcp:call) | `build-mcp-seam` (hc) | `build/mcp-seam` | building | merge, then 3/4/6 |
-| Slice 2: core amendments (spend confirm, guards, project_id, events, mcp_image_get) | `build-mcp-core` (hc) | `build/mcp-core` | building | merge, then 3–6 |
+| Slice 2: core amendments (spend confirm, guards, project_id, events, mcp_image_get) | — | merged (504479d) | done, CI green | — |
 | Owner probe | orchestrator (owner asked) | — | **PASS**: one long-lived Claude Code session (stream-json); turn 1 app closed → "isn't running"; app started; turn 2 same session, no `/mcp` → app_info answered | slice 1 |
 
 
@@ -49,6 +49,7 @@
 
 ## Integrator rulings (MCP phase)
 - R113: herdr isn't running this session, so worktrees are plain `git worktree add` under the herdr worktrees folder (`pocket-forge/<agent>`), not `../pocket-forge-wt/`, because that folder is inside the session's allowed working directories. Sub-agents run as background agents of the orchestrator session.
+- R122: slice 2 calls: `rgn_confirm_request` returns `{outcome: approved|declined|timeout, request_id}` (pf-mcp maps declined/timeout to `confirm_declined`/`confirm_timeout`); no needs → approved without a dialog; `over_cap` → `over_spend_cap`, no dialog; a show answered "opened" while another project is open → refused `owner_cancelled`; `mcp_image_get` requires `project_id`; a late answer → `unknown_id(request_id)`; the 5 new commands also appended to `app_commands.rs` + `capabilities/default.json` (the ACL test requires it); `head_revision` optional in the TS Events map; the agent dialog waits only behind Radix dialogs/alert dialogs. FR-RGN-48's taskbar flash (`core:window:allow-request-user-attention` capability) goes to slice 5 with the orchestrator's OK.
 - R121: seam picks: `httpdate` (transitive, non-optional with hyper `server`) counts as covered by #67; no `http-body-util` (frame reads, `String` bodies); `pf-mcp` row in `scripts/check.mjs`; the classification list names slice 2's commands up front; `project_get` also calls `rgn_iterations_list` for its active job (Appendix A row gains it); pf-core gains `mcp.rs` (runtime status + on/off switch), a `settings.json` `mcp` section, a Core field and `data_dir_from_env()` in context.rs.
 - R120: pf-mcp may enable hyper `server`+`client`+`http1` and tokio `net`/`rt`/`time`/`sync`: all already compiled via `reqwest`, no new crates. #67's "not tokio net" meant the named-pipe transport, not TCP.
 - R119: slices 1 and 2 run in parallel (slice 2's core work doesn't need pf-mcp); `mcp:activity` / `mcp:status` and the second event sink move to slice 1. Agents run as interactive Claude Code sessions in hc terminals (`--permission-mode auto`), worktrees as in R113.
