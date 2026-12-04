@@ -5,7 +5,7 @@
 | Task | Agent | Branch | State | Next |
 |---|---|---|---|---|
 | Spec: mcp-endpoint (MCP) | `spec-mcp-endpoint` | `spec/mcp-endpoint` | claimed | review |
-| Spike: MCP transport on Windows | `spike-mcp-transport` | `spike/mcp-transport` | running | findings + proposed ADR feed the spec |
+| Spike: MCP transport on Windows | — | `spike/mcp-transport` (local, code never merged) | done: pick stdio bridge (`--mcp-stdio`) + lock file + per-launch token; docs commit 32a7e9f goes in via the spec branch | — |
 | Review: MCP spec | `review-mcp` | — | waiting on the spec | gate-mcp.md |
 
 
