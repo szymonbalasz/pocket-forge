@@ -44,6 +44,7 @@
 
 ## Integrator rulings (MCP phase)
 - R113: herdr isn't running this session, so worktrees are plain `git worktree add` under the herdr worktrees folder (`pocket-forge/<agent>`), not `../pocket-forge-wt/`, because that folder is inside the session's allowed working directories. Sub-agents run as background agents of the orchestrator session.
+- R115: the owner probe drops the default-data-dir check (the spike exe must not touch real app data); it moves to the owner's final check with the real build.
 - R114: the spec agent may edit the spike's `proposed-mcp-transport.md` to align option letters and terms with the spec (the spike is finished). OQ-MCP-26 (dependencies) keeps no pick, as the owner asked.
 
 ## Pending owner decisions

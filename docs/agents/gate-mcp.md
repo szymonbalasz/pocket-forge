@@ -6,7 +6,7 @@
 
 | Item | Summary | Review verdict |
 |---|---|---|
-| [mcp-endpoint spec](../specs/mcp-endpoint.md) (MCP, 33 OQs) | An agent in another repo drives the running app through curated tools: projects, models and controls, New image and Region edit jobs (masks as the painted mask or shapes), candidate images, pick/accept, export. Every tool adapts a core command. The window follows each step through core events; `project_show` asks the window to switch projects through its own guards. The prompt you're typing is never written by the agent. | First pass: ready after fixes (2 data, 3 money, 1 locking). All 12 fixed (bf6f943). Every spot-checked code claim held. |
+| [mcp-endpoint spec](../specs/mcp-endpoint.md) (MCP, 33 OQs) | An agent in another repo drives the running app through curated tools: projects, models and controls, New image and Region edit jobs (masks as the painted mask or shapes), candidate images, pick/accept, export. Every tool adapts a core command. The window follows each step through core events; `project_show` asks the window to switch projects through its own guards. The prompt you're typing is never written by the agent. | First pass: ready after fixes (2 data, 3 money, 1 locking). The spec agent applied all 12 (bf6f943); a re-review of that diff is running and I'll add its verdict here. Every spot-checked code claim held. |
 | [Transport spike](../research/mcp-transport.md) + [proposed ADR](../architecture/adr/proposed-mcp-transport.md) | Both an in-app HTTP endpoint and a stdio bridge worked end to end from `claude -p` in a folder outside the repo. The bridge also lists its tools while the app is closed, answers "isn't running", and picks the app up when it starts later, with no reconnect. A GUI-subsystem exe works as a stdio server (measured). | ADR aligned with the spec (R114). The interactive-session check is left to your probe. |
 | Live-preview audit (spec Appendix B) | **Already follow core events:** jobs, candidates, star, discard, accept, History, packs, spend. **Don't follow yet:** the open project, the base image after a pick, project folders, Home, exports. The draft, mask, region and undo stack stay the window's. Closing the gap is slice 2 (core) + slice 5 (UI). | Confirmed by the review |
 
@@ -24,10 +24,13 @@ Today a submit carries its own "confirmed" flag, so an agent could approve its o
 
 **D2: Can you see the agent's prompt before you take over?** (OQ-MCP-10)
 
+Today the window shows a job's prompt nowhere outside the panel: chips and results show status, cost and images only. Each job records its final prompt, model and controls on disk.
+
 | Option | Tradeoff |
 |---|---|
-| **A. Tools never write your draft. Each agent job records its prompt, model and controls, shown on the job and the result as usual. To take over, press Retry on the agent's job: that fills your panel with its inputs.** | No race with what you're typing. The panel shows the agent's prompt only after Retry. |
-| B. A plus a `panel_fill` tool that pushes the agent's prompt, model and controls into the visible panel as a normal edit | You see the prompt in the panel live, but the agent can then overwrite text you're typing, and it bends #58's "only the user's click puts a prompt in" |
+| A. Tools never write your draft. To see or take over an agent's job, press Retry on it: that fills your panel with its inputs (FR-RGN-21) | No race with what you're typing, but until Retry you can't see what the agent asked for |
+| **A+. As A, plus a read-only "Final prompt (as sent)", model and controls in the agent job's chip tooltip and result details** (my addition; small, in slice 5) | You see the agent's prompt live without it touching your panel. One more read-only view |
+| B. A plus a `panel_fill` tool that pushes the agent's prompt, model and controls into the visible panel as a normal edit | The prompt sits in your panel live, but the agent can overwrite text you're typing, and it bends #58's "only the user's click puts a prompt in" |
 
 ## Accept the remaining picks as written
 
@@ -42,7 +45,7 @@ Today a submit carries its own "confirmed" flag, so an agent could approve its o
 | OQ-MCP-06, 07 | A curated tool list (spec Appendix A) with hand-written schemas and a test that each example input maps onto the core command. Credentials tools are never exposed; any unclassified command fails the build |
 | OQ-MCP-08 | New lib crate `crates/pf-mcp` (no Tauri dependency): `app → pf-mcp → pf-core` |
 | OQ-MCP-30 | The in-app listener doesn't conflict with #3: it starts and stops with the app, and you manage nothing |
-| **OQ-MCP-26 dependencies** | My recommendation for your approval: **`hyper` (server features) + `hyper-util`** for the bridge-to-app HTTP leg (both already in the lock file via `reqwest`), and **`getrandom`** for the token (already in the lock file). **Not** `rmcp`: the tool protocol needed is four JSON-RPC methods on approved `serde_json`, and ADR 0001 notes rmcp is 0.x (it also brings `axum` and `schemars`). **Not** `schemars` (OQ-MCP-07 A), `tiny_http` (new) or tokio `net` (only for a named pipe) |
+| **OQ-MCP-26 dependencies** | My recommendation for your approval: **`hyper` (server features) + `hyper-util`** for the bridge-to-app HTTP leg (both already in the lock file via `reqwest`), and **`getrandom`** for the token (already in the lock file). **Not** `rmcp`: the tool protocol needed is four JSON-RPC methods on approved `serde_json`, and ADR 0001 notes rmcp is 0.x (it brings `schemars`, and usually `axum`). **Not** `schemars` (OQ-MCP-07 A), `tiny_http` (new) or tokio `net` (only for a named pipe) |
 | OQ-MCP-11 | `project_show`: the window opens the project through its own save/close guards; the tool waits for the outcome |
 | OQ-MCP-12, 13 | A status-bar segment "Agent connected" with a tooltip; agent jobs carry `origin: agent` and an `agent` badge on their chip |
 | OQ-MCP-14 | Agent actions aren't on your Ctrl+Z stack; History restore undoes them. An agent pick over patch layers shows the usual notice with Undo |
@@ -53,8 +56,9 @@ Today a submit carries its own "confirmed" flag, so an agent could approve its o
 | OQ-MCP-19–22 | Accept the PRJ, RGN, EXP and GEN amendments listed there (events, optional `project_id`, `origin`, the confirm request, mask shapes, `mcp.enabled`) |
 | OQ-MCP-24 | Glossary: add *Agent*, *MCP endpoint*, *Tool*, *Bridge*, *Endpoint file* |
 | OQ-MCP-28 | Exports go to `exports/` only; the agent copies the file with its own tools |
+| Tool list vs your phase 2 proposal | No `retry` tool: the agent just submits again with new inputs, and Retry stays your button (D2). No `retune` tool in v1: re-tune stays in the window. Say if you want `retune` in slice 4 |
 | All other OQ-MCP picks | As written |
-| Integrator rulings | R113 (worktree location without herdr), R114 (the spec agent aligned the spike's ADR) |
+| Integrator rulings | R113 (worktree location without herdr), R114 (the spec agent aligned the spike's ADR), R115 (probe scope) |
 
 ## Non-blocking defaults I'll keep unless you object
 
@@ -68,6 +72,7 @@ Today a submit carries its own "confirmed" flag, so an agent could approve its o
 
 - **R113:** without herdr, worktrees sit in the herdr worktrees folder, not `../pocket-forge-wt/`, because that folder is inside this session's allowed directories.
 - **R114:** the spec agent aligned the spike's ADR (option letters, terms, off by default) with the spec.
+- **R115:** the owner probe no longer covers the default data dir: the spike exe must not touch your real app data. That check moves to step 8 with the real build; the spec's §13 follows at consolidation.
 - After the gate I update the feature-tiers row (cite #66), the specs index, AGENTS §9 (layout, direction line, `PF_MCP`, `mcp:call`) and `check-crate-deps.mjs` (OQ-MCP-25).
 - The install script renames the old exe before copying (a connected bridge locks it). That's the out-of-repo script's job; it already does this.
 
@@ -83,11 +88,12 @@ The installed app on its default data dir and the final `claude mcp add` line ar
 
 | # | Slice | Who | Shared files | Depends on |
 |---|---|---|---|---|
-| 1 | **Seam:** approved deps, `crates/pf-mcp`, `--mcp-stdio`, endpoint file + token + loopback listener, Settings toggle, tool-registry adapter, read-only tools `app_status`, `projects_list`, `project_get`, `scripts/mcp-call.mjs` (`corepack pnpm mcp:call`) | 1 builder, alone | root `Cargo.toml`, `package.json`, `app/src-tauri` Cargo + `lib.rs`, crate-deps check, CI job (orchestrator-owned; I lock them for this branch) | your answers + the probe |
+| 0 | **Consolidate:** apply your answers to the spec; amend PRJ, RGN, EXP, GEN and the manifest schema per OQ-MCP-19–22 (one docs agent, one branch); I add the glossary terms, number ADR 0005, update AGENTS §9, the tiers row and the specs index. You then set the spec to `complete` | docs agent + me | glossary, ADRs, AGENTS §9 (orchestrator) | your answers |
+| 1 | **Seam:** approved deps, `crates/pf-mcp`, `--mcp-stdio`, endpoint file + token + loopback listener, Settings toggle, tool-registry adapter, read-only tools `app_status`, `projects_list`, `project_get`, `scripts/mcp-call.mjs` (`corepack pnpm mcp:call`) | 1 builder, alone | root `Cargo.toml`, `package.json`, `app/src-tauri` Cargo + `lib.rs`, crate-deps check, CI job (orchestrator-owned; I lock them for this branch) | 0 complete + the probe |
 | 2 | **All core amendments:** confirm request/answer + window dialog, `mcp_image_get`, `origin`, `job_pending`, `drop_patches`, `project_id` on the listed commands, the new events, `project_show` core side | 1 builder, alone | command registry (append), manifest schema (`extra.origin`, add only) | 1 merged |
-| 3 | Generate tools (estimate, submit, wait, cancel, image view, pick, star, discard, retry) | builder | none (one module in pf-mcp) | 2 merged |
-| 4 | Region-edit tools (fit, mask shapes, estimate, submit, accept, star, discard, retune) | builder | none (RGN draft field: add only) | 2 merged |
-| 5 | Window follows (UI only): reload on a foreign head, show requests, dialog queue, folder/library events, agent exports, status segment, badge | builder | UI feature registry (append) | 2 merged |
+| 3 | Generate tools (models, capabilities, helpers, references, estimate, submit, wait, cancel, image view, pick, star, discard) | builder | none (one module in pf-mcp) | 2 merged |
+| 4 | Region-edit tools (fit, mask shapes, estimate, submit, accept) | builder | none (RGN draft field: add only) | 2 merged |
+| 5 | Window follows (UI only): reload on a foreign head, show requests, dialog queue, folder/library events, agent exports, status segment, badge, the agent job's prompt tooltip if D2 = A+ | builder | UI feature registry (append) | 2 merged |
 | 6 | Library, project, reference and export tools | builder | none | 2 merged |
 | 7 | Walkthrough on a dev build: a test agent calls tools with `mcp:call`, screenshots the window following | test agent | none | 3–6 merged |
 | 8 | Your check: run the `claude mcp add` line from Settings, then a Claude Code session in your VTT repo generates on the fake provider and you watch it appear; once more against the installed app on its default data dir | you | — | 7 |
