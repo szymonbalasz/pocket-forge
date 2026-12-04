@@ -4,7 +4,7 @@
 
 | Task | Agent | Branch | State | Next |
 |---|---|---|---|---|
-| Spec: mcp-endpoint (MCP) | `spec-mcp-endpoint` | `spec/mcp-endpoint` | in-review; applying review fixes | gate-mcp.md |
+| Spec: mcp-endpoint (MCP) | — | merged (47cc00b) | in-review; review fixes applied | owner gate: [gate-mcp.md](gate-mcp.md) |
 | Spike: MCP transport on Windows | — | `spike/mcp-transport` (local, code never merged) | done: pick stdio bridge (`--mcp-stdio`) + lock file + per-launch token; docs commit 32a7e9f goes in via the spec branch | — |
 | Review: MCP spec | — | — | done: ready after fixes (12 items; 2 data, 3 money) | — |
 
@@ -47,6 +47,7 @@
 - R114: the spec agent may edit the spike's `proposed-mcp-transport.md` to align option letters and terms with the spec (the spike is finished). OQ-MCP-26 (dependencies) keeps no pick, as the owner asked.
 
 ## Pending owner decisions
+- **Gate MCP** ([gate-mcp.md](gate-mcp.md)): D1 agent spend, D2 agent prompt in the panel, accept the rest (incl. ADR 0005, deps), owner probe
 - OQ-IMG-12: file the image-webp bug upstream? (not urgent)
 
 ## Integrator rulings (since last gate)
