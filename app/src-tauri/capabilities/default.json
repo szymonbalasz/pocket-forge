@@ -124,6 +124,8 @@
     "allow-library-trash-restore",
     "allow-export-file",
     "allow-export-save-default",
-    "allow-reveal-in-explorer"
+    "allow-reveal-in-explorer",
+    "allow-mcp-settings-get",
+    "allow-mcp-settings-set"
   ]
 }

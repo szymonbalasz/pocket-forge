@@ -64,6 +64,8 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - run: cargo fmt --all --check
       - run: node scripts/check-crate-deps.mjs
+      # FR-MCP-50: the mcp:call script against a stand-in bridge.
+      - run: node --test scripts/mcp-call.test.mjs
 
   rust:
     name: Rust ${{ matrix.crate }} (clippy + tests)
@@ -73,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        crate: [pf-core, pf-imaging, pf-provider, pf-chat]
+        crate: [pf-core, pf-imaging, pf-provider, pf-chat, pf-mcp]
     steps:
       - uses: actions/checkout@v4
       - name: Rust toolchain (rust-toolchain.toml)

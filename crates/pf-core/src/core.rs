@@ -72,6 +72,8 @@ pub struct Core {
     pub refs: crate::references::RefSession,
     /// The prompt chat's memory (PRM slice 5): its own locks, never the state lock in a turn.
     pub chat: crate::prompt::chat::ChatRuntime,
+    /// The MCP endpoint's status and switch (FR-MCP-02, 08): its own locks, never the state lock.
+    pub mcp: crate::mcp::McpRuntime,
 }
 
 impl Core {
@@ -101,6 +103,7 @@ impl Core {
             create_lock: Mutex::new(()),
             refs: Default::default(),
             chat: Default::default(),
+            mcp: Default::default(),
         })
     }
 

@@ -17,6 +17,8 @@ tauri-build.workspace = true
 
 [dependencies]
 pf-core.workspace = true
+# The MCP endpoint and the --mcp-stdio bridge (#66, ADR 0005).
+pf-mcp.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
 # Native open dialogs for + New, Add… and the library root (#53).

@@ -95,6 +95,14 @@ export async function mockCore(page: Page, seed: MockSeed = defaultSeed): Promis
         warnings: [],
       }),
       app_ready: () => null,
+      // MCP slice 1: Settings → Agent connections, off.
+      mcp_settings_get: () => ({
+        enabled: false,
+        serving: false,
+        connections: 0,
+        setup_command:
+          'claude mcp add forge-dev --scope user -e PF_DATA_DIR=C:/pf-e2e/data -- "<copy-of-the-exe>" --mcp-stdio',
+      }),
       provider_status: () => ({ mode: 'fake', configured: true, connectivity: 'ok' }),
       edt_image_open: () => ({
         key: 'k1',

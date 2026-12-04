@@ -150,6 +150,8 @@ tauri_commands! {
     export_file => c::ExportFile,
     export_save_default => c::ExportSaveDefault,
     reveal_in_explorer => c::RevealInExplorer,
+    mcp_settings_get => c::McpSettingsGet,
+    mcp_settings_set => c::McpSettingsSet,
 }
 
 #[cfg(test)]

@@ -117,6 +117,8 @@ pub const APP_COMMANDS: &[&str] = &[
     "export_file",
     "export_save_default",
     "reveal_in_explorer",
+    "mcp_settings_get",
+    "mcp_settings_set",
     "app_ready",
     "prm_chat_login",
     "app_close_guard",

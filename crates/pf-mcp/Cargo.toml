@@ -1,0 +1,27 @@
+[package]
+name = "pf-mcp"
+description = "Pocket Forge MCP endpoint (#66, ADR 0005): tool registry over core commands, loopback listener, endpoint file, stdio bridge. No Tauri dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pf-core.workspace = true
+# #67: the per-launch token (FR-MCP-04).
+getrandom.workspace = true
+# #67, R120: loopback HTTP/1.1 between the bridge and the app.
+hyper.workspace = true
+hyper-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# R120: TCP and a current-thread runtime for hyper; every feature here is already in the lock graph.
+tokio = { workspace = true, features = ["net", "rt", "time", "sync"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

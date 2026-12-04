@@ -1510,6 +1510,11 @@ pub use crate::generate::commands::{
     GenJobSubmit, GenSizeFitCmd,
 };
 
+// ---------------------------------------------------------------- MCP endpoint
+
+/// MCP slice 1 (mcp-endpoint §9): Agent connections in Settings.
+pub use crate::mcp::{McpSettingsGet, McpSettingsSet};
+
 // ---------------------------------------------------------------- registry (append-only)
 
 /// A registry row: command name → JSON adapter.
@@ -1634,6 +1639,8 @@ registry![
     ExportFile,
     ExportSaveDefault,
     RevealInExplorer,
+    McpSettingsGet,
+    McpSettingsSet,
 ];
 
 #[cfg(test)]

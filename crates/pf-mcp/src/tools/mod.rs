@@ -1,0 +1,251 @@
+//! The curated tool table (Appendix A, OQ-MCP-06). **Append-only, one module per build slice**:
+//! slice 1 is [`read`]; slices 3, 4 and 6 add their own modules and one line each to [`all`] and
+//! [`SOURCES`]. A tool maps its input, runs core commands through the [`Adapter`] in a fixed
+//! order and shapes the output (FR-MCP-01); rules that decide outcomes stay in the core.
+
+pub mod read;
+
+use std::time::Instant;
+
+use serde_json::{Value, json};
+
+use crate::adapter::{Adapter, CoreApi, ToolError};
+use crate::events::EventHub;
+use crate::schema;
+
+/// One image content in a tool result (only `image_view` returns one, FR-MCP-14, 30).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Image {
+    pub data_b64: String,
+    pub mime_type: &'static str,
+}
+
+/// A tool's result: compact JSON (an object), and at most one image.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolOutput {
+    pub structured: Value,
+    pub image: Option<Image>,
+}
+
+impl ToolOutput {
+    pub fn json(structured: Value) -> Self {
+        ToolOutput {
+            structured,
+            image: None,
+        }
+    }
+}
+
+/// What a tool's `run` gets.
+pub struct ToolCx<'a> {
+    pub core: Adapter<'a>,
+    /// Core events, for tools that wait on them (`job_wait`, `export_run`; OQ-MCP-23).
+    pub events: &'a EventHub,
+}
+
+pub type RunFn = fn(&ToolCx<'_>, &Value) -> Result<ToolOutput, ToolError>;
+
+/// A row of the tool table.
+pub struct Tool {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// Hand-written JSON Schema of the arguments (OQ-MCP-07 A).
+    pub schema: fn() -> Value,
+    /// The core commands it may run (FR-MCP-10 checks them against [`crate::classify`]).
+    pub commands: &'static [&'static str],
+    pub run: RunFn,
+}
+
+/// Every tool, in table order.
+pub fn all() -> impl Iterator<Item = &'static Tool> {
+    [read::TOOLS].into_iter().flatten()
+}
+
+pub fn find(name: &str) -> Option<&'static Tool> {
+    all().find(|t| t.name == name)
+}
+
+/// The tool modules' sources, for the test that only the adapter adds the origin field (FR-MCP-17).
+pub const SOURCES: &[(&str, &str)] = &[
+    ("tools/mod.rs", include_str!("mod.rs")),
+    ("tools/read.rs", include_str!("read.rs")),
+];
+
+/// `tools/list` entries.
+pub fn list() -> Value {
+    Value::Array(
+        all()
+            .map(|t| json!({"name": t.name, "description": t.description, "inputSchema": (t.schema)()}))
+            .collect(),
+    )
+}
+
+/// Runs a tool: the schema check, then the tool (FR-MCP-11). Emits `mcp:activity{tool, ok, at}`
+/// and logs tool, outcome and duration (FR-MCP-15); never arguments or the token.
+pub fn call(
+    core: &dyn CoreApi,
+    events: &EventHub,
+    tool: &Tool,
+    args: &Value,
+) -> Result<ToolOutput, ToolError> {
+    let t0 = Instant::now();
+    let result = schema::check(&(tool.schema)(), args).and_then(|()| {
+        let cx = ToolCx {
+            core: Adapter::new(core),
+            events,
+        };
+        (tool.run)(&cx, args)
+    });
+    let ok = result.is_ok();
+    let code = result.as_ref().err().map(|e| e.code.as_str());
+    tracing::info!(
+        tool = tool.name,
+        ok,
+        code,
+        ms = t0.elapsed().as_millis() as u64,
+        "MCP tool call"
+    );
+    core.emit(
+        "mcp:activity",
+        json!({"tool": tool.name, "ok": ok, "at": core.now()}),
+    );
+    result
+}
+
+/// FR-MCP-12: the one code for "that project isn't the one open in the window", with the open
+/// project's id and name (or `null`).
+pub fn project_not_open(open: Option<(&Value, &Value)>) -> ToolError {
+    let detail = match open {
+        Some((id, name)) => json!({"open": {"project_id": id, "name": name}}),
+        None => json!({"open": null}),
+    };
+    let message = match open.and_then(|(_, n)| n.as_str()) {
+        Some(name) => format!("that project isn't open; the window has {name:?} open"),
+        None => "that project isn't open; the window has no project open".into(),
+    };
+    ToolError::new("project_not_open", message).with_detail(detail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapter::tests::Stub;
+
+    /// Appendix A's tool names. `tools/list` grows to exactly these as slices 3, 4 and 6 land.
+    pub const APPENDIX_A: &[&str] = &[
+        "app_status",
+        "projects_list",
+        "project_get",
+        "project_show",
+        "project_create_empty",
+        "project_create_from_images",
+        "project_folder_list",
+        "project_folder_add",
+        "revisions_list",
+        "iterations_list",
+        "models_list",
+        "model_capabilities",
+        "prompt_helpers_list",
+        "references_list",
+        "generate_estimate",
+        "generate_submit",
+        "region_fit",
+        "region_edit_estimate",
+        "region_edit_submit",
+        "job_wait",
+        "job_cancel",
+        "image_view",
+        "candidate_star",
+        "candidate_discard",
+        "candidate_accept",
+        "candidate_pick",
+        "export_plan",
+        "export_run",
+        "export_file",
+    ];
+
+    #[test]
+    fn fr_mcp_10_tools_list_holds_appendix_a_tools_with_descriptions_and_schemas() {
+        let listed = list();
+        let names: Vec<&str> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        let mut unique = names.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), names.len(), "tool names are unique");
+        for t in listed.as_array().unwrap() {
+            let name = t["name"].as_str().unwrap();
+            assert!(
+                APPENDIX_A.contains(&name),
+                "{name} isn't an Appendix A tool"
+            );
+            assert!(
+                t["description"].as_str().is_some_and(|d| d.len() > 10),
+                "{name}"
+            );
+            assert_eq!(t["inputSchema"]["type"], "object", "{name}");
+            assert_eq!(t["inputSchema"]["additionalProperties"], false, "{name}");
+        }
+        for slice_1 in ["app_status", "projects_list", "project_get"] {
+            assert!(names.contains(&slice_1), "slice 1 lists {slice_1}");
+        }
+    }
+
+    #[test]
+    fn fr_mcp_15_each_call_emits_activity_with_tool_ok_and_time() {
+        let stub = Stub::default();
+        let hub = EventHub::default();
+        let tool = find("projects_list").unwrap();
+        call(&stub, &hub, tool, &json!({"section": "maps"})).unwrap_err();
+        // The stub answers `{}` where a list is expected: the tool fails, and says so.
+        *stub.reply.lock().unwrap() = Some(Ok(json!([])));
+        call(&stub, &hub, tool, &json!({"section": "maps"})).unwrap();
+        call(&stub, &hub, tool, &json!({"section": "dungeons"})).unwrap_err();
+        let events = stub.events.lock().unwrap();
+        let oks: Vec<_> = events
+            .iter()
+            .map(|(n, p)| (n.as_str(), p["ok"].clone()))
+            .collect();
+        assert_eq!(
+            oks,
+            vec![
+                ("mcp:activity", json!(false)),
+                ("mcp:activity", json!(true)),
+                ("mcp:activity", json!(false))
+            ]
+        );
+        assert_eq!(
+            events[1].1,
+            json!({"tool": "projects_list", "ok": true, "at": "2027-01-15T08:00:00Z"})
+        );
+        assert_eq!(
+            stub.calls.lock().unwrap().len(),
+            2,
+            "a schema failure runs no command"
+        );
+    }
+
+    #[test]
+    fn fr_mcp_11_core_errors_are_tool_errors() {
+        let stub = Stub::default();
+        *stub.reply.lock().unwrap() = Some(Err(pf_core::CoreError::new(
+            pf_core::error::ErrorCode::LibraryUnavailable,
+            "the library is offline",
+        )));
+        let e = call(
+            &stub,
+            &EventHub::default(),
+            find("projects_list").unwrap(),
+            &json!({"section": "maps"}),
+        )
+        .unwrap_err();
+        assert_eq!(
+            (e.code.as_str(), e.message.as_str()),
+            ("library_unavailable", "the library is offline")
+        );
+    }
+}

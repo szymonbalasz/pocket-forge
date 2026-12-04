@@ -1,8 +1,8 @@
 # Root Cargo workspace (AGENTS §9). Orchestrator-owned shared file.
-# Dependency direction: app → pf-core → pf-imaging, pf-provider, pf-chat (checked by scripts/check-crate-deps.mjs).
+# Dependency direction: app → pf-mcp → pf-core → pf-imaging, pf-provider, pf-chat (checked by scripts/check-crate-deps.mjs).
 [workspace]
 resolver = "3"
-members = ["crates/pf-core", "crates/pf-imaging", "crates/pf-provider", "crates/pf-chat", "app/src-tauri"]
+members = ["crates/pf-core", "crates/pf-imaging", "crates/pf-provider", "crates/pf-chat", "crates/pf-mcp", "app/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,14 +11,20 @@ rust-version = "1.99"
 license = "MIT"
 publish = false
 
-# Approved dependencies only: #31, #32, #38, #42. Anything new needs the owner's OK (AGENTS §3.5).
+# Approved dependencies only: #31, #32, #38, #42, #67. Anything new needs the owner's OK (AGENTS §3.5).
 [workspace.dependencies]
 pf-core = { path = "crates/pf-core" }
 pf-imaging = { path = "crates/pf-imaging" }
 pf-provider = { path = "crates/pf-provider" }
 pf-chat = { path = "crates/pf-chat" }
+pf-mcp = { path = "crates/pf-mcp" }
 
 fast_image_resize = "6.1.0"
+# #67: the MCP endpoint's per-launch token from the OS random source (pf-mcp). Already in the lock file.
+getrandom = "0.3.4"
+# #67, R120: the bridge-to-app loopback HTTP/1.1 leg (pf-mcp). Already in the lock file via reqwest.
+hyper = { version = "1.12.0", default-features = false, features = ["server", "client", "http1"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 jpeg-encoder = { version = "0.7.1", features = ["simd"] }
 libwebp-sys = "0.14.4"

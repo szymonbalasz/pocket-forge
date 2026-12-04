@@ -648,11 +648,7 @@ impl Context {
     /// `PF_FAULT`, `PF_FAKE_NOW` and `PF_SHELL_LOG` (never read by release builds).
     pub fn from_env() -> Result<Self, String> {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
-        let data_dir = match var("PF_DATA_DIR") {
-            Some(d) => PathBuf::from(d),
-            None => default_data_dir()?,
-        };
-        let mut ctx = Context::new(data_dir);
+        let mut ctx = Context::new(data_dir_from_env()?);
         ctx.shell = Arc::new(OsShell);
         ctx.library_override = var("PF_LIBRARY_DIR").map(PathBuf::from);
         ctx.provider = AnyProvider::for_mode(
@@ -728,6 +724,15 @@ pub fn parse_fake_now(spec: &str) -> Result<Timestamp, String> {
         return Ok(Timestamp(if sign == '+' { now + ms } else { now - ms }));
     }
     spec.parse().map_err(|e| format!("PF_FAKE_NOW: {e}"))
+}
+
+/// `<data-dir>` as the app resolves it: `PF_DATA_DIR` (when not blank), else the default. The MCP
+/// bridge uses the same rule to find the app's endpoint file (FR-MCP-05).
+pub fn data_dir_from_env() -> Result<PathBuf, String> {
+    match std::env::var("PF_DATA_DIR") {
+        Ok(d) if !d.trim().is_empty() => Ok(PathBuf::from(d)),
+        _ => default_data_dir(),
+    }
 }
 
 /// Per-user local app data (never a synced folder): `%LOCALAPPDATA%\pocket-forge` on Windows,

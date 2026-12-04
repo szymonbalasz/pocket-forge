@@ -132,6 +132,19 @@ fn is_default_export(e: &ExportAppSettings) -> bool {
     *e == ExportAppSettings::default()
 }
 
+/// `mcp` section (FR-PRJ-64, FR-MCP-02, schema §5): Agent connections, off by default.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct McpSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+fn is_default_mcp(m: &McpSettings) -> bool {
+    *m == McpSettings::default()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub schema_version: u32,
@@ -154,6 +167,9 @@ pub struct Settings {
     /// `export` section (FR-EXP-31): the last Save as folder.
     #[serde(default, skip_serializing_if = "is_default_export")]
     pub export: ExportAppSettings,
+    /// `mcp` section (FR-MCP-02): Agent connections.
+    #[serde(default, skip_serializing_if = "is_default_mcp")]
+    pub mcp: McpSettings,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -174,6 +190,7 @@ impl Settings {
             prompt_helpers: None,
             prompt_chat: PromptChatSettings::default(),
             export: ExportAppSettings::default(),
+            mcp: McpSettings::default(),
             extra: BTreeMap::new(),
         }
     }
