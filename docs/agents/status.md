@@ -42,6 +42,9 @@
 | Seam asymmetry (BL-33) | — | merged | done: no asymmetry; smoothed metric (R68) | FR-RGN-32 / EXP step 5 wording at the gate |
 | Conflict view draws layer stacks (BL-22) | — | merged | done (R71) | walkthrough step 7 later |
 
+## Integrator rulings (MCP phase)
+- R113: herdr isn't running this session, so worktrees are plain `git worktree add` under the herdr worktrees folder (`pocket-forge/<agent>`), not `../pocket-forge-wt/`, because that folder is inside the session's allowed working directories. Sub-agents run as background agents of the orchestrator session.
+
 ## Pending owner decisions
 - OQ-IMG-12: file the image-webp bug upstream? (not urgent)
 
