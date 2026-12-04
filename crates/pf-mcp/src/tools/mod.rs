@@ -3,6 +3,7 @@
 //! [`SOURCES`]. A tool maps its input, runs core commands through the [`Adapter`] in a fixed
 //! order and shapes the output (FR-MCP-01); rules that decide outcomes stay in the core.
 
+pub mod library;
 pub mod read;
 
 use std::time::Instant;
@@ -58,7 +59,7 @@ pub struct Tool {
 
 /// Every tool, in table order.
 pub fn all() -> impl Iterator<Item = &'static Tool> {
-    [read::TOOLS].into_iter().flatten()
+    [read::TOOLS, library::TOOLS].into_iter().flatten()
 }
 
 pub fn find(name: &str) -> Option<&'static Tool> {
@@ -69,6 +70,7 @@ pub fn find(name: &str) -> Option<&'static Tool> {
 pub const SOURCES: &[(&str, &str)] = &[
     ("tools/mod.rs", include_str!("mod.rs")),
     ("tools/read.rs", include_str!("read.rs")),
+    ("tools/library.rs", include_str!("library.rs")),
 ];
 
 /// `tools/list` entries.
