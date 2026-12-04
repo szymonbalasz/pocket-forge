@@ -332,6 +332,9 @@ pub struct JobEstimateOutput {
     pub references: usize,
     pub reference_notices: Vec<Notice>,
     pub output: GenOutput,
+    /// The prompt as it would be sent: typed prompt + ticked helpers (FR-GEN-16). Additive, for
+    /// the MCP endpoint's `generate_estimate` (R127, R128).
+    pub final_prompt: String,
     #[serde(flatten)]
     pub spend: SpendView,
 }
@@ -363,6 +366,7 @@ impl Command for GenJobEstimate {
             candidate_count: job.sent.candidate_count,
             reference_notices: job.references.notices,
             output: job.output,
+            final_prompt: job.prompt.text,
             spend,
         })
     }

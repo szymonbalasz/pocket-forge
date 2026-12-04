@@ -2553,6 +2553,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hyper",
  "hyper-util",
+ "image",
  "pf-core",
  "serde",
  "serde_json",

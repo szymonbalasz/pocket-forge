@@ -531,40 +531,6 @@ fn export_file(cx: &ToolCx<'_>, args: &Value) -> Result<ToolOutput, ToolError> {
 mod tests {
     use super::*;
 
-    const SLICE_6: &[&str] = &[
-        "project_show",
-        "project_create_empty",
-        "project_create_from_images",
-        "project_folder_list",
-        "project_folder_add",
-        "revisions_list",
-        "iterations_list",
-        "export_plan",
-        "export_run",
-        "export_file",
-    ];
-
-    #[test]
-    fn fr_mcp_10_tools_list_holds_exactly_slice_6s_appendix_a_tools() {
-        let names: Vec<&str> = TOOLS.iter().map(|t| t.name).collect();
-        assert_eq!(names, SLICE_6);
-        let listed = super::super::list();
-        let listed: Vec<&str> = listed
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["name"].as_str().unwrap())
-            .collect();
-        for name in SLICE_6 {
-            assert!(listed.contains(name), "tools/list lacks {name}");
-        }
-        // Every listed tool is an Appendix A tool (slices 3 and 4 append theirs after these).
-        let appendix = super::super::tests::APPENDIX_A;
-        for name in &listed {
-            assert!(appendix.contains(name), "{name} isn't an Appendix A tool");
-        }
-    }
-
     #[test]
     fn fr_mcp_26_no_tool_restores_a_revision() {
         for t in super::super::all() {

@@ -1,0 +1,1 @@
+{ "project_id": "$open_project_id", "draft": { "model_id": "fake-gen-wh", "prompt": "a flooded crypt, top-down", "size": { "mode": "grid", "cols": 30, "rows": 40, "pps": 70 }, "controls": {}, "seed": null }, "estimate_id": "est-from-generate-estimate" }
