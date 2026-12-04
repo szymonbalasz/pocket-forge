@@ -1,13 +1,15 @@
 # Gate: MCP endpoint (#36, #66)
 
-> **Open.** Answer **D1** and **D2**, then say "accept the rest" or name the exceptions. Before slice 1 starts, run the [owner probe](#before-slice-1-owner-probe-about-5-minutes) (about 5 minutes, no Scenario credits, a few turns of your Claude plan).
+> **Closed 2026-12-04 (#67).** D1 = **A**, D2 = **A+**, the rest accepted as written (ADR 0005, `hyper` + `hyper-util` + `getrandom`, R113–R115). No `retune` tool in v1.
+>
+> Was: answer **D1** and **D2**, then say "accept the rest" or name the exceptions. Before slice 1 starts, run the [owner probe](#before-slice-1-owner-probe-about-5-minutes) (about 5 minutes, no Scenario credits, a few turns of your Claude plan).
 
 ## Summaries
 
 | Item | Summary | Review verdict |
 |---|---|---|
 | [mcp-endpoint spec](../specs/mcp-endpoint.md) (MCP, 33 OQs) | An agent in another repo drives the running app through curated tools: projects, models and controls, New image and Region edit jobs (masks as the painted mask or shapes), candidate images, pick/accept, export. Every tool adapts a core command. The window follows each step through core events; `project_show` asks the window to switch projects through its own guards. The prompt you're typing is never written by the agent. | First pass: ready after fixes (2 data, 3 money, 1 locking). Re-review of the fixes: all 12 closed, ADR matches the spec; four small follow-ups, listed under "Re-review follow-ups" below and written in at consolidation. Every spot-checked code claim held. |
-| [Transport spike](../research/mcp-transport.md) + [proposed ADR](../architecture/adr/proposed-mcp-transport.md) | Both an in-app HTTP endpoint and a stdio bridge worked end to end from `claude -p` in a folder outside the repo. The bridge also lists its tools while the app is closed, answers "isn't running", and picks the app up when it starts later, with no reconnect. A GUI-subsystem exe works as a stdio server (measured). | ADR aligned with the spec (R114). The interactive-session check is left to your probe. |
+| [Transport spike](../research/mcp-transport.md) + [proposed ADR](../architecture/adr/0005-mcp-transport.md) | Both an in-app HTTP endpoint and a stdio bridge worked end to end from `claude -p` in a folder outside the repo. The bridge also lists its tools while the app is closed, answers "isn't running", and picks the app up when it starts later, with no reconnect. A GUI-subsystem exe works as a stdio server (measured). | ADR aligned with the spec (R114). The interactive-session check is left to your probe. |
 | Live-preview audit (spec Appendix B) | **Already follow core events:** jobs, candidates, star, discard, accept, History, packs, spend. **Don't follow yet:** the open project, the base image after a pick, project folders, Home, exports. The draft, mask, region and undo stack stay the window's. Closing the gap is slice 2 (core) + slice 5 (UI). | Confirmed by the review |
 
 ## Decisions
@@ -36,7 +38,7 @@ Today the window shows a job's prompt nowhere outside the panel: chips and resul
 
 | ID | Pick |
 |---|---|
-| **ADR** | Accept [proposed-mcp-transport](../architecture/adr/proposed-mcp-transport.md) as **ADR 0005**: stdio bridge → loopback HTTP on a dynamic port |
+| **ADR** | Accept [proposed-mcp-transport](../architecture/adr/0005-mcp-transport.md) as **ADR 0005**: stdio bridge → loopback HTTP on a dynamic port |
 | OQ-MCP-01, 09 | Claude Code starts the app exe itself with `--mcp-stdio` as the bridge (one artifact; a dev entry points at a copy of the exe, because a running bridge locks it) |
 | OQ-MCP-02 | A new Bearer token on each launch, in the endpoint file in the per-user data dir; requests with an `Origin` header are refused |
 | OQ-MCP-03 | App closed → "Pocket Forge isn't running" with a hint. A second copy on the same data dir doesn't serve agents and says so in Settings. Never auto-launch |

@@ -5,7 +5,7 @@
 
 ## Recommendation
 
-**B. A stdio bridge in the app exe, `pocket-forge --mcp-stdio`.** Claude Code spawns it. It finds the running app through a lock file `<data-dir>/mcp-endpoint.json` (port, token, pid), which it re-reads on every call, and forwards the call over loopback HTTP with the per-launch token. The proposal is in [proposed-mcp-transport.md](../architecture/adr/proposed-mcp-transport.md).
+**B. A stdio bridge in the app exe, `pocket-forge --mcp-stdio`.** Claude Code spawns it. It finds the running app through a lock file `<data-dir>/mcp-endpoint.json` (port, token, pid), which it re-reads on every call, and forwards the call over loopback HTTP with the per-launch token. The proposal is in [0005-mcp-transport.md](../architecture/adr/0005-mcp-transport.md).
 
 - It is the only option that behaves well when the app is down: the server still connects and its tools are listed, and each call returns *"Pocket Forge isn't running … Start it and call again."*
 - It survives app restarts inside one Claude session, including a crash that leaves a stale lock file, a new port and a new token. No reconnect is needed.

@@ -94,14 +94,15 @@ crates/pf-core/      domain: library, asset project, manifest, revisions, jobs; 
 crates/pf-imaging/   image ops (ADR 0004): decode, tile pyramid, region extract, blend, flatten, encode.
 crates/pf-provider/  adapter trait (ADR 0001), Scenario implementation, fake provider.
 crates/pf-chat/      prompt chat backend adapter (#58): Claude Code headless child process, fake backend. No Tauri dependency.
+crates/pf-mcp/       MCP endpoint (#66, ADR 0005): tool registry over core commands, loopback listener, endpoint file, bridge. No Tauri dependency.
 app/src-tauri/       thin Tauri layer: command registration, URI scheme, window. No domain logic.
 app/src/             React UI. features/<feature>/ per spec; api/ is the only place that calls Tauri; shell/ holds the window layout and the feature registry.
 fixtures/            generators + small committed fixtures; provider recordings in fixtures/provider/<model>/<case>.json.
 scripts/             dev and CI scripts: check, env:init, dev, tauri:smoke, hygiene, crate direction.
 ```
 
-- Dependencies point one way: `app → pf-core → pf-imaging, pf-provider, pf-chat`. The UI never imports another feature's internals. CI enforces this (`scripts/check-crate-deps.mjs` over `cargo metadata` for the crates, an ESLint boundaries rule for the UI).
-- **Every capability is a core command** in `pf-core`. Inputs are validated at the command boundary. The Tauri layer and the future MCP endpoint (#36) only adapt commands.
+- Dependencies point one way: `app → pf-mcp → pf-core → pf-imaging, pf-provider, pf-chat` (the app also uses `pf-core` directly). The UI never imports another feature's internals. CI enforces this (`scripts/check-crate-deps.mjs` over `cargo metadata` for the crates, an ESLint boundaries rule for the UI).
+- **Every capability is a core command** in `pf-core`. Inputs are validated at the command boundary. The Tauri layer and the MCP endpoint (`pf-mcp`, #36) only adapt commands.
 - **Injected seams:** IDs, clock, randomness and the provider come from a context object. Tests and fixtures use seeded or fake implementations.
 
 **Per-worktree isolation**
@@ -109,7 +110,7 @@ scripts/             dev and CI scripts: check, env:init, dev, tauri:smoke, hygi
 - `PF_DATA_DIR` (app data and caches) and `PF_LIBRARY_DIR` (library folder) override the defaults. Dev and test runs always set them to a folder inside the worktree (`.pf-dev/`, which is gitignored).
 - Vite dev port = `5200 + 10 × slot`. `corepack pnpm env:init` claims a free slot and writes `.env.local`, and fails fast if the port is taken.
 - Never run against the real library or real credentials in tests. Dev and test builds default to the **fake provider**; release builds use Scenario (OQ-PRV-20). A real call in a non-release build needs the explicit manual mode.
-- Walkthroughs set **both** `PF_DATA_DIR` and `PF_LIBRARY_DIR`. Test builds also honour `PF_FAULT` (fault injection, e.g. crash after the temp write), `PF_FAKE_NOW` (clock override) and `PF_SHELL_LOG` (Open in Explorer writes its arguments to this file instead of launching Explorer, #63; walkthroughs must set it). These are never compiled into release builds.
+- Walkthroughs set **both** `PF_DATA_DIR` and `PF_LIBRARY_DIR`. Test builds also honour `PF_FAULT` (fault injection, e.g. crash after the temp write), `PF_FAKE_NOW` (clock override) and `PF_SHELL_LOG` (Open in Explorer writes its arguments to this file instead of launching Explorer, #63; walkthroughs must set it). `PF_MCP=1` turns the MCP endpoint on in dev and test builds (ADR 0005). These are never compiled into release builds.
 
 **Commands**
 
@@ -120,6 +121,7 @@ scripts/             dev and CI scripts: check, env:init, dev, tauri:smoke, hygi
 | `corepack pnpm test` | Vitest (UI units) |
 | `corepack pnpm e2e <spec>` | Playwright on the UI with mocked core commands (KQ-33) |
 | `corepack pnpm tauri:smoke` | Builds the app and runs the smoke tests (CI on `windows-latest`) |
+| `corepack pnpm mcp:call <tool> '<json>'` | One MCP tool call against the running dev build (walkthroughs; lands with the MCP seam slice) |
 
 **Tests and fixtures**
 

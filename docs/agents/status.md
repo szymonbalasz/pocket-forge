@@ -6,7 +6,10 @@
 |---|---|---|---|---|
 | Spec: mcp-endpoint (MCP) | — | merged (47cc00b) | in-review; review fixes applied | owner gate: [gate-mcp.md](gate-mcp.md) |
 | Spike: MCP transport on Windows | — | `spike/mcp-transport` (local, code never merged) | done: pick stdio bridge (`--mcp-stdio`) + lock file + per-launch token; docs commit 32a7e9f goes in via the spec branch | — |
-| Review: MCP spec | — | — | done: ready after fixes (12 items; 2 data, 3 money) | — |
+| Review: MCP spec | — | — | done; re-review done | — |
+| Gate MCP | — | — | **closed (#67)**: D1 A, D2 A+, rest accepted, ADR 0005, deps hyper/hyper-util/getrandom | — |
+| Step 0: consolidate (MCP spec + PRJ/RGN/EXP/GEN/REF/schema amendments) | `docs-mcp-consolidate` | `docs/mcp-consolidate` | starting | owner sets MCP `complete` |
+| Owner probe build | orchestrator | — | building the spike exe into `%TEMP%` | owner runs the probe |
 
 
 **Phase:** 3, wave 3 (agent cap 8, #50). Specs complete, including reference packs (#54).
@@ -45,10 +48,10 @@
 ## Integrator rulings (MCP phase)
 - R113: herdr isn't running this session, so worktrees are plain `git worktree add` under the herdr worktrees folder (`pocket-forge/<agent>`), not `../pocket-forge-wt/`, because that folder is inside the session's allowed working directories. Sub-agents run as background agents of the orchestrator session.
 - R115: the owner probe drops the default-data-dir check (the spike exe must not touch real app data); it moves to the owner's final check with the real build.
-- R114: the spec agent may edit the spike's `proposed-mcp-transport.md` to align option letters and terms with the spec (the spike is finished). OQ-MCP-26 (dependencies) keeps no pick, as the owner asked.
+- R114: the spec agent may edit the spike's `0005-mcp-transport.md` to align option letters and terms with the spec (the spike is finished). OQ-MCP-26 (dependencies) keeps no pick, as the owner asked.
 
 ## Pending owner decisions
-- **Gate MCP** ([gate-mcp.md](gate-mcp.md)): D1 agent spend, D2 agent prompt in the panel, accept the rest (incl. ADR 0005, deps), owner probe
+- Owner probe for MCP (interactive session + image size), before slice 1
 - OQ-IMG-12: file the image-webp bug upstream? (not urgent)
 
 ## Integrator rulings (since last gate)

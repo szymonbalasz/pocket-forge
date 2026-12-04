@@ -82,3 +82,8 @@
 | **Home** | The screen shown when no project is open: the project grid of the selected section. |
 | **Thumbnail** | The small preview of a project's working image shown on home (`.pforge/thumb.jpg`). |
 | **User-owned folder** | A project folder the user fills from Explorer (`references/`, `structure/`, `parts/`); the app picks up files there. The others are app-owned. |
+| **Agent** | A program outside the app (e.g. Claude Code in another repo) that drives the running app through the **MCP endpoint** (#66). Not the app's own prompt chat. |
+| **MCP endpoint** | The app's interface for agents: curated **tools** over the Model Context Protocol, each adapting core commands (#36, ADR 0005). Off by default. |
+| **Tool** | One operation the MCP endpoint offers an agent, mapped onto one or more core commands. |
+| **Bridge** | The app exe started by the agent's client with `--mcp-stdio`; it forwards tool calls to the running app (ADR 0005). |
+| **Endpoint file** | `<data-dir>/mcp-endpoint.json`: the running app's loopback port and per-launch token, read by the bridge (ADR 0005). |

@@ -1,6 +1,6 @@
-# ADR (proposed): MCP transport, discovery and auth
+# ADR 0005: MCP transport, discovery and auth
 
-> Status: **proposed** 2026-12-04. Input: #3, #36, #66, [ADR 0002](0002-desktop-stack.md), the [MCP transport research](../../research/mcp-transport.md), the [MCP endpoint spec](../../specs/mcp-endpoint.md). The owner decides. Option letters and terms match the spec (OQ-MCP-01, 09, 24): *MCP endpoint*, *bridge*, *endpoint file*.
+> Status: **accepted** 2026-12-04 (#67): the bold picks as written; dependencies `hyper`, `hyper-util`, `getrandom`. Input: #3, #36, #66, [ADR 0002](0002-desktop-stack.md), the [MCP transport research](../../research/mcp-transport.md), the [MCP endpoint spec](../../specs/mcp-endpoint.md). Option letters and terms match the spec (OQ-MCP-01, 09, 24): *MCP endpoint*, *bridge*, *endpoint file*.
 
 ## Context
 
