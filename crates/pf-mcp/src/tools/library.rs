@@ -281,6 +281,13 @@ fn project_dir(cx: &ToolCx<'_>, project_id: &Value) -> Result<PathBuf, ToolError
         .ok_or_else(|| ToolError::new("internal", "project_get returned no project_dir"))
 }
 
+/// A project-relative path with `/` separators (`results/003 crypt`, `exports/…`) under `dir`.
+fn rel_path(dir: &Path, rel: &str) -> PathBuf {
+    rel.split('/')
+        .filter(|c| !c.is_empty())
+        .fold(dir.to_path_buf(), |p, c| p.join(c))
+}
+
 /// `library_list_projects` as `path → project_id`, for results that name new projects.
 fn project_ids(cx: &ToolCx<'_>, section: &Value) -> Map<String, Value> {
     cx.core
@@ -312,9 +319,14 @@ fn files(listing: Value) -> Value {
 
 /// Waits on the event sink for the end of export `export_id` (FR-MCP-16, 18): events after
 /// `after`, which the caller read before it started the export (tests run exports inline).
-fn export_wait(cx: &ToolCx<'_>, after: u64, started: &Value) -> Result<ToolOutput, ToolError> {
+fn export_wait(
+    cx: &ToolCx<'_>,
+    after: u64,
+    started: &Value,
+    timeout: Duration,
+) -> Result<ToolOutput, ToolError> {
     let id = &started["export_id"];
-    let end = cx.events.wait_for(after, EXPORT_WAIT, |name, p| {
+    let end = cx.events.wait_for(after, timeout, |name, p| {
         let end = matches!(name, "export:done" | "export:failed" | "export:canceled");
         (end && &p["export_id"] == id).then(|| (name.to_owned(), p.clone()))
     });
@@ -454,7 +466,7 @@ fn iterations_list(cx: &ToolCx<'_>, args: &Value) -> Result<ToolOutput, ToolErro
         .flatten()
         .map(|r| {
             let mut r = r.clone();
-            let path = r["dir"].as_str().map(|d| json!(dir.join(d)));
+            let path = r["dir"].as_str().map(|d| json!(rel_path(&dir, d)));
             if let Some(m) = r.as_object_mut() {
                 m.insert("path".into(), path.unwrap_or(Value::Null));
             }
@@ -469,7 +481,7 @@ fn export_plan(cx: &ToolCx<'_>, args: &Value) -> Result<ToolOutput, ToolError> {
     let dir = project_dir(cx, id)?;
     let mut plan = cx.project_call("export_plan", id, json!({"settings": args["settings"]}))?;
     if let Some(rel) = plan["path"].as_str().map(str::to_owned) {
-        plan["path"] = json!(dir.join(rel));
+        plan["path"] = json!(rel_path(&dir, &rel));
     }
     Ok(ToolOutput::json(plan))
 }
@@ -484,7 +496,7 @@ fn export_run(cx: &ToolCx<'_>, args: &Value) -> Result<ToolOutput, ToolError> {
         &args["project_id"],
         json!({"settings": settings, "format_override": settings["format"]}),
     )?;
-    export_wait(cx, after, &started)
+    export_wait(cx, after, &started, EXPORT_WAIT)
 }
 
 fn export_file(cx: &ToolCx<'_>, args: &Value) -> Result<ToolOutput, ToolError> {
@@ -512,7 +524,7 @@ fn export_file(cx: &ToolCx<'_>, args: &Value) -> Result<ToolOutput, ToolError> {
         }
         Err(e) => return Err(e),
     };
-    export_wait(cx, after, &started)
+    export_wait(cx, after, &started, EXPORT_WAIT)
 }
 
 #[cfg(test)]
@@ -589,5 +601,163 @@ mod tests {
         assert!(input.get("dest").is_none(), "exports/ only (OQ-MCP-28)");
         assert!(input.get("replace").is_none());
         assert_eq!(input["project_id"], args["project_id"]);
+    }
+
+    /// Answers each command by name; on `export_start`/`export_file` a thread emits `later` on
+    /// the hub after a short delay, as the export thread does in the app.
+    struct ByName {
+        replies: Vec<(&'static str, Value)>,
+        hub: std::sync::Arc<crate::events::EventHub>,
+        later: Option<(&'static str, Value)>,
+    }
+
+    impl crate::adapter::CoreApi for ByName {
+        fn dispatch(&self, name: &str, _input: Value) -> Result<Value, pf_core::CoreError> {
+            if name.starts_with("export_")
+                && name != "export_plan"
+                && let Some((event, payload)) = self.later.clone()
+            {
+                let hub = self.hub.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(50));
+                    pf_core::context::EventSink::emit(&*hub, event, payload);
+                });
+            }
+            let reply = self.replies.iter().find(|(n, _)| *n == name);
+            Ok(reply.map_or(json!({}), |(_, v)| v.clone()))
+        }
+
+        fn emit(&self, _: &str, _: Value) {}
+
+        fn now(&self) -> Value {
+            json!("2027-01-15T08:00:00Z")
+        }
+    }
+
+    const PID: &str = "01J0000000000000000000000Z";
+
+    fn by_name(later: Option<(&'static str, Value)>) -> ByName {
+        ByName {
+            replies: vec![
+                (
+                    "project_get",
+                    json!({"project_id": PID, "project_dir": "/lib/Maps/Crypt"}),
+                ),
+                ("export_start", json!({"export_id": "e1"})),
+                ("export_file", json!({"export_id": "e1"})),
+                (
+                    "rgn_iterations_list",
+                    json!([{"job_id": "j", "dir": "results/001 crypt"}, {"job_id": "k", "dir": null}]),
+                ),
+            ],
+            hub: Default::default(),
+            later,
+        }
+    }
+
+    fn run(core: &ByName, tool: &str) -> Result<Value, ToolError> {
+        let args = json!({
+            "project_id": PID,
+            "settings": {"grid": {"mode": "px"}, "format": "png"},
+            "source": if cfg!(windows) { r"C:\lib\a.png" } else { "/lib/Maps/Crypt/a.png" },
+            "format": "png",
+        });
+        let t = super::super::find(tool).unwrap();
+        let mut args = args;
+        let props = (t.schema)()["properties"].clone();
+        args.as_object_mut()
+            .unwrap()
+            .retain(|k, _| props.get(k).is_some());
+        super::super::call(core, &core.hub, t, &args).map(|o| o.structured)
+    }
+
+    #[test]
+    fn fr_mcp_16_export_run_waits_for_a_later_done() {
+        let core = by_name(Some((
+            "export:done",
+            json!({"export_id": "e1", "path": "/x/exports/a.png", "width": 4, "height": 3,
+                   "bytes": 99, "format": "png", "fallback": null, "record_saved": true}),
+        )));
+        for tool in ["export_run", "export_file"] {
+            let out = run(&core, tool).unwrap();
+            assert_eq!(out["state"], "done", "{tool}");
+            assert_eq!(out["export_id"], "e1");
+            assert_eq!(out["path"], "/x/exports/a.png");
+            assert_eq!(
+                (out["width"].clone(), out["bytes"].clone()),
+                (json!(4), json!(99))
+            );
+        }
+    }
+
+    #[test]
+    fn fr_mcp_16_export_failed_and_canceled_are_tool_errors_naming_the_export() {
+        let core = by_name(Some((
+            "export:failed",
+            json!({"export_id": "e1", "code": "disk_full", "detail": {"message": "the disk is full", "free": 1}}),
+        )));
+        let e = run(&core, "export_run").unwrap_err();
+        assert_eq!(
+            (e.code.as_str(), e.message.as_str()),
+            ("disk_full", "the disk is full")
+        );
+        assert_eq!(e.detail, json!({"export_id": "e1", "free": 1}));
+        let core = by_name(Some(("export:canceled", json!({"export_id": "e1"}))));
+        let e = run(&core, "export_file").unwrap_err();
+        assert_eq!(e.code, "canceled");
+        assert_eq!(e.detail["export_id"], "e1");
+        // Another export's end isn't this one's.
+        let core = by_name(Some(("export:canceled", json!({"export_id": "e2"}))));
+        let cx = ToolCx {
+            core: crate::adapter::Adapter::new(&core),
+            events: &core.hub,
+        };
+        let after = core.hub.seq();
+        cx.core.call("export_start", json!({})).unwrap();
+        let out = export_wait(
+            &cx,
+            after,
+            &json!({"export_id": "e1"}),
+            Duration::from_millis(300),
+        )
+        .unwrap();
+        assert_eq!(
+            out.structured,
+            json!({"export_id": "e1", "state": "running"})
+        );
+    }
+
+    #[test]
+    fn fr_mcp_16_an_export_past_the_wait_is_still_running_not_an_error() {
+        let core = by_name(None);
+        let cx = ToolCx {
+            core: crate::adapter::Adapter::new(&core),
+            events: &core.hub,
+        };
+        let out = export_wait(
+            &cx,
+            core.hub.seq(),
+            &json!({"export_id": "e1"}),
+            Duration::from_millis(60),
+        )
+        .unwrap();
+        assert_eq!(out.structured["state"], "running");
+        assert_eq!(EXPORT_WAIT, Duration::from_secs(120), "OQ-MCP-23");
+    }
+
+    #[test]
+    fn fr_mcp_14_iterations_list_gives_the_absolute_results_folder() {
+        let core = by_name(None);
+        let out = run(&core, "iterations_list").unwrap();
+        let rows = out["iterations"].as_array().unwrap();
+        let want = Path::new("/lib/Maps/Crypt")
+            .join("results")
+            .join("001 crypt");
+        assert_eq!(rows[0]["path"], json!(want));
+        assert_eq!(
+            rows[0]["dir"], "results/001 crypt",
+            "the core's row as it is"
+        );
+        assert_eq!(rows[1]["path"], Value::Null);
     }
 }

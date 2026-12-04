@@ -307,7 +307,7 @@ fn answer(a: &App, ev: &Value, outcome: Value) {
 }
 
 #[test]
-fn fr_mcp_21_project_show_opened_refused_and_timeout() {
+fn fr_mcp_18_21_project_show_opened_refused_and_timeout_without_the_lock() {
     let a = app();
     let crypt = a.ok(
         "project_create_empty",
@@ -403,7 +403,7 @@ fn fr_mcp_26_revisions_list_is_read_only_and_names_the_head() {
 }
 
 #[test]
-fn iterations_list_returns_the_trackers_rows_with_the_results_folder() {
+fn fr_mcp_14_iterations_list_returns_the_trackers_rows() {
     let a = app();
     let crypt = a.ok(
         "project_create_empty",
