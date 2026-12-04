@@ -9,7 +9,7 @@
 | Review: MCP spec | — | — | done; re-review done | — |
 | Gate MCP | — | — | **closed (#67)**: D1 A, D2 A+, rest accepted, ADR 0005, deps hyper/hyper-util/getrandom | — |
 | Step 0: consolidate (MCP spec + PRJ/RGN/EXP/GEN/REF/schema amendments) | `docs-mcp-consolidate` | `docs/mcp-consolidate` | starting | owner sets MCP `complete` |
-| Owner probe build | orchestrator | — | building the spike exe into `%TEMP%` | owner runs the probe |
+| Owner probe build | orchestrator | — | built (spike exe copy in `%TEMP%`, own data dir) | owner runs the probe |
 
 
 **Phase:** 3, wave 3 (agent cap 8, #50). Specs complete, including reference packs (#54).
@@ -47,6 +47,7 @@
 
 ## Integrator rulings (MCP phase)
 - R113: herdr isn't running this session, so worktrees are plain `git worktree add` under the herdr worktrees folder (`pocket-forge/<agent>`), not `../pocket-forge-wt/`, because that folder is inside the session's allowed working directories. Sub-agents run as background agents of the orchestrator session.
+- R116: the probe can't size image results (the spike has no image tool); that check moves to slice 3, which builds `image_view`.
 - R115: the owner probe drops the default-data-dir check (the spike exe must not touch real app data); it moves to the owner's final check with the real build.
 - R114: the spec agent may edit the spike's `0005-mcp-transport.md` to align option letters and terms with the spec (the spike is finished). OQ-MCP-26 (dependencies) keeps no pick, as the owner asked.
 
