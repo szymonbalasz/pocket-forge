@@ -9,7 +9,9 @@
 | Review: MCP spec | — | — | done; re-review done | — |
 | Gate MCP | — | — | **closed (#67)**: D1 A, D2 A+, rest accepted, ADR 0005, deps hyper/hyper-util/getrandom | — |
 | Step 0: consolidate (MCP spec + PRJ/RGN/EXP/GEN/REF/schema amendments) | — | merged (7be5c5c) | done: FR-MCP-28/29, FR-PRJ-60–65, FR-RGN-47–54, FR-EXP-34–35, FR-GEN-37–39, FR-REF-30 | owner sets MCP `complete` |
-| Slice 1: seam (pf-mcp, deps, bridge, Settings, read tools, mcp:call) | `build-mcp-seam` (hc) | `build/mcp-seam` | building | merge, then 3/4/6 |
+| Slice 1: seam (pf-mcp, deps, bridge, Settings, read tools, mcp:call) | — | merged (785c1c0) | done, CI green | — |
+| Slice 3: generate tools | `build-mcp-gen` (hc) | `build/mcp-gen` | building | — |
+| Slice 6: library, project, reference, export tools | `build-mcp-lib` (hc) | `build/mcp-lib` | building | — |
 | Slice 2: core amendments (spend confirm, guards, project_id, events, mcp_image_get) | — | merged (504479d) | done, CI green | — |
 | Slice 4: region-edit tools (rasteriser + shape masks first) | `build-mcp-rgn` (hc) | `build/mcp-rgn` | building (early start) | pf-mcp module after slice 1 |
 | Slice 5: window follows (UI) | `build-mcp-window` (hc) | `build/mcp-window` | building (early start) | status segment after slice 1 |
@@ -51,6 +53,7 @@
 
 ## Integrator rulings (MCP phase)
 - R113: herdr isn't running this session, so worktrees are plain `git worktree add` under the herdr worktrees folder (`pocket-forge/<agent>`), not `../pocket-forge-wt/`, because that folder is inside the session's allowed working directories. Sub-agents run as background agents of the orchestrator session.
+- R126: seam calls: `PF_MCP=1` switches on at start only, the toggle can still turn it off; one kept connection per bridge; `mcp_settings_*` add `reason: other_instance|start_failed` + detail; `mcp:call` also takes `key=value` / `@file` (PowerShell strips JSON quotes); the FR-MCP-10 tool test is a subset of Appendix A until slices 3/4/6, then exact; the bridge never resends a sent call; new in the lock: `httpdate` 1.0.3. The seam builder got its branch onto main without a force-push by building the merge commit with `git commit-tree` after the guard held `reset --hard` (result checked: a normal merge of main, nothing rewritten).
 - R125: show-request answers from the window: open failed after the old project closed → `refused owner_cancelled`; PRJ's close refused unsaved → `unsaved`; a cancelled guard (e.g. Keep exporting) → `owner_cancelled`. The status segment lives in slice 1's `features/mcp`, added after slice 1 merges.
 - R124: slice 4 owns the core side of `draft.mask{shapes, invert}` (slice 2 left it): an optional new-mask payload on `record_job` + `SubmitJob`, `mask_empty`; `{painted: true}` is resolved by pf-mcp to the draft's `mask_id` (a repaint in between gives `unknown_id(mask_id)`, never a wrong write).
 - R123: slices 4 and 5 start before slice 1 merges on their pf-mcp-free parts (rasteriser + core shape masks; window reactions except the status segment); they rebase and finish when slice 1 lands. Slices 3 and 6 wait (pure pf-mcp).
@@ -71,7 +74,7 @@
 - R32–R46 (see `rulings-phase1b.md`)
 
 ## Shared-file locks
-- `build/mcp-seam`: root `Cargo.toml`, root `package.json`, `app/src-tauri/Cargo.toml`, `app/src-tauri/src/lib.rs` + `main.rs`, `scripts/check-crate-deps.mjs`, `.github/workflows/ci.yml`
+- _none_
 
 ## Reserved FR ranges
 - _none_
