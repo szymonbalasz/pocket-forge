@@ -11,7 +11,7 @@
 | Step 0: consolidate (MCP spec + PRJ/RGN/EXP/GEN/REF/schema amendments) | — | merged (7be5c5c) | done: FR-MCP-28/29, FR-PRJ-60–65, FR-RGN-47–54, FR-EXP-34–35, FR-GEN-37–39, FR-REF-30 | owner sets MCP `complete` |
 | Slice 1: seam (pf-mcp, deps, bridge, Settings, read tools, mcp:call) | — | merged (785c1c0) | done, CI green | — |
 | Slice 3: generate tools | `build-mcp-gen` (hc) | `build/mcp-gen` | building | — |
-| Slice 6: library, project, reference, export tools | `build-mcp-lib` (hc) | `build/mcp-lib` | building | — |
+| Slice 6: library, project, reference, export tools | — | merged (5d5389d) | done, CI green | — |
 | Slice 2: core amendments (spend confirm, guards, project_id, events, mcp_image_get) | — | merged (504479d) | done, CI green | — |
 | Slice 4: region-edit tools (rasteriser + shape masks first) | `build-mcp-rgn` (hc) | `build/mcp-rgn` | building (early start) | pf-mcp module after slice 1 |
 | Slice 5: window follows (UI) | `build-mcp-window` (hc) | `build/mcp-window` | building (early start) | status segment after slice 1 |
@@ -53,6 +53,7 @@
 
 ## Integrator rulings (MCP phase)
 - R113: herdr isn't running this session, so worktrees are plain `git worktree add` under the herdr worktrees folder (`pocket-forge/<agent>`), not `../pocket-forge-wt/`, because that folder is inside the session's allowed working directories. Sub-agents run as background agents of the orchestrator session.
+- R129: slice 6: path inputs must be absolute; `export_file` waits like `export_run`; past 120 s an export result is `state: running`, not an error; no `replace` field in v1 (`exists` goes back to the agent, which picks another name); `project_create_empty` suggests then creates (a taken name gets ` (2)`); an `export_file` source in another project → `invalid_input(source)`; at most 1000 paths per call. The last of slices 3/4 to merge makes the FR-MCP-10 test exact.
 - R128: slice 3: `gen_job_estimate` output gains `final_prompt` too (as R127); `operation` is required on `model_capabilities` and `references_list`; `candidate_star` takes optional `starred` (default true); `job_wait` returns at once for a fetched or terminal job; `image_view.source` is a flat `{kind: working|candidate|region|file, ...}`.
 - R127: `rgn_job_estimate` output gains `final_prompt` (as sent, from `prepare_job`, add-only); `region_edit_estimate` returns it instead of calling `prm_compose_preview` (Appendix A row), so the blend-instruction rule stays in the core.
 - R126: seam calls: `PF_MCP=1` switches on at start only, the toggle can still turn it off; one kept connection per bridge; `mcp_settings_*` add `reason: other_instance|start_failed` + detail; `mcp:call` also takes `key=value` / `@file` (PowerShell strips JSON quotes); the FR-MCP-10 tool test is a subset of Appendix A until slices 3/4/6, then exact; the bridge never resends a sent call; new in the lock: `httpdate` 1.0.3. The seam builder got its branch onto main without a force-push by building the merge commit with `git commit-tree` after the guard held `reset --hard` (result checked: a normal merge of main, nothing rewritten).
