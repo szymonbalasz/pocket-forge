@@ -19,6 +19,7 @@ pub mod job;
 pub mod library;
 pub mod manifest;
 pub mod masks;
+pub mod mcp;
 pub mod mcp_image;
 pub mod naming;
 pub mod project;

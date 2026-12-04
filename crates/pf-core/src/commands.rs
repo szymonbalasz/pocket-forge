@@ -1575,6 +1575,10 @@ pub use crate::generate::commands::{
 pub use crate::mcp_image::McpImageGet;
 pub use crate::project::show::{ProjectShowAnswer, ProjectShowRequest};
 pub use crate::region_edit::confirm::{RgnConfirmAnswer, RgnConfirmRequest};
+// ---------------------------------------------------------------- MCP endpoint
+
+/// MCP slice 1 (mcp-endpoint §9): Agent connections in Settings.
+pub use crate::mcp::{McpSettingsGet, McpSettingsSet};
 
 // ---------------------------------------------------------------- registry (append-only)
 
@@ -1705,6 +1709,8 @@ registry![
     ProjectShowRequest,
     ProjectShowAnswer,
     McpImageGet,
+    McpSettingsGet,
+    McpSettingsSet,
 ];
 
 #[cfg(test)]

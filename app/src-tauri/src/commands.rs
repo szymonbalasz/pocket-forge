@@ -155,6 +155,8 @@ tauri_commands! {
     project_show_request => c::ProjectShowRequest,
     project_show_answer => c::ProjectShowAnswer,
     mcp_image_get => c::McpImageGet,
+    mcp_settings_get => c::McpSettingsGet,
+    mcp_settings_set => c::McpSettingsSet,
 }
 
 #[cfg(test)]

@@ -1,5 +1,7 @@
 //! The thin Tauri layer (AGENTS §9): command registration, the `pf-tiles` URI scheme, the
-//! window and event forwarding. No domain logic: everything is a `pf-core` command.
+//! window and event forwarding. No domain logic: everything is a `pf-core` command. The MCP
+//! endpoint (`pf-mcp`) starts in `setup` on the same core; `--mcp-stdio` runs its bridge instead
+//! of the app (see `main.rs`).
 
 #[cfg(test)]
 mod acl;
@@ -12,6 +14,26 @@ use pf_core::context::EventSink;
 use pf_core::{Context, Core};
 use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Emitter, Manager};
+
+/// The MCP endpoint's way to the window's managed `Core` (mcp-endpoint §9 "Tauri layer").
+struct AppCore(AppHandle);
+
+impl pf_mcp::Host for AppCore {
+    fn core(&self) -> &Core {
+        self.0.state::<Core>().inner()
+    }
+}
+
+/// `pocket-forge --mcp-stdio` (FR-MCP-05): the stdio bridge, run before Tauri starts. stdout
+/// carries only JSON-RPC; logs go to stderr. Returns the exit code.
+pub fn mcp_stdio() -> i32 {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_target(false)
+        .with_ansi(false)
+        .init();
+    pf_mcp::bridge::main()
+}
 
 /// Forwards core events to the webview.
 struct TauriEvents(AppHandle);
@@ -508,10 +530,24 @@ pub fn run() {
         .invoke_handler(commands::handler())
         .setup(|app| {
             let mut ctx = Context::from_env()?;
-            ctx.events = std::sync::Arc::new(TauriEvents(app.handle().clone()));
+            // Every core event goes to the window and to the MCP endpoint's sink (OQ-MCP-23).
+            let hub = std::sync::Arc::new(pf_mcp::EventHub::default());
+            ctx.events = std::sync::Arc::new(pf_mcp::Tee(vec![
+                std::sync::Arc::new(TauriEvents(app.handle().clone())),
+                hub.clone(),
+            ]));
             tracing::info!(?ctx, "starting");
             let core = Core::new(ctx).map_err(|e| e.to_string())?;
             app.manage(core);
+            // The MCP endpoint on the same core (FR-MCP-01, 02): off unless Agent connections are
+            // on. Started off the main thread: it may probe another instance's endpoint first.
+            let mcp = pf_mcp::Server::new(std::sync::Arc::new(AppCore(app.handle().clone())), hub);
+            app.manage(mcp.clone());
+            std::thread::Builder::new()
+                .name("pf-mcp-start".into())
+                .spawn(move || {
+                    mcp.install();
+                })?;
             // RGN's job runner polls on its own thread while the app runs (FR-RGN-35).
             let handle = app.handle().clone();
             std::thread::Builder::new()
@@ -545,9 +581,17 @@ pub fn run() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
             eprintln!("Pocket Forge failed to start: {e}");
             std::process::exit(1);
+        })
+        .run(|app, event| {
+            // FR-MCP-03: the endpoint file goes with the app (if it's still ours).
+            if let tauri::RunEvent::Exit = event
+                && let Some(mcp) = app.try_state::<std::sync::Arc<pf_mcp::Server>>()
+            {
+                mcp.stop();
+            }
         });
 }

@@ -77,6 +77,8 @@ pub struct Core {
     pub confirm_waits: crate::waits::Waits<crate::region_edit::confirm::Answer>,
     /// Show requests waiting for the window (FR-PRJ-62, FR-MCP-18). Lock order: `state` first.
     pub show_waits: crate::waits::Waits<crate::project::show::ShowAnswer>,
+    /// The MCP endpoint's status and switch (FR-MCP-02, 08): its own locks, never the state lock.
+    pub mcp: crate::mcp::McpRuntime,
 }
 
 impl Core {
@@ -108,6 +110,7 @@ impl Core {
             chat: Default::default(),
             confirm_waits: Default::default(),
             show_waits: Default::default(),
+            mcp: Default::default(),
         })
     }
 

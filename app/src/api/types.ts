@@ -887,6 +887,9 @@ export interface Commands {
     { project_id: string; source: unknown; max_px?: number },
     { jpeg_b64: string; width: number; height: number; scale: number; path: string },
   ];
+  /** MCP §9 (slice 1): Agent connections in Settings. */
+  mcp_settings_get: [Record<string, never>, McpSettings];
+  mcp_settings_set: [{ enabled: boolean }, McpSettings];
 }
 
 export type CommandName = keyof Commands;
@@ -989,6 +992,9 @@ export interface Events {
   'rgn:confirm-requested': AgentConfirmRequest;
   /** FR-RGN-48: the request was answered or timed out; its dialog closes. */
   'rgn:confirm-closed': { request_id: string; outcome: AgentConfirmOutcome };
+  /** MCP (R119): the endpoint's state; and each tool call (FR-MCP-15). */
+  'mcp:status': { serving: boolean; connections: number };
+  'mcp:activity': { tool: string; ok: boolean; at: string };
 }
 
 // ── MCP endpoint (#66, #67; core side) ──────────────────────────────────────────────────────
@@ -1508,4 +1514,18 @@ export interface PromptRetryBadges {
   changed: string[];
   /** Recorded helpers that are deleted, hidden or not for this kind: unticked, not sent. */
   missing: SentHelper[];
+}
+
+/** `mcp_settings_get` / `_set` (mcp-endpoint §9, FR-MCP-02, 06, 08). */
+export interface McpSettings {
+  /** The toggle: `mcp.enabled` (or `PF_MCP=1` at start in dev and test builds). */
+  enabled: boolean;
+  serving: boolean;
+  /** Open connections that presented the token (FR-MCP-22). */
+  connections: number;
+  /** Why it isn't serving although it's on. */
+  reason?: 'other_instance' | 'start_failed';
+  detail?: string;
+  /** The one-time `claude mcp add` line (FR-MCP-08). */
+  setup_command: string;
 }

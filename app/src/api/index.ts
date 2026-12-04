@@ -497,4 +497,9 @@ export const api = {
     /** Opens the login console (FR-PRM-45). */
     login: () => call('prm_chat_login', {}),
   },
+  /** mcp-endpoint §9 (slice 1): Agent connections. */
+  mcp: {
+    settingsGet: () => call('mcp_settings_get', {}),
+    settingsSet: (enabled: boolean) => call('mcp_settings_set', { enabled }),
+  },
 };

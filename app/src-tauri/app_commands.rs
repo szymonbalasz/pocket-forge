@@ -122,6 +122,8 @@ pub const APP_COMMANDS: &[&str] = &[
     "project_show_request",
     "project_show_answer",
     "mcp_image_get",
+    "mcp_settings_get",
+    "mcp_settings_set",
     "app_ready",
     "prm_chat_login",
     "app_close_guard",
