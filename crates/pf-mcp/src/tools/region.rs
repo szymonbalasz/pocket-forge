@@ -373,3 +373,44 @@ fn candidate_accept(cx: &ToolCx<'_>, args: &Value) -> Result<ToolOutput, ToolErr
         "revision_id": out["revision_id"],
     })))
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::adapter::tests::Stub;
+    use crate::events::EventHub;
+    use crate::tools::{call, find};
+
+    #[test]
+    fn fr_mcp_41_no_answer_is_confirm_timeout_and_nothing_is_submitted() {
+        let stub = Stub::default();
+        // Every command answers this: project_get passes, the confirm request timed out.
+        *stub.reply.lock().unwrap() = Some(Ok(json!({"outcome": "timeout", "request_id": null})));
+        let args = json!({
+            "project_id": "01J0000000000000000000000Z",
+            "estimate_id": "e",
+            "draft": {
+                "region": {"inner": {"x": 0, "y": 0, "w": 64, "h": 64}},
+                "mask": {"shapes": [{"rect": {"x": 0, "y": 0, "w": 8, "h": 8}}]},
+                "model_id": "m"
+            }
+        });
+        let e = call(
+            &stub,
+            &EventHub::default(),
+            find("region_edit_submit").unwrap(),
+            &args,
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "confirm_timeout");
+        let calls: Vec<String> = stub
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|c| c.0.clone())
+            .collect();
+        assert_eq!(calls, ["project_get", "rgn_confirm_request"]);
+    }
+}

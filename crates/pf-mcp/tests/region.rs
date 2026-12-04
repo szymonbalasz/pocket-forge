@@ -436,3 +436,125 @@ fn fr_mcp_31_fr_mcp_11_bad_masks_and_stale_estimates() {
         .unwrap_err();
     assert_eq!(stale.code, "estimate_stale");
 }
+
+#[test]
+fn fr_mcp_25_job_active_while_the_owners_job_runs_and_accept_after_the_owner() {
+    let e = env();
+    let painted = e.paint();
+    // The owner's own job (no origin), running.
+    let (x, y, w, h) = INNER;
+    let owner = json!({"region": {"inner": {"x": x, "y": y, "w": w, "h": h}, "margin": 64},
+                       "mask_id": painted, "model_id": MODEL, "final_prompt": "owner"});
+    let est = e
+        .core
+        .dispatch("rgn_job_estimate", json!({"draft": owner}))
+        .unwrap();
+    let owner_job = e
+        .core
+        .dispatch(
+            "rgn_job_submit",
+            json!({"draft": owner, "estimate_id": est["estimate_id"], "confirmations": []}),
+        )
+        .unwrap()["job_id"]
+        .clone();
+    let d = draft(rect_mask());
+    let est = e
+        .call(
+            "region_edit_estimate",
+            json!({"project_id": e.id, "draft": d}),
+        )
+        .unwrap();
+    let err = e
+        .call(
+            "region_edit_submit",
+            json!({"project_id": e.id, "draft": d, "estimate_id": est["estimate_id"]}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, "job_active");
+    assert_eq!(err.detail["job_id"], owner_job);
+
+    // The owner accepts candidate 1; the agent then tries another candidate of the same job.
+    e.drive();
+    let cands: Vec<Value> = e.snap()["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["job_id"] == owner_job)
+        .map(|c| c["id"].clone())
+        .collect();
+    assert!(cands.len() >= 2, "the fake returns several candidates");
+    e.core
+        .dispatch(
+            "rgn_candidate_accept",
+            json!({"job_id": owner_job, "candidate_id": cands[0]}),
+        )
+        .unwrap();
+    let layers = e.snap()["layers"].as_array().unwrap().len();
+    let err = e
+        .call(
+            "candidate_accept",
+            json!({"project_id": e.id, "job_id": owner_job, "candidate_id": cands[1]}),
+        )
+        .unwrap_err();
+    // The core's own refusal comes back unchanged (FR-MCP-25), and nothing is added.
+    let direct = e
+        .core
+        .dispatch(
+            "rgn_candidate_accept",
+            json!({"job_id": owner_job, "candidate_id": cands[1]}),
+        )
+        .unwrap_err();
+    let direct = ToolError::from(direct);
+    assert_eq!(
+        (err.code.as_str(), err.field.clone()),
+        (direct.code.as_str(), direct.field)
+    );
+    assert_eq!(e.snap()["layers"].as_array().unwrap().len(), layers);
+}
+
+#[test]
+fn fr_mcp_42_over_the_cap_goes_back_without_a_dialog() {
+    let e = env();
+    e.core
+        .dispatch("rgn_spend_set", json!({"cap": 1, "threshold": null}))
+        .unwrap();
+    let d = draft(rect_mask());
+    let est = e
+        .call(
+            "region_edit_estimate",
+            json!({"project_id": e.id, "draft": d}),
+        )
+        .unwrap();
+    assert_eq!(est["over_cap"], true);
+    let err = e
+        .call(
+            "region_edit_submit",
+            json!({"project_id": e.id, "draft": d, "estimate_id": est["estimate_id"]}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, "over_spend_cap");
+    assert!(
+        e.events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(n, _)| n != "rgn:confirm-requested")
+    );
+}
+
+#[test]
+fn fr_mcp_40_tool_inputs_have_no_confirmations_field() {
+    let e = env();
+    let err = e
+        .call(
+            "region_edit_submit",
+            json!({"project_id": e.id, "draft": draft(rect_mask()), "estimate_id": "x",
+                   "confirmations": ["threshold"]}),
+        )
+        .unwrap_err();
+    assert_eq!(
+        (err.code.as_str(), err.field.as_deref()),
+        ("invalid_input", Some("confirmations"))
+    );
+}
