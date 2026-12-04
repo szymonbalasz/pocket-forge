@@ -12,4 +12,4 @@ Specs use [_template.md](_template.md) and are written just in time (see [proces
 | [reference-packs](reference-packs.md) | REF | 3 (MVP addition, #51) | complete |
 | [new-asset-generation](new-asset-generation.md) | GEN | 4 (#52, #59) | complete (#60) |
 | [prompt-helper](prompt-helper.md) | PRM | 4 (#58) | complete (#60) |
-| [mcp-endpoint](mcp-endpoint.md) | MCP | 5 (#36, #66) | in-review ([gate](../agents/gate-mcp.md)) |
+| [mcp-endpoint](mcp-endpoint.md) | MCP | 5 (#36, #66) | complete (#68) |
