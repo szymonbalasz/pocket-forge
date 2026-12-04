@@ -1,0 +1,11 @@
+{
+  "project_id": "$open_project_id",
+  "inner": {
+    "x": 400,
+    "y": 300,
+    "w": 300,
+    "h": 200
+  },
+  "margin": 128,
+  "model_id": "fake-white-edit"
+}

@@ -1,0 +1,9 @@
+{
+  "project_id": "$open_project_id",
+  "job_id": "01J00000000000000000000001",
+  "candidate_id": "01J00000000000000000000002",
+  "blend": {
+    "feather_px": 8,
+    "colour_match": true
+  }
+}

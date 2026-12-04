@@ -424,6 +424,9 @@ pub struct JobEstimateOutput {
     pub references: usize,
     /// REF's notices from prepare (`duplicate`: identical bytes sent once, FR-REF-21).
     pub reference_notices: Vec<Notice>,
+    /// FR-RGN-09 / R127: the final prompt as the submit would send it (typed + helpers + blend
+    /// instruction), for the MCP endpoint's `region_edit_estimate`. Never cost-affecting.
+    pub final_prompt: String,
     /// `spend`, `cap`, `threshold`, `needs[threshold|unknown_cost|set_cap]`, `over_cap`.
     #[serde(flatten)]
     pub spend: SpendView,
@@ -457,6 +460,7 @@ impl Command for RgnJobEstimate {
             candidate_count: job.sent.candidate_count,
             references: job.references.sent.len(),
             reference_notices: job.references.notices,
+            final_prompt: job.prompt.text,
             spend: view,
         })
     }
