@@ -9,7 +9,7 @@ depends_on: [asset-project, region-edit, new-asset-generation, provider, referen
 # MCP endpoint
 
 ## 1. Summary
-The running app offers an **MCP endpoint**. An external **agent** (Claude Code in another repo) uses its **tools** to list projects, run New image and Region edit jobs, look at candidates, pick or accept one and export. The open window shows each step as it happens, and the owner can step in at any point (#36, #66). The app stays AI-free apart from #58: the agent runs outside the app, and every tool adapts existing core commands through `Core::dispatch` ([ADR 0002](../architecture/adr/0002-desktop-stack.md), AGENTS §9). *Agent*, *MCP endpoint*, *tool*, *bridge* and *endpoint file* are proposed terms (OQ-MCP-24).
+The running app offers an **MCP endpoint**. An external **agent** (Claude Code in another repo) uses its **tools** to list projects, run New image and Region edit jobs, look at candidates, pick or accept one and export. The open window shows each step as it happens, and the owner can step in at any point (#36, #66). The app stays AI-free apart from #58: the agent runs outside the app, and every tool adapts existing core commands through `Core::dispatch` ([ADR 0002](../architecture/adr/0002-desktop-stack.md), AGENTS §9). Transport, discovery and auth follow the spike's [proposed ADR](../architecture/adr/proposed-mcp-transport.md) and [research](../research/mcp-transport.md). *Agent*, *MCP endpoint*, *tool*, *bridge* and *endpoint file* are proposed terms (OQ-MCP-24).
 
 ## 2. Scope
 Tier **A** ([feature-tiers](../feature-tiers.md), row "MCP endpoint", #36), started ahead of the rest of tier A by #66. #66 is the owner's OK that AGENTS §3.3 asks for. The orchestrator updates the tiers row and the specs index (OQ-MCP-25).
@@ -42,11 +42,11 @@ Tier **A** ([feature-tiers](../feature-tiers.md), row "MCP endpoint", #36), star
 |---|---|
 | FR-MCP-01 | The endpoint runs in the app process and serves MCP **tools** only. A tool call runs core commands through `Core::dispatch` on the window's own `Core` (`crates/pf-core/src/core.rs:126`). A tool is input mapping, then core commands in a fixed order, then output shaping. Any rule that decides an outcome lives in a core command (§9). |
 | FR-MCP-02 | Off by default in every build (OQ-MCP-04). The Settings toggle **Agent connections** is stored in `settings.json` as `mcp.enabled`. Dev and test builds also switch it on with `PF_MCP=1` (walkthroughs). Release builds never read that variable. Switching off closes open connections and removes the endpoint file within 1 s. |
-| FR-MCP-03 | While on, the app writes the **endpoint file** `<data-dir>/mcp/endpoint.json` (temp → rename). It holds `protocol`, `app_version`, `pid`, `started_at`, `address` (depends on the transport, OQ-MCP-01) and `token`. It is removed on a clean exit and when the toggle goes off. A stale file (dead pid, refused connect) is ignored and overwritten. |
-| FR-MCP-04 | Each connection presents the token first. A wrong or missing token closes the connection and nothing runs. The token is 256 bits from the OS random source, new at each app start, never logged and never in a tool result (OQ-MCP-02). |
-| FR-MCP-05 | The **bridge** (OQ-MCP-01, 09) reads the endpoint file of `PF_DATA_DIR` (else the default data dir) at each tool call. So the app may start after Claude Code, and restart under it. No usable file → the tool returns `app_not_running` ("Start Pocket Forge and turn on Agent connections"). The bridge never launches the app (OQ-MCP-03). |
-| FR-MCP-06 | A second app instance on the same data dir that finds a live endpoint file doesn't serve. Its Settings row says "Another Pocket Forge window serves agents". Instances with different data dirs never see each other's file (OQ-MCP-03, 05). |
-| FR-MCP-07 | Any loopback TCP listener (OQ-MCP-01) binds `127.0.0.1` only. It refuses any request that has an `Origin` header, or a `Host` other than `127.0.0.1:<port>` or `localhost:<port>`. A named pipe admits the current user only. |
+| FR-MCP-03 | While on, the app listens on `127.0.0.1` at a dynamic port (OQ-MCP-01) and writes the **endpoint file** `<data-dir>/mcp-endpoint.json` (temp → rename) with `port`, `token`, `pid` and `app_version`. It removes the file on exit and when the toggle goes off, but only while the file still names its own pid. A file whose port refuses the connect, or answers other than 200/202, means "not running" (no pid check). |
+| FR-MCP-04 | Each connection presents the token first. A wrong or missing token closes the connection and nothing runs. The token is at least 128 bits from the OS random source, new at each app start, sent as `Authorization: Bearer`, never logged and never in a tool result (OQ-MCP-02). |
+| FR-MCP-05 | The **bridge** is the app exe started as `pocket-forge --mcp-stdio` (OQ-MCP-01, 09). It resolves `<data-dir>` as the app does (`PF_DATA_DIR`, else the default) and re-reads the endpoint file at each tool call, so the app may start after Claude Code, and restart or crash under it. It answers `initialize`, `ping` and `tools/list` itself, from the tool table compiled into the same exe, so the tools are listed even while the app is down. A `tools/call` with no reachable app returns `app_not_running` ("Pocket Forge isn't running. Start it, turn on Agent connections and call again"). The bridge never launches the app (OQ-MCP-03). |
+| FR-MCP-06 | A second app instance on the same data dir that finds a live endpoint file doesn't serve and never overwrites the file (the spike saw the last-started instance take the file and strand the first). Its Settings row says "Another Pocket Forge window serves agents". Instances with different data dirs never see each other's file (OQ-MCP-03, 05). |
+| FR-MCP-07 | The listener binds `127.0.0.1` only. It refuses (403) any request that has an `Origin` header, or a `Host` other than `127.0.0.1:<port>` or `localhost:<port>`. It serves no SSE (GET → 405). |
 | FR-MCP-08 | Settings shows the one-time setup command, built from the running app's own paths, with a Copy button (§7). |
 
 **Tools** (OQ-MCP-06–08, 23, 27, 28)
@@ -55,7 +55,7 @@ Tier **A** ([feature-tiers](../feature-tiers.md), row "MCP endpoint", #36), star
 |---|---|
 | FR-MCP-10 | `tools/list` returns exactly the tools of [Appendix A](#appendix-a-tools), each with a description and an input schema. Commands marked "never" there can't be reached: no tool maps to them. A test over `REGISTRY` enforces this. |
 | FR-MCP-11 | Inputs are checked against the tool schema (→ `invalid_input` + field), then by the core command's own `Validate`. Every failure returns the core's `{code, message, field?, detail?}` as a tool error result (`isError`), never as a protocol error. |
-| FR-MCP-12 | Every tool that reads or changes a project takes `project_id`. It acts only on the project open in the window. Any other id → `project_not_open`, with the open project's id and name (or none). |
+| FR-MCP-12 | Every tool that reads or changes a project takes `project_id`. It acts only on the project open in the window. Any other id → `project_not_open`, with the open project's id and name (or none). The check runs inside the core command, under its own lock, so a project switch between check and write is impossible: commands keyed by a job, candidate or revision id already refuse ids of another project (`unknown_id`), and the others gain an optional `project_id` (§9). |
 | FR-MCP-13 | Tools never write the shared draft: typed prompt, model, controls, seed, region, mask, references, helper ticks or `draft.generate`. They never change settings either. Each estimate and submit carries its full inputs (OQ-MCP-10). Exports pass `format_override`, so the project's export settings stay as they are (FR-EXP-30). |
 | FR-MCP-14 | Results are compact JSON: ids, states, counts, sizes, costs, and absolute paths of library files. They carry no image bytes, except from `image_view` (FR-MCP-30). |
 | FR-MCP-15 | Each tool call emits `mcp:activity{tool, ok, at}` and is logged with tool, outcome and duration. The token is never logged. |
@@ -77,8 +77,8 @@ Tier **A** ([feature-tiers](../feature-tiers.md), row "MCP endpoint", #36), star
 
 | ID | Requirement (testable) |
 |---|---|
-| FR-MCP-30 | `image_view{project_id, source, max_px = 1024}` (256–2048). `source` is one of `working` (the flattened working image), `candidate{job_id, candidate_id, blended?}`, `region{rect}` (a crop at source px, then downscaled) or `file{folder, name}`. The result is one image content (JPEG q85, long side ≤ `max_px`, alpha flattened over neutral mid-grey as #60 says) plus `{width, height, scale, path}` in source px. Core command `mcp_image_get` builds it (§9). A cloud-only file is never hydrated: `not_available_offline`. |
-| FR-MCP-31 | A region edit's `mask` is either `{painted: true}` or `{shapes, invert?}`. `{painted: true}` uses the mask the owner painted (the draft's `mask_id`), or returns `mask_missing` if there is none. Shapes are `rect{x, y, w, h}`, `ellipse{cx, cy, rx, ry}` and `polygon{points}`, in image px. The core rasterises them over the inner rect (white = editable, hard edges, ADR 0001 canonical), clips them to it, and writes the mask PNG in the job's `requested` commit. So no mask is ever left unreferenced (FR-PRJ-19, R7). An empty mask → `mask_empty`. |
+| FR-MCP-30 | `image_view{project_id, source, max_px = 1024}` (256–2048). `source` is one of `working` (the flattened working image), `candidate{job_id, candidate_id, blended?}`, `region{rect}` (a crop at source px, then downscaled) or `file{folder, name}`. The result is one image content (JPEG q85, long side ≤ `max_px`, alpha flattened over neutral mid-grey as #60 says) plus `{width, height, scale, path}` in source px. Core command `mcp_image_get` builds it with pf-imaging's decode, resize and encode (§9). A cloud-only file is never hydrated: `not_available_offline`. |
+| FR-MCP-31 | A region edit's `mask` is either `{painted: true}` or `{shapes, invert?}`. `{painted: true}` uses the mask the owner painted (the draft's `mask_id`), or returns `mask_missing` if there is none. Shapes are `rect{x, y, w, h}`, `ellipse{cx, cy, rx, ry}` and `polygon{points}`, in image px. pf-imaging rasterises them over the inner rect (white = editable, hard edges, ADR 0001 canonical, tiny-skia #32), clipped to it, and RGN writes the mask PNG in the job's `requested` commit. So no mask is ever left unreferenced (FR-PRJ-19, R7). An empty mask → `mask_empty`. |
 
 **Spend** (OQ-MCP-17, 18)
 
@@ -96,9 +96,9 @@ Tier **A** ([feature-tiers](../feature-tiers.md), row "MCP endpoint", #36), star
 | FR-MCP-50 | `corepack pnpm mcp:call <tool> [json]` makes one tool call through the bridge against this worktree's dev build (`PF_DATA_DIR` from `.env.local`) and prints the JSON result. Image content is written to `.pf-dev/mcp-out/<n>-<tool>.jpg`, and that path is printed. Exit codes: 0 ok, 1 tool error, 2 `app_not_running`. |
 
 ## 7. UI/UX notes
-- **Settings → Agent connections:** toggle `mcp-settings-toggle`. Status line: Off · On, no agent · N connected · Another window serves agents · Couldn't start (reason). Setup command with Copy `mcp-settings-copy`. Syntax checked against `claude mcp add --help`; the exact line waits on OQ-MCP-01 and OQ-MCP-09:
-  - release: `claude mcp add --scope user pocket-forge -- "<install-dir>\pocket-forge-mcp.exe"`
-  - dev worktree: `claude mcp add --scope local pocket-forge-dev -e PF_DATA_DIR=<worktree>\.pf-dev\data -- "<worktree>\target\debug\pocket-forge-mcp.exe"`
+- **Settings → Agent connections:** toggle `mcp-settings-toggle`. Status line: Off · On, no agent · N connected · Another window serves agents · Couldn't start (reason). Setup command with Copy `mcp-settings-copy` (syntax checked against `claude mcp add --help`; the lines are the research's, not yet run):
+  - installed app: `claude mcp add forge --scope user -- "<install-dir>\pocket-forge.exe" --mcp-stdio`
+  - dev worktree: `claude mcp add forge-dev --scope user -e PF_DATA_DIR=<worktree>\.pf-dev\data -- "<copy-of-the-exe>" --mcp-stdio`. Never the worktree's `target\debug` exe: a running bridge locks it and `cargo build` fails (os error 5).
 - **Status bar:** `mcp-status-agent` (FR-MCP-22).
 - **Agent confirm:** RGN's confirm dialog with the title "Agent job" and the line "Requested by an agent". Cancel is focused (as #64), so Enter and Escape decline. `rgn-confirm-agent`.
 - **Tracker:** an `agent` badge on agent chips (`rgn-tracker-agent-badge`).
@@ -108,13 +108,13 @@ Tier **A** ([feature-tiers](../feature-tiers.md), row "MCP endpoint", #36), star
 ```mermaid
 sequenceDiagram
   participant A as Agent (Claude Code, other repo)
-  participant B as Bridge (stdio, OQ-MCP-01 A)
+  participant B as Bridge (pocket-forge --mcp-stdio)
   participant E as Endpoint (in the app)
   participant C as Core
   participant W as Window
   A->>B: tools/call generate_submit
-  B->>B: read <data-dir>/mcp/endpoint.json
-  B->>E: token + call
+  B->>B: read <data-dir>/mcp-endpoint.json
+  B->>E: loopback HTTP, Bearer token
   E->>C: gen_job_estimate, gen_job_submit
   C-->>W: rgn:job-state (the tracker shows the job)
   C-->>E: job_id
@@ -124,7 +124,7 @@ sequenceDiagram
 ## 8. Data and file effects
 | What | Where | Written by | Recoverable |
 |---|---|---|---|
-| Endpoint file | `<data-dir>/mcp/endpoint.json` (per machine, never synced) | the app at start and on toggle; temp → rename | Rewritten at each start. A stale file is ignored |
+| Endpoint file | `<data-dir>/mcp-endpoint.json` (per machine, never synced) | the app at start and on toggle; temp → rename | Rewritten at each start. A stale file reads as "not running" |
 | `mcp.enabled` | `<data-dir>/settings.json` (FR-PRJ-39) | `mcp_settings_set` | Falls back to off if the settings are reset |
 | Job `origin` | job record, `extra.origin` (schema §4.6, add-only) | `rgn_job_submit`, `gen_job_submit` | Written once with the record |
 | Agent masks | `.pforge/masks/` PNG plus manifest `masks[]`, referenced by the job | the job's `requested` commit | Like any job mask |
@@ -148,13 +148,15 @@ All other writes come from existing core commands, with their crash safety. The 
 |---|---|---|
 | `rgn_job_estimate`, `rgn_job_submit` | RGN (OQ-MCP-20) | `draft.mask{shapes, invert}` as an alternative to `draft.mask_id` (exactly one of them); `origin` on submit. With `origin: "agent"`, caller confirmations are ignored and only a held approval counts. New errors: `mask_empty`, `invalid_input(draft.mask)` |
 | `gen_job_submit` | GEN (OQ-MCP-22) | `origin`, with the same confirmation rule |
+| `project_folder_add`, `project_restore_revision` | PRJ (OQ-MCP-19) | optional `project_id`, checked under the command's lock (FR-MCP-12) |
+| `export_plan`, `export_start`, `export_file` | EXP (OQ-MCP-21) | optional `project_id`, checked the same way |
 
 **Events**
 - New: `mcp:activity{tool, ok, at}`, `mcp:status{serving, connections}` (MCP); `project:show-requested`, `project:folder-changed{project_id, folder}`, `library:changed{section}` (PRJ); `rgn:confirm-requested`, `rgn:confirm-closed` (RGN).
 - Amended: `project:committed{seq, head_revision}` (PRJ). The window reloads its snapshot when `head_revision` differs from the one it holds.
 - The endpoint receives every core event through a second `EventSink` next to the window's (`app/src-tauri/src/lib.rs:17`), for `job_wait` and `export_run` (OQ-MCP-23).
 
-**Tauri layer:** the endpoint starts in `setup` once `Core` is managed (`app/src-tauri/src/lib.rs:509–514`) and gets the same core. The invoke registry only gains the appended commands above.
+**Tauri layer:** the listener starts in `setup` once `Core` is managed (`app/src-tauri/src/lib.rs:509–514`) and gets the same core. `--mcp-stdio` is a branch in `main.rs` that runs the bridge before Tauri starts. The invoke registry only gains the appended commands above.
 
 ## 10. Provider interaction
 N/A: the endpoint never calls the provider. Jobs run through RGN's job runner and PRV unchanged. Spend and provider mode: FR-MCP-40–43.
@@ -174,10 +176,12 @@ N/A: the endpoint never calls the provider. Jobs run through RGN's job runner an
 | Owner switches project while the agent waits | `job_wait` returns `project_not_open`. The job keeps running (FR-RGN-35). |
 | Toggle switched off mid-call | The running command completes and its commit stands. The connection closes, and the call ends `app_not_running`. |
 | Read-only project | The core's `read_only` refusal. |
+| A connected bridge locks the exe | Dev MCP entries point at a copy of the exe (§7). An install or update renames the running exe before replacing it (Windows allows that), or asks the owner to end the Claude sessions. |
+| Debug exe started without Vite | Its window shows an error page but MCP works. Walkthroughs use `corepack pnpm dev`. |
 | Another same-user process reads the endpoint file | Accepted. It has the same trust as the user's own shell (OQ-MCP-02). |
 
 ## 12. Performance budget
-- Tool overhead (bridge + transport + dispatch, not counting the command itself): p95 < 20 ms. The spike measures this.
+- Tool overhead (bridge + transport + dispatch, not counting the command itself): p95 < 20 ms in release. The spike got six replies within ~25 ms in a debug build. The first spawn after a rebuild took ~2.3 s (research).
 - `image_view`: working image at 1024 px < 500 ms for 4200×5600, ≤ 3 s at 16k; a candidate < 300 ms. Payload ≤ 400 KB at 1024 px and ≤ 1.5 MB at 2048 px. Claude Code's size limit for MCP results is unverified; the spike checks it.
 - The window follows within 1 s of the commit (FR-MCP-20).
 - Endpoint idle memory < 5 MiB. `image_view` peaks no higher than EXP's compose budget.
@@ -190,46 +194,45 @@ N/A: the endpoint never calls the provider. Jobs run through RGN's job runner an
 - **Thin e2e** (mocked commands): agent confirm approve and decline; a show request while a draft is unsaved.
 - **Fixtures:** generated only (KQ-22): `fixtures/gen` maps, the fake provider's cases, and `fixtures/mcp/<tool>.json` example inputs. No personal art, no real credits (§3.7).
 - **Call script:** FR-MCP-50, used by the walkthrough.
+- **Owner probe before the gate** ([research](../research/mcp-transport.md#owner-probe-interactive-session-still-open)): an interactive session with the app closed, then started, without `/mcp`; and the installed app on the default data dir (every spike run set `PF_DATA_DIR`).
 - **Walkthrough:** [Appendix C](#appendix-c-walkthrough).
 
 ## 14. Build split
 | # | Slice | Shared files (AGENTS §9) | Depends on |
 |---|---|---|---|
-| 1 | **Seam** (sequenced): approved dependencies; `crates/pf-mcp/` (lib: MCP over JSON-RPC, tool-registry adapter over `Core::dispatch`, discovery, transport, token, event sink; bin: the bridge); `mcp_settings_*` and the Settings row; endpoint start in Tauri `setup`; read-only tools `app_status`, `projects_list`, `project_get`; `scripts/mcp-call.mjs` + `mcp:call`; the example-input round-trip harness | root `Cargo.toml`, `package.json`, `app/src-tauri/Cargo.toml` + `lib.rs`, `tauri.conf.json` (bundling the bridge), `scripts/check-crate-deps.mjs` and the AGENTS §9 layout and direction line, `.github/workflows/*` (a pf-mcp job): orchestrator only. Command registry: append | owner picks OQ-MCP-01, 06–09, 26; spike |
+| 1 | **Seam** (sequenced): approved dependencies; `crates/pf-mcp/` (lib, no Tauri: MCP over JSON-RPC, tool-registry adapter over `Core::dispatch`, listener, endpoint file, token, event sink, bridge client); the `--mcp-stdio` branch in `main.rs`; `mcp_settings_*` and the Settings row; endpoint start in Tauri `setup`; read-only tools `app_status`, `projects_list`, `project_get`; `scripts/mcp-call.mjs` + `mcp:call`; the example-input round-trip harness | root `Cargo.toml`, `package.json`, `app/src-tauri/Cargo.toml` + `lib.rs`, `scripts/check-crate-deps.mjs` and the AGENTS §9 layout and direction line, `.github/workflows/*` (a pf-mcp job): orchestrator only. Command registry: append | owner picks OQ-MCP-01, 06–09, 26; spike |
 | 2 | **Shared agent commands** (sequenced, small): `rgn_confirm_*` + the window dialog; `mcp_image_get`; `origin` on submits; `mcp:activity` | command registry (append), manifest schema (add `extra.origin`) | 1 |
-| 3 | Generate tools: models, capabilities, helpers, references, `generate_estimate` / `_submit`, `job_wait`, `job_cancel`, `image_view`, pick, star, discard | none | 2 |
-| 4 | Region-edit tools: `region_fit`, `draft.mask` shapes (rasteriser in pf-core, tiny-skia #32), `region_edit_estimate` / `_submit`, accept | none (RGN draft field: add only) | 2 |
+| 3 | Generate tools (pf-mcp's tool table is append-only, one module per slice, as in 4 and 6): models, capabilities, helpers, references, `generate_estimate` / `_submit`, `job_wait`, `job_cancel`, `image_view`, pick, star, discard | none | 2 |
+| 4 | Region-edit tools: `region_fit`, `draft.mask` shapes (rasteriser in pf-imaging, tiny-skia #32), `region_edit_estimate` / `_submit`, accept | none (RGN draft field: add only) | 2 |
 | 5 | Window follows: snapshot reload on a foreign head, `project:show-requested`, folder and library events, agent export runs, status segment, `agent` badge | UI feature registry (append) | 2 (in parallel with 3, 4, 6) |
 | 6 | Library, project, reference and export tools: `project_show` (core part), `project_create_empty`, `project_create_from_images`, folders, revisions and restore, packs, export plan and run | command registry (append) | 2 |
 | 7 | Walkthrough (test agent) | none | 3–6 |
 
 With OQ-MCP-07 A, no schema derive is needed. If B is picked, it lands alone in slice 1, before 3–6, because it touches every `Input` type.
 
-**Dependency candidates** (OQ-MCP-26; the owner approves, none is chosen; crate facts are unverified until the spike or the owner checks them):
+**Dependency candidates** (OQ-MCP-26; the owner approves, none is chosen; lock-file facts from the [research](../research/mcp-transport.md#dependency-candidates-for-the-real-build-named-only-none-added)):
 
 | Candidate | For | Needed only if |
 |---|---|---|
-| `rmcp` (official MCP Rust SDK) | protocol types; stdio and HTTP transports | an SDK is preferred over hand-written JSON-RPC on approved `serde_json` (the tool subset is small: initialize, tools/list, tools/call, ping) |
-| `schemars` | JSON Schema derived from `Input` types | OQ-MCP-07 B |
-| tokio feature `net` | named pipe or TCP listener | an async listener (tokio is approved, #38; a new feature needed approval before, #60) |
-| `interprocess` | one local-socket API (Windows pipes, Unix sockets later) | a portable pipe layer is preferred over tokio `net` + `cfg` |
-| `hyper` / `axum` / `tiny_http` | HTTP server | OQ-MCP-01 picks loopback HTTP |
-| `windows-sys` features (`Win32_System_Pipes`, `Win32_Security_Authorization`) | pipe and file ACLs for the current user | a named pipe or a user-only ACL on the endpoint file (the crate is approved, R75) |
-| `getrandom` | token from the OS random source | it isn't reachable already through approved crates (check the lock file) |
+| `rmcp` (official MCP Rust SDK) | protocol types; stdio and HTTP transports (brings `schemars`, usually `axum`) | an SDK is preferred over hand-written JSON-RPC on approved `serde_json` (the tool subset is small: initialize, tools/list, tools/call, ping) |
+| `schemars` | JSON Schema derived from `Input` types | OQ-MCP-07 B (already in the lock file transitively) |
+| `hyper` + `hyper-util` (server features) or `tiny_http` | a real HTTP/1.1 server (the spike's ~120 hand-rolled lines lack chunked bodies, keep-alive and timeouts) | always for OQ-MCP-01 A (`hyper` is in the lock file via `reqwest`; `tiny_http` is new) |
+| `getrandom` | the token from the OS random source | always (already in the lock file; a direct dependency still needs the OK) |
+| tokio feature `net` | named pipe for the bridge-to-app leg | OQ-MCP-01 B (tokio is approved, #38; a new feature needed approval before, #60) |
 
 ## 15. Open questions
 | ID | Question | Options (pick in **bold**) | Blocking? | Affects |
 |---|---|---|---|---|
-| OQ-MCP-01 | Transport. Two hops: agent → server process, then server → app. #3 rules out a separately managed localhost server | **Pending `spike-mcp-transport`** (lean: A). **A. Stdio bridge → named pipe:** Claude Code starts the bridge, which reaches the app over a current-user pipe. No port, Windows ACL, token re-read per call / B. Stdio bridge → loopback TCP: portable, but needs a port and the FR-MCP-07 checks / C. App serves MCP over loopback HTTP directly (`claude mcp add --transport http … -H "Authorization: Bearer <token>"`): no bridge, but the token and port sit in Claude's config, so a per-start token breaks, and the listener is open to every local process and browser | Yes, slice 1 | 1, FR-MCP-03–08 |
-| OQ-MCP-02 | Auth, and who can read the token | **A. Per-start token in the endpoint file under `<data-dir>`, user-only ACL; same-user processes can read it (same trust as the user's shell)** / B. No token, rely on pipe ACL alone: simpler, but any same-user process connects with no secret / C. Token in the OS credential store: harder to read, but every bridge call does a store read | Yes, slice 1 | 1 |
-| OQ-MCP-03 | App not running; two instances; auto-launch | **A. `app_not_running` with a hint; a second instance on one data dir doesn't serve; never auto-launch** / B. The bridge launches the app: smoother, but an outward action the owner didn't take (§3.5), and the wrong worktree build could start | No | 1 |
+| OQ-MCP-01 | Transport, two hops: agent → bridge, bridge → app ([proposed ADR](../architecture/adr/proposed-mcp-transport.md)) | **A. Stdio bridge → loopback HTTP on a dynamic port** (measured end to end; tools listed and a clear error while the app is down; survives restarts; no secret in Claude's config) / B. Stdio bridge → named pipe: no port at all, but tokio `net` and a rewrite, not measured / C. The app serves HTTP directly (`--transport http`): no bridge, but a fixed port and a stable token in `~/.claude.json`, and 0 tools while the app is down | Yes, slice 1 (owner accepts the ADR) | 1, FR-MCP-03–08 |
+| OQ-MCP-02 | Auth, and who can read the token | **A. A per-launch Bearer token in the endpoint file in the per-user data dir; same-user processes can read it, as they can read the library** / B. No token, loopback only: any local process connects / C. The token in the OS credential store: harder to read, but a store read on every bridge call | Yes, slice 1 | 1 |
+| OQ-MCP-03 | App not running; two instances on one data dir (spike OQ-MCPT-03); auto-launch | **A. `app_not_running` with a hint; the second instance doesn't take the endpoint file, warns in Settings and serves no MCP; never auto-launch** / B. Last started wins (today's spike behaviour): the agent reaches the newest window, but closing it strands the first / C. The bridge launches the app: smoother, but an outward action the owner didn't take (§3.5) | No | 1 |
 | OQ-MCP-04 | Which builds expose it, default | **A. Every build, off by default, Settings toggle; `PF_MCP=1` in dev/test builds** / B. On by default: no setup click, but an open door nobody asked for / C. Dev builds only: safest, but the owner's real use runs release | No | 1, FR-MCP-02 |
 | OQ-MCP-05 | Per-worktree isolation | **A. Endpoint file under `PF_DATA_DIR`; the bridge picks the instance from its own `PF_DATA_DIR` (`-e` in `claude mcp add`); no fixed port, so Vite slots are untouched** / B. One port per slot (5200 + 10 × slot + 2): works with C of OQ-MCP-01, but one config line per worktree, and collisions with stray processes | No | 1 |
 | OQ-MCP-06 | Tool set | **A. A curated list (Appendix A): agent-shaped names, no confirmation fields, exposure decided per tool** / B. The whole `REGISTRY` behind an allowlist: no hand mapping, but UI-shaped inputs (`confirmations`, `draft_or_generate_only`), and every new command is a security review | Yes, slice 1 | all |
-| OQ-MCP-07 | Input schemas | **A. Hand-written JSON Schema per tool in pf-mcp, plus a test that each committed example input deserialises into the core `Input`** / B. Derived with `schemars` (new dependency): no drift, but it touches every `Input` type and fights `deny_unknown_fields` and the custom deserialisers / C. Generated from the TS types at build time: one source for UI and tools, but a build step in two languages | Yes, slice 1 | 1, 3–6 |
-| OQ-MCP-08 | Where the endpoint lives | **A. New crate `crates/pf-mcp` (no Tauri dependency): `app → pf-mcp → pf-core`; AGENTS §9 and `check-crate-deps.mjs` change (orchestrator)** / B. A module in `app/src-tauri`: no new edge, but logic in the thin Tauri layer, and its tests need Tauri / C. A module in pf-core: protocol and transport inside the domain crate | Yes, slice 1 | 1 |
-| OQ-MCP-09 | Bridge form (if OQ-MCP-01 A or B) | **A. A small separate binary `pocket-forge-mcp` from pf-mcp, bundled next to the app** / B. The app exe with `--mcp-stdio`: one file, but a GUI-subsystem exe as a stdio child is unproven, and each call loads the whole app binary | Yes, slice 1 | 1 |
-| OQ-MCP-10 | Who owns the draft | **A. Tools never write the draft; each estimate/submit carries its inputs; the owner takes over an agent job with Retry (FR-RGN-21)** / B. A plus a `panel_fill` tool that pushes prompt, model and controls into the visible panel through a `prm:insert`-like event, applied as a normal edit: the owner sees the agent's prompt, but it bends #58's "only the user's click" (names PRM) / C. Tools call `project_put_draft`: races the panel's debounced save, and the panel doesn't re-read it (Appendix B) | No | 3, 4, FR-MCP-13 |
+| OQ-MCP-07 | Input schemas | **A. Hand-written JSON Schema per tool in pf-mcp (tool inputs are curated shapes, not the core `Input`s), plus a test that each committed example input maps onto the core `Input`** / B. Derived with `schemars` (in the lock file transitively; a direct dependency needs the OK): no drift, but it touches every `Input` type, and the custom deserialisers (`confirmations`, `draft_or_generate_only`) don't derive cleanly / C. Generated from the TS types at build time: one source for UI and tools, but a build step in two languages | Yes, slice 1 | 1, 3–6 |
+| OQ-MCP-08 | Where the endpoint lives | **A. New lib crate `crates/pf-mcp` (no Tauri dependency): `app → pf-mcp → pf-core`; the bridge is a branch in the app's `main.rs`; AGENTS §9 and `check-crate-deps.mjs` change (orchestrator)** / B. A module in `app/src-tauri`: no new edge, but logic in the thin Tauri layer, and its tests need Tauri / C. A module in pf-core: protocol and transport inside the domain crate | Yes, slice 1 | 1 |
+| OQ-MCP-09 | Bridge form | **A. The app exe with `--mcp-stdio`** (measured: a GUI-subsystem exe works as a stdio server): one artifact, the tool list can't drift, but a running bridge locks the exe (dev copies, rename on reinstall) / B. A small separate `pf-mcp` exe: locks less often, but a second artifact to build, sign and ship, not built in the spike | Yes, slice 1 | 1 |
+| OQ-MCP-10 | Who owns the draft | **A. Tools never write the draft; each estimate/submit carries its inputs; the owner takes over an agent job with Retry (FR-RGN-21)**; the window doesn't show an agent job's prompt, model or controls in the panel until Retry / B. A plus a `panel_fill` tool that pushes prompt, model and controls into the visible panel through a `prm:insert`-like event, applied as a normal edit: the owner sees the agent's prompt, but it bends #58's "only the user's click" (names PRM) / C. Tools call `project_put_draft`: races the panel's debounced save, and the panel doesn't re-read it (Appendix B) | No | 3, 4, FR-MCP-13 |
 | OQ-MCP-11 | Switching projects | **A. `project_show`: the window opens it through its own guards, and the tool waits for the outcome** / B. The core opens it and emits `project:opened`; the window follows: simpler, but UI-side pending saves (no `project_id` on `project_put_draft`, `commands.rs:909`) could land in the wrong project / C. No switching: the agent works only on the open project | No | 5, 6 |
 | OQ-MCP-12 | Agent indicator | **A. A status bar segment with a tooltip (FR-MCP-22)** / B. None: less UI, but the owner can't tell an agent is connected / C. A segment plus an activity log panel: full trace, more UI | No | 5 |
 | OQ-MCP-13 | Mark agent jobs | **A. `extra.origin: "agent"` on the job record + `agent` badge on the chip** / B. No mark: no schema change, but the owner can't tell whose job it is | No | 2, 5 |
@@ -238,17 +241,18 @@ With OQ-MCP-07 A, no schema derive is needed. If B is picked, it lands alone in 
 | OQ-MCP-16 | How the agent gives a mask | **A. The painted mask or shapes (rect, ellipse, polygon), rasterised by the core inside the submit commit** / B. A plus a PNG path: free-form masks, but one more file-reading path to check / C. Raw bytes like `edt_mask_submit`: no new code, but that points the draft at the mask (R7) and the editor wouldn't show it | No | 4 |
 | OQ-MCP-17 | Over the threshold or unknown cost | **A. The window shows the confirm dialog; the rule is in the core (approval held per estimate id; caller confirmations ignored for `origin: "agent"`)** / B. Refused; the agent asks the owner to change the threshold: no window prompt, but blocks every dear job / C. The agent confirms: never, since FR-RGN-15 would be self-approved | No | 2 |
 | OQ-MCP-18 | No cap or threshold set yet | **A. The same window dialog collects both (FR-RGN-16)** / B. Refused with `set_cap`; the owner sets them in Settings: simpler, but one more trip | No | 2 |
-| OQ-MCP-19 | PRJ amendments (names [asset-project](asset-project.md)) | **A. Accept:** `project:committed.head_revision` and a snapshot reload on a foreign head; `project:folder-changed`; `library:changed`; `project_show_request` / `_answer`; `extra.origin` in schema §4.6 / B. Keep PRJ as is: pick, folders, Home and switching stay invisible to the window | Yes, slices 5, 6 | PRJ, 5, 6 |
+| OQ-MCP-19 | PRJ amendments (names [asset-project](asset-project.md)) | **A. Accept:** `project:committed.head_revision` and a snapshot reload on a foreign head; `project:folder-changed`; `library:changed`; `project_show_request` / `_answer`; `extra.origin` in schema §4.6; optional `project_id` on `project_folder_add` and `project_restore_revision` / B. Keep PRJ as is: pick, folders, Home and switching stay invisible to the window | Yes, slices 5, 6 | PRJ, 5, 6 |
 | OQ-MCP-20 | RGN amendments (names [region-edit](region-edit.md)) | **A. Accept:** `rgn_confirm_request` / `_answer` and the Agent job dialog; `draft.mask{shapes}`; `origin` and the confirmation rule; the `agent` badge / B. Keep RGN as is: no spend confirm for agents (B of OQ-MCP-17) and raw masks only | Yes, slices 2, 4 | RGN, 2, 4 |
-| OQ-MCP-21 | EXP amendment (names [export](export.md)) | **A. The Export panel shows exports another caller started (progress, result line)** / B. Only a file appears in `exports/` | No | EXP, 5 |
+| OQ-MCP-21 | EXP amendments (names [export](export.md)) | **A. The Export panel shows exports another caller started (progress, result line); optional `project_id` on `export_plan`, `export_start`, `export_file`** / B. Only a file appears in `exports/` | No | EXP, 5 |
 | OQ-MCP-22 | GEN amendment (names [new-asset-generation](new-asset-generation.md)) | **A. `origin` on `gen_job_submit`, with the same rule; the dialog line "New image · W × H" for agent jobs** / B. GEN agent jobs aren't marked | No | GEN, 3 |
 | OQ-MCP-23 | How `job_wait` and `export_run` wait | **A. The endpoint gets core events through a second sink next to the window's** / B. Poll `rgn_iterations_list`: no Tauri-layer change, but exports have no status command, so a new one is needed | No | 1, 3, 6 |
-| OQ-MCP-24 | Glossary (names [glossary](../glossary.md)) | **A. Add *Agent* (a program outside the app that drives it through the MCP endpoint), *MCP endpoint*, *Tool*, *Bridge*, *Endpoint file*** / B. *External agent* instead of *Agent*: avoids the dev "agents" of AGENTS.md, but longer everywhere | No | glossary |
-| OQ-MCP-25 | Orchestrator files | **A. The orchestrator updates the feature-tiers row, the specs index, the AGENTS §9 layout and direction line, and `check-crate-deps.mjs` at the gate** / B. The seam builder proposes them in its branch | No | 1 |
+| OQ-MCP-24 | Glossary (names [glossary](../glossary.md); the ADR proposes *stdio bridge* and *endpoint lock file*) | **A. Add *Agent* (a program outside the app that drives it through the MCP endpoint), *MCP endpoint*, *Tool*, *Bridge*, *Endpoint file*** / B. *External agent* instead of *Agent*: avoids the dev "agents" of AGENTS.md, but longer everywhere | No | glossary |
+| OQ-MCP-25 | Orchestrator files | **A. The orchestrator updates the feature-tiers row, the specs index, the AGENTS §9 layout, direction line, env vars (`PF_MCP`) and commands (`mcp:call`), and `check-crate-deps.mjs` at the gate** / B. The seam builder proposes them in its branch | No | 1 |
 | OQ-MCP-26 | Dependencies (§14 table) | **The owner's call (AGENTS §3.5); no agent pick.** SDK vs hand-written JSON-RPC: less code vs one fewer 0.x-style dependency to track | Yes, slice 1 | 1 |
 | OQ-MCP-27 | Several connections at once | **A. Allowed; the core runs one command at a time; the segment shows the count** / B. One at a time (`endpoint_busy`): simpler, but a reconnecting Claude Code session may be locked out by its own stale connection | No | 1 |
 | OQ-MCP-28 | Export destination | **A. `exports/` only; the agent copies the file with its own tools** / B. Any path (`dest`, like Save as): one step fewer, but the app then writes outside the library at an agent's request | No | 6 |
 | OQ-MCP-29 | A new agent job grabs the window's selection (FR-RGN-40, `store.ts:621`) | **A. Keep: the newest job selects itself, which is the live preview** / B. Don't move the selection while the owner previews another iteration: calmer, but agent results go unnoticed | No | 5 |
+| OQ-MCP-30 | Does a listener inside the app conflict with #3 ("no separately managed localhost server")? | **A. No conflict: it lives and dies with the app, and the user sets up or manages nothing; loopback-only, the token and the `Origin` refusal bound the surface** (the ADR's reading) / B. It conflicts: switch to a named pipe (OQ-MCP-01 B), which still listens but on no port, at the cost of a rewrite | Yes, slice 1 | #3, 1 |
 
 ## Appendix A: tools
 | Tool | Core commands | Notes |
@@ -282,20 +286,21 @@ With OQ-MCP-07 A, no schema derive is needed. If B is picked, it lands alone in 
 
 | Commands | Why |
 |---|---|
-| `provider_credentials_*`, `provider_settings_set`, `provider_test_connection` | Credentials and provider settings stay with the owner (FR-PRV, #14) |
+| `provider_credentials_*`, `provider_settings_set`, `provider_test_connection` | Credentials and provider settings stay with the owner; the secret never leaves the core (#14, ADR 0001) |
 | `rgn_spend_set`, `rgn_blend_instruction_set`, `prm_helpers_save` / `_reset`, `export_set_settings`, `export_save_default`, `library_set_roots`, `mcp_settings_set` | Settings are the owner's (FR-MCP-13) |
 | `project_open`, `project_close`, `project_put_draft`, `project_save_revision`, `edt_mask_submit` | Window-owned state (OQ-MCP-10, 11, 16) |
+| `rgn_confirm_answer`, `project_show_answer`, `mcp_settings_get` | The window's answers; an agent answering its own confirm would approve its own spend (FR-MCP-40) |
 | `project_delete`, `project_rename`, `library_trash_*`, `project_trash_*`, `ref_pack_*` writes, `ref_trash_*`, `rgn_iteration_discard_all*`, `rgn_job_discard_rest`, `project_resolve_conflict` | Destructive or bulk; the owner does these (§3.5) |
 | `prm_chat_*`, `prm_context_*` | The prompt chat is the app's own AI (#58); the agent stays outside it |
 | `provider_fake_set_case`, `prm_chat_fake_set_case` | Test seams; walkthroughs use `PF_FAKE_CASE` |
 | `reveal_in_explorer`, `project_create_from_clipboard`, `project_create_cancel`, `project_relink_original`, `project_prefetch_original`, `project_base_from_file`, `edt_image_open`, `edt_tiles_open`, `edt_mask_read`, `rgn_candidate_preview`, `gen_candidate_preview`, `rgn_patch_retune`, `rgn_job_retry_draft`, `gen_job_retry_draft`, `rgn_job_dismiss`, `rgn_job_fetch_again`, `project_disk_usage`, `project_conflict_get`, `export_cancel`, `export_get_settings`, `library_get_config`, `provider_settings_get`, `ref_pack_get`, `rgn_blend_instruction_get` | Shell, clipboard, window-only previews or flows the window owns; not needed in v1 (tools can be added later, append-only) |
 
 ## Appendix B: live-preview audit
-Every commit goes through one path that emits `project:committed` (`crates/pf-core/src/project.rs:875`), and the Tauri layer forwards every core event to the window (`app/src-tauri/src/lib.rs:17–25`). Paths below are relative to `app/src/` unless they start with `crates/`.
+PRJ's store writes all go through `commit` (`crates/pf-core/src/project/store.rs`), which emits `project:committed` at its end (`crates/pf-core/src/project.rs:875`), and the Tauri layer forwards every core event to the window (`app/src-tauri/src/lib.rs:17–25`). Paths below are relative to `app/src/` unless they start with `crates/`.
 
 | State an agent could change | The window follows… | Evidence | Gap → fix |
 |---|---|---|---|
-| Open project (open, close, switch) | its own invoke result only; `project_open` emits nothing the window hears | `crates/pf-core/src/commands.rs:771–800`; `store/project.ts:151–190` | **Gap** → never expose; `project_show` (OQ-MCP-11, 19) |
+| Open project (open, close, switch) | its own invoke result only; `project_open` emits nothing the project store hears (only `prm:chat-context` for the chat panel) | `crates/pf-core/src/commands.rs:771–800`; `store/project.ts:151–190` | **Gap** → never expose; `project_show` (OQ-MCP-11, 19) |
 | Snapshot (base image, read-only, warnings) | its own results; a commit updates the save state only | `store/project.ts:155–166`; `features/region-edit/store.ts:879` ("isn't refetched on commit") | **Gap** for a pick → reload on a foreign head (OQ-MCP-19) |
 | Canvas patch layers | a core event: refetch on every commit | `features/editor/EditorCanvas.tsx:202–216` | — |
 | Base image on canvas | the snapshot's `original_image_id` | `features/editor/EditorCanvas.tsx:127, 160–180`; `features/region-edit/store.ts:879–880` | **Gap** → the same reload |
@@ -320,7 +325,7 @@ Every commit goes through one path that emits `project:committed` (`crates/pf-co
 **Result:** jobs, candidates, star, discard, accept, History, packs and spend already follow core events. The open project, the base image after a pick, project folders, Home and exports don't. The draft, mask, region and undo stack are window-owned and stay that way by design.
 
 ## Appendix C: walkthrough
-Dev build, fake provider, `PF_DATA_DIR=.pf-dev/data`, `PF_LIBRARY_DIR=.pf-dev/library`, `PF_SHELL_LOG=.pf-dev/shell.log`, `PF_MCP=1`. Calls go through `corepack pnpm mcp:call`. The test agent screenshots the window over CDP after each step and drives the window through real webview input only.
+`corepack pnpm dev` (the UI needs Vite), fake provider, `PF_DATA_DIR=.pf-dev/data`, `PF_LIBRARY_DIR=.pf-dev/library`, `PF_SHELL_LOG=.pf-dev/shell.log`, `PF_MCP=1`. Calls go through `corepack pnpm mcp:call`, which runs the bridge from a copy of the exe. The test agent screenshots the window over CDP after each step and drives the window through real webview input only.
 
 | # | Step | Expected |
 |---|---|---|
