@@ -19,6 +19,18 @@ pub const REGION_INPUT: &str = "region.png";
 pub const MASK_INPUT: &str = "mask.png";
 /// `operation` of a New image job (GEN, FR-GEN-22).
 pub const OPERATION_GENERATE: &str = "generate";
+
+/// The job record's `origin` field (schema §4.6), kept in the unknown-field map and written
+/// flat, so it is top-level in `job.json`. Add-only: `schema_version` stays 1 (R117).
+pub const ORIGIN_FIELD: &str = "origin";
+
+/// Who asked for a job, a pick or a cancel (FR-RGN-47, FR-GEN-37/38, FR-MCP-17). Absent = the
+/// owner in the window; the only value is `"agent"` (a caller through the MCP endpoint).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    Agent,
+}
 /// `operation` of a region edit job.
 pub const OPERATION_EDIT: &str = "edit_masked";
 
@@ -313,6 +325,25 @@ impl JobFile {
     /// True for a New image job (FR-GEN-22).
     pub fn is_generate(&self) -> bool {
         self.operation == OPERATION_GENERATE
+    }
+
+    /// The job's `origin` (schema §4.6, FR-RGN-47): `Some(Agent)` for a job an agent submitted
+    /// through the MCP endpoint, `None` for the owner's own job (and every job from before #66).
+    pub fn origin(&self) -> Option<Origin> {
+        self.extra
+            .get(ORIGIN_FIELD)
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+    }
+
+    /// True for a job an agent submitted (FR-RGN-47).
+    pub fn is_agent(&self) -> bool {
+        self.origin() == Some(Origin::Agent)
+    }
+
+    /// FR-RGN-50 / FR-MCP-27: a `fetched` job nobody has resolved yet (accept, dismiss, the next
+    /// submit): the owner may still be comparing its candidates.
+    pub fn is_unresolved_fetched(&self) -> bool {
+        self.state == JobState::Fetched && self.resolved_at.is_none()
     }
 
     /// Moves to `next` and stamps the time. Same state = no transition (a data update).

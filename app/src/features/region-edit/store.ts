@@ -1120,6 +1120,8 @@ async function selectModel(wanted: string, remembered: Values | null): Promise<v
 
 export const rgn = {
   get: (): RgnState => state,
+  /** Reads the spend settings again (after the Agent job dialog wrote them, FR-RGN-48). */
+  reloadSpend: (): Promise<void> => loadSpend(),
   subscribe(l: () => void): () => void {
     listeners.add(l);
     return () => listeners.delete(l);

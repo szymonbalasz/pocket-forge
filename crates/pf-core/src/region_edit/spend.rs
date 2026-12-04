@@ -132,17 +132,7 @@ pub fn guard(
         .with_detail(serde_json::json!({ "needs": [Need::SetCap] })));
     }
     if view.over_cap {
-        let est = match estimate {
-            CostAmount::Known(e) => serde_json::json!(e),
-            CostAmount::Unknown => serde_json::json!("unknown"),
-        };
-        return Err(CoreError::new(
-            ErrorCode::OverSpendCap,
-            "this job would go over the session spend cap",
-        )
-        .with_detail(
-            serde_json::json!({ "spend": view.spend, "estimate": est, "cap": view.cap }),
-        ));
+        return Err(over_cap_error(view, estimate));
     }
     let missing: Vec<Need> = view
         .needs
@@ -162,6 +152,29 @@ pub fn guard(
         .with_detail(serde_json::json!({ "needs": missing })));
     }
     Ok(())
+}
+
+/// FR-RGN-14 / FR-MCP-42: `over_spend_cap` with the session spend, the estimate and the cap.
+pub fn over_cap_error(view: &SpendView, estimate: CostAmount) -> CoreError {
+    let est = match estimate {
+        CostAmount::Known(e) => serde_json::json!(e),
+        CostAmount::Unknown => serde_json::json!("unknown"),
+    };
+    CoreError::new(
+        ErrorCode::OverSpendCap,
+        "this job would go over the session spend cap",
+    )
+    .with_detail(serde_json::json!({ "spend": view.spend, "estimate": est, "cap": view.cap }))
+}
+
+impl Confirmations {
+    /// The confirmations that cover exactly `needs` (an agent approval, FR-RGN-48).
+    pub fn covering(needs: &[Need]) -> Confirmations {
+        Confirmations {
+            threshold: needs.contains(&Need::Threshold),
+            unknown_cost: needs.contains(&Need::UnknownCost),
+        }
+    }
 }
 
 /// Validates a cap or threshold for `rgn_spend_set`: finite and ≥ 0, or `null` (= not set).

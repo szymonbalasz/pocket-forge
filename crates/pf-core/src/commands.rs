@@ -44,6 +44,29 @@ pub struct NoInput {}
 
 impl Validate for NoInput {}
 
+/// `{project_id?}` (FR-MCP-12, FR-PRJ-63, FR-RGN-54): a command that took no input gains an
+/// optional `project_id`. Like [`NoInput`] it accepts `{}` and `null`.
+#[derive(Debug, Default)]
+pub struct ProjectIdInput {
+    pub project_id: Option<Ulid>,
+}
+
+impl<'de> Deserialize<'de> for ProjectIdInput {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            #[serde(default)]
+            project_id: Option<Ulid>,
+        }
+        Ok(ProjectIdInput {
+            project_id: Option::<Fields>::deserialize(d)?.and_then(|f| f.project_id),
+        })
+    }
+}
+
+impl Validate for ProjectIdInput {}
+
 /// Empty success result (`{}`).
 #[derive(Debug, Default, Serialize)]
 pub struct Ok_ {}
@@ -240,8 +263,12 @@ impl Command for ProjectCreate {
             &paths,
             &core.create_cancel,
             Some(&core.thumbs),
-        )?;
-        Ok(ProjectCreateOutput { items })
+        );
+        // FR-PRJ-61: Home re-lists the section (a canceled batch may have created some).
+        if items.is_ok() || items.as_ref().is_err_and(|e| e.code == ErrorCode::Canceled) {
+            project::emit_library_changed(&core.ctx, input.section.into());
+        }
+        Ok(ProjectCreateOutput { items: items? })
     }
 }
 
@@ -318,6 +345,7 @@ impl Command for ProjectCreateFromClipboard {
             Some(&core.thumbs),
         )?;
         let path = creator.create_from_bytes(&bytes)?;
+        project::emit_library_changed(&core.ctx, input.section.into());
         Ok(PathOutput { path })
     }
 }
@@ -639,6 +667,11 @@ impl Command for LibraryTrashRestore {
         let _one_at_a_time = core.create_lock.lock().unwrap_or_else(|e| e.into_inner());
         let settings = core.state().settings.clone();
         let path = library::trash::restore(&core.ctx, &settings, input.id)?;
+        // FR-PRJ-61: the project is back in its section.
+        let section = path.parent().and_then(|d| d.file_name());
+        if let Some(kind) = section.and_then(|n| Kind::from_section_dir(&n.to_string_lossy())) {
+            project::emit_library_changed(&core.ctx, kind);
+        }
         Ok(PathOutput { path })
     }
 }
@@ -697,6 +730,7 @@ impl Command for GenProjectCreate {
             &input.name,
             Some(&core.thumbs),
         )?;
+        project::emit_library_changed(&core.ctx, input.section.into());
         Ok(PathOutput { path })
     }
 }
@@ -894,11 +928,20 @@ pub struct ProjectGet;
 
 impl Command for ProjectGet {
     const NAME: &'static str = "project_get";
-    type Input = NoInput;
+    type Input = ProjectIdInput;
     type Output = Option<ProjectSnapshot>;
 
-    fn run(core: &Core, _: NoInput) -> CoreResult<Option<ProjectSnapshot>> {
-        Ok(core.state().project.as_ref().map(|p| p.snapshot()))
+    /// `null` with no open project, unless `project_id` is given (FR-PRJ-63: `no_project`).
+    fn run(core: &Core, input: ProjectIdInput) -> CoreResult<Option<ProjectSnapshot>> {
+        let state = core.state();
+        match (state.project.as_ref(), input.project_id) {
+            (None, None) => Ok(None),
+            (None, Some(_)) => Err(no_project()),
+            (Some(p), id) => {
+                project::check_open_id(p, id)?;
+                Ok(Some(p.snapshot()))
+            }
+        }
     }
 }
 
@@ -1081,12 +1124,13 @@ pub struct ProjectListRevisions;
 
 impl Command for ProjectListRevisions {
     const NAME: &'static str = "project_list_revisions";
-    type Input = NoInput;
+    type Input = ProjectIdInput;
     type Output = Vec<RevisionEntry>;
 
-    fn run(core: &Core, _: NoInput) -> CoreResult<Vec<RevisionEntry>> {
+    fn run(core: &Core, input: ProjectIdInput) -> CoreResult<Vec<RevisionEntry>> {
         let state = core.state();
         let p = state.project.as_ref().ok_or_else(no_project)?;
+        project::check_open_id(p, input.project_id)?;
         Ok(p.manifest.revisions.clone())
     }
 }
@@ -1199,6 +1243,9 @@ pub struct ProjectFolderList;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FolderInput {
+    /// FR-PRJ-63: when given, it must be the open project.
+    #[serde(default)]
+    pub project_id: Option<Ulid>,
     pub folder: String,
 }
 
@@ -1222,6 +1269,7 @@ impl Command for ProjectFolderList {
         let files = {
             let mut state = core.state();
             let p = state.project.as_mut().ok_or_else(no_project)?;
+            project::check_open_id(p, input.project_id)?;
             project::require_folder(p)?;
             project::folder_list(p, &input.folder)?
         };
@@ -1236,6 +1284,9 @@ pub struct ProjectFolderAdd;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectFolderAddInput {
+    /// FR-PRJ-63: when given, it must be the open project.
+    #[serde(default)]
+    pub project_id: Option<Ulid>,
     pub folder: String,
     pub paths: Vec<String>,
 }
@@ -1265,8 +1316,15 @@ impl Command for ProjectFolderAdd {
         let files = {
             let state = core.state();
             let p = state.project.as_ref().ok_or_else(no_project)?;
+            project::check_open_id(p, input.project_id)?;
             let paths: Vec<PathBuf> = input.paths.iter().map(PathBuf::from).collect();
-            project::folder_add(&core.ctx, p, &input.folder, &paths)?
+            let files = project::folder_add(&core.ctx, p, &input.folder, &paths)?;
+            // FR-PRJ-61: the left panel re-lists the folder, whoever added the files.
+            core.ctx.emit(
+                project::EVENT_FOLDER_CHANGED,
+                serde_json::json!({ "project_id": p.manifest.project_id, "folder": input.folder }),
+            );
+            files
         };
         let mut files = files;
         project::set_file_states(&core.ctx, &mut files);
@@ -1510,6 +1568,14 @@ pub use crate::generate::commands::{
     GenJobSubmit, GenSizeFitCmd,
 };
 
+// ---------------------------------------------------------------- MCP endpoint (#66, #67)
+
+/// The agent confirm (FR-RGN-48), the show request (FR-PRJ-62) and the agent's image view
+/// (FR-MCP-30).
+pub use crate::mcp_image::McpImageGet;
+pub use crate::project::show::{ProjectShowAnswer, ProjectShowRequest};
+pub use crate::region_edit::confirm::{RgnConfirmAnswer, RgnConfirmRequest};
+
 // ---------------------------------------------------------------- registry (append-only)
 
 /// A registry row: command name → JSON adapter.
@@ -1634,6 +1700,11 @@ registry![
     ExportFile,
     ExportSaveDefault,
     RevealInExplorer,
+    RgnConfirmRequest,
+    RgnConfirmAnswer,
+    ProjectShowRequest,
+    ProjectShowAnswer,
+    McpImageGet,
 ];
 
 #[cfg(test)]

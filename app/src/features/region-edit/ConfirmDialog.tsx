@@ -39,6 +39,11 @@ export interface SpendConfirmProps {
   summary?: ReactNode;
   /** GEN: a structural sketch is sent too (R84: "with a sketch and N references"). */
   withSketch?: boolean;
+  /** FR-RGN-48: an agent's job, approved in the window. Titled "Agent job", Cancel focused, so
+   *  Enter and Escape decline; the reference count is the request's, not the panel's ticks. */
+  agent?: boolean;
+  /** Keys the dialog body (the agent's request id); default: the estimate id. */
+  bodyKey?: string;
   onClose(): void;
   onConfirm(plan: ConfirmPlan): void;
 }
@@ -56,7 +61,9 @@ export function SpendConfirm(props: SpendConfirmProps) {
   const open = props.open && !!est;
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && props.onClose()}>
-      {open && est && <ConfirmBody key={est.estimate_id} {...props} estimate={est} />}
+      {open && est && (
+        <ConfirmBody key={props.bodyKey ?? est.estimate_id} {...props} estimate={est} />
+      )}
     </Dialog.Root>
   );
 }
@@ -74,7 +81,8 @@ function ConfirmBody(props: SpendConfirmProps & { estimate: SpendEstimate }) {
   const [form, setForm] = useState<ConfirmForm>(() => initialForm(live, stored.threshold));
   // FR-RGN-45: the count follows the block's selection, not the (reused) estimate.
   const refsBlock = useReferencesBlock();
-  const onKeys = useMemo(() => referencesOnKeys(refsBlock), [refsBlock]);
+  const agent = !!props.agent;
+  const onKeys = useMemo(() => (agent ? null : referencesOnKeys(refsBlock)), [agent, refsBlock]);
   const plan = useMemo(
     () => confirmPlan(live, stored, form, onKeys),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -87,10 +95,12 @@ function ConfirmBody(props: SpendConfirmProps & { estimate: SpendEstimate }) {
   const confirm = () => {
     if (plan.canConfirm && !s.submitting) props.onConfirm(plan);
   };
+  // FR-RGN-48: Enter never approves an agent's job.
+  const enterConfirms = plan.enterConfirms && !agent;
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     // Enter in a field: only a job within the threshold, with a known cost, confirms.
-    if (plan.enterConfirms) confirm();
+    if (enterConfirms) confirm();
   };
   const unit = plan.unit;
   const money = (n: number | null) => (n === null ? '—' : amountLabel(n, unit));
@@ -105,19 +115,29 @@ function ConfirmBody(props: SpendConfirmProps & { estimate: SpendEstimate }) {
         data-over-threshold={plan.overThreshold ? 'true' : 'false'}
         data-unknown-cost={plan.unknownCost ? 'true' : 'false'}
         data-setup={plan.setup ? 'true' : 'false'}
+        data-agent-confirm={agent ? 'true' : undefined}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           // Default focus: the field to fill, else Cancel when a second confirmation is
-          // needed (so Enter can't confirm), else OK.
-          (plan.setup || plan.overCap
-            ? capRef
-            : plan.needsSecond
-              ? cancelRef
-              : okRef
+          // needed (so Enter can't confirm), else OK. An agent's job: always Cancel (#64).
+          (agent
+            ? cancelRef
+            : plan.setup || plan.overCap
+              ? capRef
+              : plan.needsSecond
+                ? cancelRef
+                : okRef
           ).current?.focus();
         }}
       >
-        <Dialog.Title className="rgn-dialog-title">Submit this job?</Dialog.Title>
+        <Dialog.Title className="rgn-dialog-title">
+          {agent ? 'Agent job' : 'Submit this job?'}
+        </Dialog.Title>
+        {agent && (
+          <p className="rgn-dialog-agent small" data-testid="rgn-confirm-agent">
+            Requested by an agent
+          </p>
+        )}
         <Dialog.Description className="muted small">
           Spend is checked against your session cap before anything is sent.
         </Dialog.Description>
@@ -230,7 +250,7 @@ function ConfirmBody(props: SpendConfirmProps & { estimate: SpendEstimate }) {
           <div className="rgn-dialog-buttons">
             <Dialog.Close asChild>
               <button type="button" ref={cancelRef} data-testid="rgn-confirm-cancel">
-                Cancel
+                {agent ? 'Decline' : 'Cancel'}
               </button>
             </Dialog.Close>
             <button
@@ -242,10 +262,10 @@ function ConfirmBody(props: SpendConfirmProps & { estimate: SpendEstimate }) {
               onClick={confirm}
               onKeyDown={(e) => {
                 // Enter on the focused button must not confirm a job that needs asking twice.
-                if (e.key === 'Enter' && !plan.enterConfirms) e.preventDefault();
+                if (e.key === 'Enter' && !enterConfirms) e.preventDefault();
               }}
             >
-              {s.submitting ? 'Submitting…' : 'Submit'}
+              {s.submitting ? 'Submitting…' : agent ? 'Approve' : 'Submit'}
             </button>
           </div>
         </form>

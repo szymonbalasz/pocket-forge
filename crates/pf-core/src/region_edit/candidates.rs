@@ -15,10 +15,10 @@ use super::jobs::{is_active, kept};
 use super::pixels::PixelSource;
 use super::runner::{emit_state, shown_cost};
 use super::{pixel_source, prepare};
-use crate::commands::{NoInput, Ok_};
+use crate::commands::{Ok_, ProjectIdInput};
 use crate::core::{Command, Core, Validate};
 use crate::error::{CoreError, CoreResult, ErrorCode};
-use crate::job::{JobFile, JobState};
+use crate::job::{JobFile, JobState, Origin};
 use crate::manifest::{CandidateStatus, LayerKind, Rect};
 use crate::project::store::{self, LayerCommit, NewPatch};
 use crate::tiles;
@@ -65,16 +65,22 @@ fn imaging(e: impl std::fmt::Display) -> CoreError {
 }
 
 /// Everything a bake needs, taken under the lock; the pixel work runs without it.
-struct BakeJob {
-    project_id: Ulid,
-    job: JobFile,
-    candidate_path: std::path::PathBuf,
-    src: Arc<dyn PixelSource>,
+pub(crate) struct BakeJob {
+    pub(crate) project_id: Ulid,
+    pub(crate) job: JobFile,
+    pub(crate) candidate_path: std::path::PathBuf,
+    pub(crate) src: Arc<dyn PixelSource>,
 }
 
-fn bake_job(core: &Core, job_id: Ulid, candidate_id: Ulid) -> CoreResult<BakeJob> {
+pub(crate) fn bake_job(
+    core: &Core,
+    project_id: Option<Ulid>,
+    job_id: Ulid,
+    candidate_id: Ulid,
+) -> CoreResult<BakeJob> {
     let state = core.state();
     let p = state.project.as_ref().ok_or_else(no_project)?;
+    crate::project::check_open_id(p, project_id)?;
     let job = store::job(p, job_id)?.clone();
     // A New image candidate is picked, never baked as a patch (FR-GEN-27, GEN §9).
     if job.is_generate() {
@@ -110,7 +116,7 @@ fn bake_job(core: &Core, job_id: Ulid, candidate_id: Ulid) -> CoreResult<BakeJob
 
 /// FR-RGN-25/26: the candidate resized to the outer rect (#40, also an odd aspect), the current
 /// stack's pixels there, the canonical mask padded to it, then [`blend::bake`].
-fn bake(b: &BakeJob, blend: BlendInput) -> CoreResult<Baked> {
+pub(crate) fn bake(b: &BakeJob, blend: BlendInput) -> CoreResult<Baked> {
     let fit = outer_fit(&b.job)?;
     let bytes = std::fs::read(&b.candidate_path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
@@ -182,6 +188,9 @@ pub struct RgnCandidatePreview;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CandidateBlendInput {
+    /// FR-RGN-54: when given, it must be the open project.
+    #[serde(default)]
+    pub project_id: Option<Ulid>,
     pub job_id: Ulid,
     pub candidate_id: Ulid,
     #[serde(default)]
@@ -210,7 +219,7 @@ impl Command for RgnCandidatePreview {
     type Output = PreviewOutput;
 
     fn run(core: &Core, input: CandidateBlendInput) -> CoreResult<PreviewOutput> {
-        let b = bake_job(core, input.job_id, input.candidate_id)?;
+        let b = bake_job(core, input.project_id, input.job_id, input.candidate_id)?;
         let baked = bake(&b, input.blend)?;
         let png = encode_rgba(&baked.rgba)?;
         let reg = tiles::register_transient_image(core, b.project_id, png)?;
@@ -238,13 +247,14 @@ impl Command for RgnCandidateAccept {
         {
             let state = core.state();
             let p = state.project.as_ref().ok_or_else(no_project)?;
+            crate::project::check_open_id(p, input.project_id)?;
             p.require_writable()?;
             // R97: before the bake, whose rect may not fit the other base image.
             if let Ok(j) = store::job(p, input.job_id) {
                 store::check_same_base(p, j)?;
             }
         }
-        let b = bake_job(core, input.job_id, input.candidate_id)?;
+        let b = bake_job(core, input.project_id, input.job_id, input.candidate_id)?;
         let baked = bake(&b, input.blend)?;
         let patch = NewPatch {
             png: encode_rgba(&baked.rgba)?,
@@ -293,6 +303,9 @@ pub struct RgnCandidateStar;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StarInput {
+    /// FR-RGN-54: when given, it must be the open project.
+    #[serde(default)]
+    pub project_id: Option<Ulid>,
     pub job_id: Ulid,
     pub candidate_id: Ulid,
     pub starred: bool,
@@ -301,9 +314,7 @@ pub struct StarInput {
 impl Validate for StarInput {}
 
 /// The candidate must exist and belong to the job.
-fn check_owner(core: &Core, job_id: Ulid, candidate_id: Ulid) -> CoreResult<()> {
-    let state = core.state();
-    let p = state.project.as_ref().ok_or_else(no_project)?;
+fn owner_in(p: &crate::project::OpenProject, job_id: Ulid, candidate_id: Ulid) -> CoreResult<()> {
     let c = p
         .manifest
         .candidates
@@ -324,10 +335,11 @@ impl Command for RgnCandidateStar {
     type Output = Ok_;
 
     fn run(core: &Core, input: StarInput) -> CoreResult<Ok_> {
-        check_owner(core, input.job_id, input.candidate_id)?;
         let mut state = core.state();
         let install_id = state.settings.install_id;
         let p = state.project.as_mut().ok_or_else(no_project)?;
+        crate::project::check_open_id(p, input.project_id)?;
+        owner_in(p, input.job_id, input.candidate_id)?;
         store::set_star(&core.ctx, install_id, p, input.candidate_id, input.starred)?;
         Ok(Ok_ {})
     }
@@ -339,6 +351,9 @@ pub struct RgnCandidateDiscard;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CandidateInput {
+    /// FR-RGN-54: when given, it must be the open project.
+    #[serde(default)]
+    pub project_id: Option<Ulid>,
     pub job_id: Ulid,
     pub candidate_id: Ulid,
 }
@@ -351,10 +366,11 @@ impl Command for RgnCandidateDiscard {
     type Output = Ok_;
 
     fn run(core: &Core, input: CandidateInput) -> CoreResult<Ok_> {
-        check_owner(core, input.job_id, input.candidate_id)?;
         let mut state = core.state();
         let install_id = state.settings.install_id;
         let p = state.project.as_mut().ok_or_else(no_project)?;
+        crate::project::check_open_id(p, input.project_id)?;
+        owner_in(p, input.job_id, input.candidate_id)?;
         store::discard_candidate(&core.ctx, install_id, p, input.candidate_id)?;
         Ok(Ok_ {})
     }
@@ -553,7 +569,7 @@ impl Command for RgnPatchRetune {
                 }
             }
         };
-        let b = bake_job(core, job_id, candidate_id).map_err(|e| {
+        let b = bake_job(core, None, job_id, candidate_id).map_err(|e| {
             if e.code == ErrorCode::UnknownId {
                 CoreError::new(ErrorCode::SourceMissing, e.message)
             } else {
@@ -612,6 +628,21 @@ pub struct IterationRow {
     /// The job's normalised error (`{code, hint}`), `null` when none: the strip's hint after a
     /// reopen, when no live event has carried it yet (R108).
     pub error: Value,
+    /// `"agent"` for a job an agent submitted (FR-RGN-52: the chip's `agent` badge); `null`
+    /// for the owner's own.
+    pub origin: Option<Origin>,
+    /// FR-RGN-53 / FR-MCP-29: an agent job's request as sent, shown read-only; `null` on owner
+    /// jobs.
+    pub request: Option<AgentRequest>,
+}
+
+/// What an agent job sent (FR-RGN-53): the final prompt as sent, the model and the sent controls
+/// (the candidate count under its control's name, as Retry restores it).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AgentRequest {
+    pub final_prompt: String,
+    pub model_id: String,
+    pub controls: std::collections::BTreeMap<String, Value>,
 }
 
 /// One sent reference as the tracker tooltip lists it (FR-RGN-45).
@@ -643,12 +674,13 @@ fn reference_files(job: &JobFile) -> Vec<ReferenceFile> {
 
 impl Command for RgnIterationsList {
     const NAME: &'static str = "rgn_iterations_list";
-    type Input = NoInput;
+    type Input = ProjectIdInput;
     type Output = Vec<IterationRow>;
 
-    fn run(core: &Core, _: NoInput) -> CoreResult<Vec<IterationRow>> {
+    fn run(core: &Core, input: ProjectIdInput) -> CoreResult<Vec<IterationRow>> {
         let state = core.state();
         let p = state.project.as_ref().ok_or_else(no_project)?;
+        crate::project::check_open_id(p, input.project_id)?;
         let row = |j: &JobFile| {
             let (n, dir, slug) = match &j.iteration {
                 Some(it) => {
@@ -686,6 +718,12 @@ impl Command for RgnIterationsList {
                 output: j.extra.get("output").cloned().unwrap_or(Value::Null),
                 handle_kept: live.has_handle(),
                 error: live.error.clone().unwrap_or(Value::Null),
+                origin: j.origin(),
+                request: j.is_agent().then(|| AgentRequest {
+                    final_prompt: j.final_prompt.clone(),
+                    model_id: j.model_id.clone(),
+                    controls: super::jobs::retry_controls(j),
+                }),
             }
         };
         let mut rows: Vec<IterationRow> = p

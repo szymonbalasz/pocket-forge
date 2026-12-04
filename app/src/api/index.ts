@@ -298,6 +298,8 @@ export const api = {
     resolveConflict: (keep: 'this' | 'other') => call('project_resolve_conflict', { keep }),
     /** FR-PRJ-59: Open in Explorer. */
     reveal: (path: string) => call('reveal_in_explorer', { path }),
+    /** FR-PRJ-62: the window's answer to `project:show-requested`. */
+    showAnswer: (answer: Commands['project_show_answer'][0]) => call('project_show_answer', answer),
   },
   editor: {
     imageOpen: (projectId: string, imageId: string, maxSide?: number) =>
@@ -361,6 +363,9 @@ export const api = {
       call('rgn_job_estimate', { project_id: projectId, draft }),
     getSpend: () => call('rgn_spend_get', {}),
     setSpend: (spend: Commands['rgn_spend_set'][0]) => call('rgn_spend_set', spend),
+    /** FR-RGN-48: the Agent job dialog's answer. */
+    confirmAnswer: (requestId: string, outcome: 'approved' | 'declined') =>
+      call('rgn_confirm_answer', { request_id: requestId, outcome }),
     submit: (input: Commands['rgn_job_submit'][0]) => call('rgn_job_submit', input),
     cancel: (jobId: string) => call('rgn_job_cancel', { job_id: jobId }),
     retryDraft: (jobId: string) => call('rgn_job_retry_draft', { job_id: jobId }),
