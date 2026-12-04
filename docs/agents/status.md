@@ -1,5 +1,14 @@
 # Status (scratch board, overwritten as things change)
 
+## MCP endpoint (#36, #66), started 2026-12-04
+
+| Task | Agent | Branch | State | Next |
+|---|---|---|---|---|
+| Spec: mcp-endpoint (MCP) | `spec-mcp-endpoint` | `spec/mcp-endpoint` | claimed | review |
+| Spike: MCP transport on Windows | `spike-mcp-transport` | `spike/mcp-transport` | running | findings + proposed ADR feed the spec |
+| Review: MCP spec | `review-mcp` | — | waiting on the spec | gate-mcp.md |
+
+
 **Phase:** 3, wave 3 (agent cap 8, #50). Specs complete, including reference packs (#54).
 
 | Task | Agent | Worktree / branch | State | Blockers |
@@ -35,7 +44,6 @@
 
 ## Pending owner decisions
 - OQ-IMG-12: file the image-webp bug upstream? (not urgent)
-- MCP endpoint order within tier A (#36)
 
 ## Integrator rulings (since last gate)
 - R32–R46 (see `rulings-phase1b.md`)
