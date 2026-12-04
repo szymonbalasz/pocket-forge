@@ -4,9 +4,9 @@
 
 | Task | Agent | Branch | State | Next |
 |---|---|---|---|---|
-| Spec: mcp-endpoint (MCP) | `spec-mcp-endpoint` | `spec/mcp-endpoint` | claimed | review |
+| Spec: mcp-endpoint (MCP) | `spec-mcp-endpoint` | `spec/mcp-endpoint` | in-review; applying review fixes | gate-mcp.md |
 | Spike: MCP transport on Windows | — | `spike/mcp-transport` (local, code never merged) | done: pick stdio bridge (`--mcp-stdio`) + lock file + per-launch token; docs commit 32a7e9f goes in via the spec branch | — |
-| Review: MCP spec | `review-mcp` | — | waiting on the spec | gate-mcp.md |
+| Review: MCP spec | — | — | done: ready after fixes (12 items; 2 data, 3 money) | — |
 
 
 **Phase:** 3, wave 3 (agent cap 8, #50). Specs complete, including reference packs (#54).
@@ -44,6 +44,7 @@
 
 ## Integrator rulings (MCP phase)
 - R113: herdr isn't running this session, so worktrees are plain `git worktree add` under the herdr worktrees folder (`pocket-forge/<agent>`), not `../pocket-forge-wt/`, because that folder is inside the session's allowed working directories. Sub-agents run as background agents of the orchestrator session.
+- R114: the spec agent may edit the spike's `proposed-mcp-transport.md` to align option letters and terms with the spec (the spike is finished). OQ-MCP-26 (dependencies) keeps no pick, as the owner asked.
 
 ## Pending owner decisions
 - OQ-IMG-12: file the image-webp bug upstream? (not urgent)
