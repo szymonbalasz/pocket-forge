@@ -9,6 +9,8 @@
 | Review: MCP spec | — | — | done; re-review done | — |
 | Gate MCP | — | — | **closed (#67)**: D1 A, D2 A+, rest accepted, ADR 0005, deps hyper/hyper-util/getrandom | — |
 | Step 0: consolidate (MCP spec + PRJ/RGN/EXP/GEN/REF/schema amendments) | — | merged (7be5c5c) | done: FR-MCP-28/29, FR-PRJ-60–65, FR-RGN-47–54, FR-EXP-34–35, FR-GEN-37–39, FR-REF-30 | owner sets MCP `complete` |
+| Slice 1: seam (pf-mcp, deps, bridge, Settings, read tools, mcp:call) | `build-mcp-seam` (hc) | `build/mcp-seam` | building | merge, then 3/4/6 |
+| Slice 2: core amendments (spend confirm, guards, project_id, events, mcp_image_get) | `build-mcp-core` (hc) | `build/mcp-core` | building | merge, then 3–6 |
 | Owner probe | orchestrator (owner asked) | — | **PASS**: one long-lived Claude Code session (stream-json); turn 1 app closed → "isn't running"; app started; turn 2 same session, no `/mcp` → app_info answered | slice 1 |
 
 
@@ -47,6 +49,7 @@
 
 ## Integrator rulings (MCP phase)
 - R113: herdr isn't running this session, so worktrees are plain `git worktree add` under the herdr worktrees folder (`pocket-forge/<agent>`), not `../pocket-forge-wt/`, because that folder is inside the session's allowed working directories. Sub-agents run as background agents of the orchestrator session.
+- R119: slices 1 and 2 run in parallel (slice 2's core work doesn't need pf-mcp); `mcp:activity` / `mcp:status` and the second event sink move to slice 1. Agents run as interactive Claude Code sessions in hc terminals (`--permission-mode auto`), worktrees as in R113.
 - R118: the owner asked the orchestrator to run the probe; it ran as one long-lived `claude -p --input-format stream-json` session (the interactive-session lifecycle), PASS.
 - R117: consolidation calls accepted: schema version stays 1 (add-only fields never bumped it; `origin` is top-level in `job.json`); "result details" = PRJ's Results list (FR-PRJ-65); iteration rows carry `origin` + `request{final_prompt, model_id, controls}` for the tooltip; `library:changed` from every command that adds a project; the pick Undo notice comes from the foreign-head reload (`gen-pick-undo`); `origin` is `"agent"` or absent; shapes with no area → `mask_empty`, empty only after resample → `mask_invalid(empty)` (FR-RGN-51).
 - R116: the probe can't size image results (the spike has no image tool); that check moves to slice 3, which builds `image_view`.
@@ -54,14 +57,13 @@
 - R114: the spec agent may edit the spike's `0005-mcp-transport.md` to align option letters and terms with the spec (the spike is finished). OQ-MCP-26 (dependencies) keeps no pick, as the owner asked.
 
 ## Pending owner decisions
-- Set the MCP spec to `complete`, then slice 1 (seam) starts
 - OQ-IMG-12: file the image-webp bug upstream? (not urgent)
 
 ## Integrator rulings (since last gate)
 - R32–R46 (see `rulings-phase1b.md`)
 
 ## Shared-file locks
-- _none_
+- `build/mcp-seam`: root `Cargo.toml`, root `package.json`, `app/src-tauri/Cargo.toml`, `app/src-tauri/src/lib.rs` + `main.rs`, `scripts/check-crate-deps.mjs`, `.github/workflows/ci.yml`
 
 ## Reserved FR ranges
 - _none_
