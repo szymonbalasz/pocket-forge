@@ -123,6 +123,7 @@
 | `state`, `state_times{}` | enum, `{<state>: time}` | written on **every** transition (R2) |
 | `resolved_at` | time \| null | set when the job is resolved: accept, dismiss or the next submit ([region-edit](../specs/region-edit.md) FR-RGN-28); resolving trashes no candidate; inputs go to the trash only once every candidate is discarded, or on resolve when the job has none (#56, R66) |
 | `operation`, `model_id` | string | `edit_masked`, or `generate` for a New image job ([new-asset-generation](../specs/new-asset-generation.md) FR-GEN-22, #60) |
+| `origin` | `"agent"`; optional | #66, #67: set only on a job an agent submitted through the [MCP endpoint](../specs/mcp-endpoint.md) (FR-RGN-47, FR-GEN-37). Written with `requested`, never changed. Absent = the owner's own job (and every job from before #66). The core keeps it in the job's unknown-field map (`extra.origin`), which is written flat, so it is a top-level field like `typed_prompt`. Add-only: `schema_version` stays 1 |
 | `capability_snapshot` | object | KQ-17 |
 | `final_prompt`, `controls{}`, `candidate_count` | | as submitted; `final_prompt` is the prompt as sent, blend instruction included (#55) |
 | `typed_prompt`, `blend_instruction` | string, bool; optional | #55, R73: the prompt as typed and whether the instruction was appended. `typed_prompt` drives Retry, the iteration slug and the accept label. Absent on jobs from before #55 (typed = `final_prompt`). Always `false` on a `generate` job |
@@ -265,6 +266,7 @@ Owner of the meaning: [asset-project](../specs/asset-project.md) (FR-PRJ-57, 58,
 | `region_edit` | `blend_instruction?` (string ≤ 2000 chars; absent = the built-in default text, #55) | RGN |
 | `prompt_helpers` | `helpers[]` in settings order: a built-in is `{id, label?, text?, kinds?, default_on?, hidden?}` (overrides only; `{id}` = unmodified), a user-made one `{id (ULID), label, text, kinds[], default_on, hidden?}`. Absent = the starter set. Invalid → the starter set + a warning; the section is kept until the next save ([prompt-helper](../specs/prompt-helper.md) FR-PRM-01/02, §11) | PRM |
 | `export` | `last_save_dir?` (absolute folder of the last successful Save as, #63; absent or missing on disk = the project's `exports/`) | EXP |
+| `mcp` | `enabled` (bool; absent = off). #66, #67: the Agent connections toggle, written only by `mcp_settings_set` ([mcp-endpoint](../specs/mcp-endpoint.md) FR-MCP-02, FR-PRJ-64) | MCP |
 | `prompt_chat` | `enabled` (bool), `consent?{accepted_at, notice_version}` (set only by `prm_chat_consent`), `claude_path?`, `dock?{open, width}` (the chat panel, 320–720 px, #61; an old `window{x, y, w, h}` is kept as an unknown field and ignored). Absent = off, not consented ([prompt-helper](../specs/prompt-helper.md) FR-PRM-20/21, §8) | PRM |
 
 Corrupt or unreadable → defaults + a warning; the bad file is kept as `settings.corrupt-<UTC>.json`. Unknown sections are kept.
