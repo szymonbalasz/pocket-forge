@@ -12,7 +12,7 @@ depends_on: [asset-project, provider, region-edit, editor-canvas]
 A **reference pack** is a folder `<library-root>/References/<pack>/` of images plus a `pack.json` (#51). The user manages packs from a **References** rail entry. When the selected model takes reference inputs, the Generate panel shows a **References block**. It attaches the project's `references/` files by default, plus any packs the user picks, within the model's limits. Each job records exactly which files it sent (path, content hash, role), so Retry can reproduce the request and the iteration tracker can show it. Uploads reuse PRV's content-hash cache (R15).
 
 ## 2. Scope
-Tier S ([feature-tiers](../feature-tiers.md)): "Reference packs + project references attached to requests; roles where the model exposes them" (#51). It supersedes the #45 rule that `references/` only holds files. Native file dialogs: #53.
+Tier S ([feature-tiers](../feature-tiers.md)): "Reference packs + project references attached to requests; roles where the model exposes them" (#51). It supersedes the #45 rule that `references/` only holds files. Native file dialogs: #53. For the [MCP endpoint](mcp-endpoint.md) (#66, #67), `ref_resolve` takes an optional `project_id` (FR-REF-30).
 
 ## 3. Goals
 - A pack is a plain folder that works in Explorer. Files dropped there appear in the app, and originals are never touched (#16).
@@ -64,6 +64,7 @@ Tier S ([feature-tiers](../feature-tiers.md)): "Reference packs + project refere
 | FR-REF-27 | Read-only project (FR-RGN-38): the block is shown but disabled. Packs can still be managed (they aren't part of the project). |
 | FR-REF-28 | `pack.json` conflict copies (FR-PRJ-34's name rule) are detected at listing. The version with the later `updated_at` is kept, the other goes to the References trash, and a notice is shown (OQ-REF-05). Conflict copies of images are just other images. |
 | FR-REF-29 | Every capability is a `pf-core` command (§9) with inputs validated at the boundary. A failed command leaves packs and the project unchanged. |
+| FR-REF-30 | (#66, #67) **Optional `project_id`** on `ref_resolve`, for the [MCP endpoint](mcp-endpoint.md). Absent = the open project, as today. When given, it is checked inside the command under its own lock: another id → `unknown_id(field: project_id)`, no open project → `no_project`. |
 
 ## 7. UI/UX notes
 - **Rail:** a **References** entry between Items and Settings (`prj-rail-references`, FR-PRJ-52). It shows REF's packs home in the home slot.
@@ -100,7 +101,7 @@ The app never writes inside a project's `references/` except through `project_fo
 | `ref_pack_add_images` | `{pack_id, paths[]}` → per item `added{file}` \| `already_in_pack{file}` \| `skipped(reason)` | `unknown_id` |
 | `ref_pack_remove_images` / `ref_pack_delete` | `{pack_id, files[]}` / `pack_id` → trash item id | `unknown_id` |
 | `ref_trash_list` / `ref_trash_restore` | — / item id → items / restored path | `unknown_id` |
-| `ref_resolve` | `{model_id, references}` (open project) → `{slots[{name, role, min, max, on}], items[{key, source, pack_id?, pack_name?, file, role?, on, state, badges[], thumb_key?}], notices[]}` | `no_project`, `unknown_model` |
+| `ref_resolve` | `{model_id, references, project_id?}` (open project; FR-REF-30) → `{slots[{name, role, min, max, on}], items[{key, source, pack_id?, pack_name?, file, role?, on, state, badges[], thumb_key?}], notices[]}` | `no_project`, `unknown_model`, `unknown_id(project_id)` (FR-REF-30) |
 
 - **Rust API for RGN:** `references::prepare_for_send(core, caps, &draft.references) → Vec<SentReference>` (FR-REF-21–23). It returns the PRV `ReferenceImage`s and the job's `references[]` rows. Errors: `reference_unavailable`, `references_required`, `too_many_references(slot, max)`.
 - **Events:** `ref:packs-changed`, `ref:add-progress{done, total}`, `ref:thumb-updated{pack_id}`, `ref:trash-purged{count, bytes}`.
@@ -128,7 +129,7 @@ The app never writes inside a project's `references/` except through `project_fo
 - `prepare_for_send`, cold, 4 refs of ≤ 20 MB: < 1 s typical, ≤ 5 s for a 16k ref (decode + downscale). Warm (cache hit): < 5 ms. Memory: cache ≤ 64 MiB, peak per 16k ref ≤ 800 MiB transient (decode), released after.
 
 ## 13. Test plan
-- **Rust unit** (`fr_ref_NN_*`): name rules and collisions (02, 07, 08), adoption and duplicate ids (04, 05), reconcile: defaults, kept state, limits, model change, roles (16–19), sent-bytes rule with a downscale golden (22), dedupe (21), cache keys (23), estimate-id inputs (24), job rows (25), Retry matching (26), conflict-copy pick (28), trash purge under the fake clock (12).
+- **Rust unit** (`fr_ref_NN_*`): name rules and collisions (02, 07, 08), adoption and duplicate ids (04, 05), reconcile: defaults, kept state, limits, model change, roles (16–19), sent-bytes rule with a downscale golden (22), dedupe (21), cache keys (23), estimate-id inputs (24), job rows (25), Retry matching (26), conflict-copy pick (28), trash purge under the fake clock (12), `ref_resolve` with another project's id → `unknown_id` (30).
 - **Integration** (pf-core + fake provider): the full loop with references, checking the fake received the exact sent hashes; Retry after an in-place edit, a pack rename and a delete; a cloud-only item offline (fake fs-attributes seam); a kill during pack create and during a trash move (`PF_FAULT`); read-only refusals.
 - **Vitest:** block visibility, the header per slot layout, the tick limit, role UI per FR-REF-19 over `fixtures/rgn/capabilities-refs.json`. **Thin e2e** (Playwright, mocked commands): create → add → rename → delete → restore; block tick limit and pack picker.
 - **Fixtures** (generated, KQ-22, `fixtures/gen`, no personal art): six 256 px pattern swatches (PNG, JPEG, WebP), a 5000 px JPEG (downscale path), a truncated PNG, a pack folder with `pack.json` and a conflict copy, `capabilities-refs.json` (style ≤ 2 cost-affecting, identity ≤ 1), and the recorded Ideogram Character fixture (required slot).
@@ -145,6 +146,7 @@ Built around RGN slice 3 (submit, job records), which is in progress.
 | 4 | Resolve + prepare: `ref_resolve`, `prepare_for_send` (hydrate, hash, downscale, cache, dedupe), pure, unit-tested; no RGN edits | command registry (append) | 1, 2 |
 | 5 | References block UI on mocked `ref_resolve`, mounted in GeneratePanel (one import) | none | 3 (parallel to 4) |
 | 6 | RGN integration: draft field, estimate id, `references[]` on the job, retry draft, tracker + confirm text (FR-RGN-41–45); e2e + walkthrough | job + draft fields (add only) | 4, 5, **RGN slice 3 merged** |
+| 7 | (#66) `project_id` on `ref_resolve` (30), built in [MCP](mcp-endpoint.md) slice 2 | command registry (append) | MCP slice 1 |
 
 ## 15. Open questions
 | ID | Question | Options (pick in **bold**) | Blocking? | Affects |
