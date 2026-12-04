@@ -84,7 +84,7 @@ async function main() {
   try {
     args = parseArgs(rest);
   } catch (e) {
-    usage(`Bad arguments: ${e.message}`);
+    usage(`Bad arguments: ${e.message}. PowerShell drops the quotes in JSON: use key=value or @file.json.`);
   }
   const local = readEnvLocal();
   const dataDir = local.PF_DATA_DIR || process.env.PF_DATA_DIR;
