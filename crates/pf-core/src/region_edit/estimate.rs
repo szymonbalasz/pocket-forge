@@ -68,10 +68,36 @@ struct Cached {
     at: Timestamp,
 }
 
+/// Which panel an estimate was made for: a region edit (`rgn_job_estimate`) or a New image job
+/// (`gen_job_estimate`). The agent confirm names it (FR-RGN-48, FR-GEN-39).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EstimateKind {
+    Rgn,
+    Gen,
+}
+
+/// What the confirm dialog shows besides the cost (FR-RGN-45, FR-GEN-21/39), noted at every
+/// estimate (the last one wins: inputs that don't affect the cost keep the id). The agent
+/// confirm reads it from here, never from its caller (FR-RGN-48).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct EstimateSummary {
+    pub kind: EstimateKind,
+    pub candidate_count: u32,
+    /// References sent, after dedupe; the sketch is not one.
+    pub references: usize,
+    pub reference_notices: Value,
+    /// A New image job's output (`GenOutput`); `null` for a region edit.
+    pub output: Value,
+    /// A New image job sends a structural sketch.
+    pub sketch: bool,
+}
+
 /// Estimates of this session by id (memory only).
 #[derive(Debug, Default, Clone)]
 pub struct EstimateCache {
     entries: Vec<Cached>,
+    summaries: Vec<(String, EstimateSummary)>,
 }
 
 impl EstimateCache {
@@ -91,6 +117,24 @@ impl EstimateCache {
             .rev()
             .find(|c| c.id == id)
             .map(|c| c.cost.clone())
+    }
+
+    /// Notes what the estimate `id` would send (every estimate call, cached cost or not).
+    pub fn note(&mut self, id: &str, summary: EstimateSummary) {
+        self.summaries.retain(|(i, _)| i != id);
+        self.summaries.push((id.to_owned(), summary));
+        if self.summaries.len() > MAX_CACHED {
+            self.summaries.remove(0);
+        }
+    }
+
+    /// The last summary noted for `id`.
+    pub fn summary(&self, id: &str) -> Option<&EstimateSummary> {
+        self.summaries
+            .iter()
+            .rev()
+            .find(|(i, _)| i == id)
+            .map(|(_, s)| s)
     }
 
     pub fn put(&mut self, id: String, cost: Cost, at: Timestamp) {

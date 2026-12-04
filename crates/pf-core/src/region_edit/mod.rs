@@ -17,6 +17,7 @@ pub mod blend;
 pub mod candidates;
 pub mod chat;
 pub mod commands;
+pub mod confirm;
 pub mod controls;
 pub mod estimate;
 pub mod fit;
@@ -28,6 +29,8 @@ pub mod runner;
 pub mod spend;
 pub mod spool;
 
+#[cfg(test)]
+mod agent_tests;
 #[cfg(test)]
 pub(crate) mod job_tests;
 #[cfg(test)]
@@ -65,6 +68,8 @@ pub struct RgnState {
     /// Discard all's Undo tickets by trash item id (#61): what each candidate was before. Memory
     /// only, like the toast that offers the Undo.
     pub discard_all_undo: std::collections::HashMap<ulid::Ulid, crate::project::store::DiscardAll>,
+    /// The agent confirm's held approvals and waiting requests (FR-RGN-48). Memory only.
+    pub agent: confirm::AgentConfirms,
 }
 
 impl std::fmt::Debug for RgnState {

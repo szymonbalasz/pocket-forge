@@ -72,6 +72,11 @@ pub struct Core {
     pub refs: crate::references::RefSession,
     /// The prompt chat's memory (PRM slice 5): its own locks, never the state lock in a turn.
     pub chat: crate::prompt::chat::ChatRuntime,
+    /// Agent confirm requests waiting for the window (FR-RGN-48, FR-MCP-18). Lock order:
+    /// `state` first.
+    pub confirm_waits: crate::waits::Waits<crate::region_edit::confirm::Answer>,
+    /// Show requests waiting for the window (FR-PRJ-62, FR-MCP-18). Lock order: `state` first.
+    pub show_waits: crate::waits::Waits<crate::project::show::ShowAnswer>,
 }
 
 impl Core {
@@ -101,6 +106,8 @@ impl Core {
             create_lock: Mutex::new(()),
             refs: Default::default(),
             chat: Default::default(),
+            confirm_waits: Default::default(),
+            show_waits: Default::default(),
         })
     }
 

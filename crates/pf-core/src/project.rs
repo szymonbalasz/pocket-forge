@@ -27,6 +27,7 @@ use crate::time::Timestamp;
 pub mod commands;
 pub mod conflict;
 pub mod retention;
+pub mod show;
 pub mod spool;
 pub mod store;
 mod sweep;
@@ -872,7 +873,11 @@ pub(crate) fn commit_with(
         p.jobs.insert(job.id, job);
     }
     sweep::apply_file_moves(p);
-    ctx.emit("project:committed", serde_json::json!({ "seq": seq }));
+    // FR-PRJ-60: the window reloads its snapshot when the head isn't the one it holds.
+    ctx.emit(
+        "project:committed",
+        serde_json::json!({ "seq": seq, "head_revision": p.manifest.head_revision }),
+    );
     if layers_changed {
         p.request_thumbnail(ctx);
     }
@@ -1692,6 +1697,35 @@ pub fn folder_add(
         fsx::copy_atomic_new(ctx, source, &base.join(format!("{free}{ext}")))?;
     }
     folder_list(p, folder)
+}
+
+/// FR-MCP-12 / FR-PRJ-63: `project_id`, when given, must name the open project: another id →
+/// `unknown_id(field: project_id)`. Callers run it under the command's own lock, so a project
+/// switch between the check and the write can't happen. (No open project is `no_project`,
+/// checked first by the caller.)
+pub fn check_open_id(p: &OpenProject, project_id: Option<Ulid>) -> CoreResult<()> {
+    match project_id {
+        Some(id) if id != p.manifest.project_id => Err(not_open_project()),
+        _ => Ok(()),
+    }
+}
+
+/// `unknown_id(field: project_id)`: the id isn't the open project (FR-MCP-12).
+pub fn not_open_project() -> CoreError {
+    CoreError::new(ErrorCode::UnknownId, "that asset project is not open").with_field("project_id")
+}
+
+/// FR-PRJ-61: emitted after `project_folder_add` copied files into `folder`.
+pub const EVENT_FOLDER_CHANGED: &str = "project:folder-changed";
+/// FR-PRJ-61: emitted by every command that adds a project to a section.
+pub const EVENT_LIBRARY_CHANGED: &str = "library:changed";
+
+/// FR-PRJ-61: Home re-lists `kind`'s section.
+pub fn emit_library_changed(ctx: &Context, kind: Kind) {
+    ctx.emit(
+        EVENT_LIBRARY_CHANGED,
+        serde_json::json!({ "section": library::trash::section_name(kind) }),
+    );
 }
 
 #[cfg(test)]

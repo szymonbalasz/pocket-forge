@@ -150,6 +150,11 @@ tauri_commands! {
     export_file => c::ExportFile,
     export_save_default => c::ExportSaveDefault,
     reveal_in_explorer => c::RevealInExplorer,
+    rgn_confirm_request => c::RgnConfirmRequest,
+    rgn_confirm_answer => c::RgnConfirmAnswer,
+    project_show_request => c::ProjectShowRequest,
+    project_show_answer => c::ProjectShowAnswer,
+    mcp_image_get => c::McpImageGet,
 }
 
 #[cfg(test)]
