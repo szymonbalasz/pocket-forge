@@ -126,6 +126,47 @@ pub fn project_not_open(open: Option<(&Value, &Value)>) -> ToolError {
     ToolError::new("project_not_open", message).with_detail(detail)
 }
 
+/// A ULID as the core reads one (26 Crockford base32 characters).
+fn is_ulid(s: &str) -> bool {
+    s.len() == 26
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b.is_ascii_alphabetic() && !b"ILOUilou".contains(&b)))
+}
+
+impl ToolCx<'_> {
+    /// Runs a project command with the tool's `project_id` (FR-MCP-12). The core checks it under
+    /// its own lock; its `no_project` and `unknown_id(project_id)` come back as `project_not_open`,
+    /// naming the project that is open. An id that can't be a project id is reported the same way.
+    pub fn project_call(
+        &self,
+        command: &str,
+        project_id: &Value,
+        mut input: Value,
+    ) -> Result<Value, ToolError> {
+        let wrong = || -> ToolError {
+            match self.core.call("project_get", json!({})) {
+                Ok(open) if !open.is_null() => {
+                    project_not_open(Some((&open["project_id"], &open["name"])))
+                }
+                _ => project_not_open(None),
+            }
+        };
+        if !project_id.as_str().is_some_and(is_ulid) {
+            return Err(wrong());
+        }
+        if let Some(map) = input.as_object_mut() {
+            map.insert("project_id".into(), project_id.clone());
+        }
+        self.core
+            .call(command, input)
+            .map_err(|e| match e.code.as_str() {
+                "no_project" => project_not_open(None),
+                "unknown_id" if e.field.as_deref() == Some("project_id") => wrong(),
+                _ => e,
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

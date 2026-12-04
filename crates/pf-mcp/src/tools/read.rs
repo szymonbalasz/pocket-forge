@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::{Tool, ToolCx, ToolOutput, project_not_open};
+use super::{Tool, ToolCx, ToolOutput};
 use crate::adapter::ToolError;
 
 pub static TOOLS: &[Tool] = &[
@@ -138,18 +138,9 @@ const ACTIVE: &[&str] = &[
 ];
 
 fn project_get(cx: &ToolCx<'_>, args: &Value) -> Result<ToolOutput, ToolError> {
-    // `project_get` returns the open project's snapshot (null = none open); the tool compares
-    // its id with the requested one.
-    let snap = match cx.core.call("project_get", json!({})) {
-        Ok(s) if s.is_null() => return Err(project_not_open(None)),
-        Ok(s) => s,
-        Err(e) if is_code(&e, "no_project") => return Err(project_not_open(None)),
-        Err(e) => return Err(e),
-    };
-    if snap["project_id"] != args["project_id"] {
-        return Err(project_not_open(Some((&snap["project_id"], &snap["name"]))));
-    }
-    let rows = cx.core.call("rgn_iterations_list", json!({}))?;
+    let id = &args["project_id"];
+    let snap = cx.project_call("project_get", id, json!({}))?;
+    let rows = cx.project_call("rgn_iterations_list", id, json!({}))?;
     let active_job = rows
         .as_array()
         .into_iter()

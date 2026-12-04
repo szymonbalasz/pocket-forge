@@ -123,4 +123,16 @@ fn slice_1_tools_succeed_on_an_open_project() {
     assert_eq!(e.code, "project_not_open");
     assert_eq!(e.detail["open"]["project_id"], id);
     assert_eq!(e.detail["open"]["name"], "Crypt");
+    // An id that can't be a project id gets the same answer, not invalid_input.
+    let e = tools::call(
+        &*core,
+        &hub,
+        tools::find("project_get").unwrap(),
+        &json!({"project_id": "nope"}),
+    )
+    .unwrap_err();
+    assert_eq!(
+        (e.code.as_str(), e.detail["open"]["name"].clone()),
+        ("project_not_open", json!("Crypt"))
+    );
 }
