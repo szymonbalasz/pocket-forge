@@ -157,7 +157,8 @@ export function installRgnMock(seed: RgnMockSeed): void {
   };
   const committed = () => {
     sync();
-    emit('project:committed', { seq: s.nextId });
+    // FR-PRJ-60: the core always sends the head revision.
+    emit('project:committed', { seq: s.nextId, head_revision: snap.head_revision });
   };
   const caps = (modelId: unknown): Capabilities | undefined => seed.capabilities[String(modelId)];
   const terminal = (st: string) => ['failed', 'canceled', 'lost', 'closed'].includes(st);

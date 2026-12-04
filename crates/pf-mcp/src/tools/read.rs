@@ -74,8 +74,9 @@ fn is_code(e: &ToolError, code: &str) -> bool {
 
 fn app_status(cx: &ToolCx<'_>, _: &Value) -> Result<ToolOutput, ToolError> {
     let info = cx.core.call("app_info", json!({}))?;
-    let provider = cx.core.call("provider_status", json!({}))?;
+    // The balance first: it reaches the provider, so the connectivity read after it is current.
     let balance = cx.core.call("provider_balance", json!({}))?;
+    let provider = cx.core.call("provider_status", json!({}))?;
     let spend = cx.core.call("rgn_spend_get", json!({}))?;
     let project = match cx.core.call("project_get", json!({})) {
         Ok(p) if p.is_null() => Value::Null,
@@ -87,7 +88,6 @@ fn app_status(cx: &ToolCx<'_>, _: &Value) -> Result<ToolOutput, ToolError> {
     };
     Ok(ToolOutput::json(json!({
         "app_version": info["version"],
-        "data_dir": info["data_dir"],
         "provider": {
             "mode": provider["mode"],
             "configured": provider["configured"],
@@ -138,8 +138,8 @@ const ACTIVE: &[&str] = &[
 ];
 
 fn project_get(cx: &ToolCx<'_>, args: &Value) -> Result<ToolOutput, ToolError> {
-    // Today's `project_get` takes no project_id (null = none open); slice 2 moves this check
-    // into the core command.
+    // `project_get` returns the open project's snapshot (null = none open); the tool compares
+    // its id with the requested one.
     let snap = match cx.core.call("project_get", json!({})) {
         Ok(s) if s.is_null() => return Err(project_not_open(None)),
         Ok(s) => s,

@@ -9,7 +9,7 @@ use serde_json::Value;
 use ulid::Ulid;
 
 use super::controls::{self, ControlsEvaluation};
-use super::estimate::estimate_id;
+use super::estimate::{EstimateKind, EstimateSummary, estimate_id};
 use super::fit::{self, DEFAULT_MARGIN, MAX_MARGIN, RectIn, RegionFit};
 use super::spend::{self, SpendView};
 use super::{EVENT_SPEND, check_project, instruction, pixel_source, prepare};
@@ -395,6 +395,18 @@ impl Command for RgnJobEstimate {
         let job = prepare_job(core, input.project_id, &input.draft, false)?;
         let request = job.request(&input.draft.model_id, &input.draft.final_prompt);
         let (cost, view) = estimate_cost(core, &job.estimate_id, request)?;
+        core.state().rgn.estimates.note(
+            &job.estimate_id,
+            EstimateSummary {
+                kind: EstimateKind::Rgn,
+                candidate_count: job.sent.candidate_count,
+                references: job.references.sent.len(),
+                reference_notices: serde_json::to_value(&job.references.notices)
+                    .unwrap_or_default(),
+                output: Value::Null,
+                sketch: false,
+            },
+        );
         Ok(JobEstimateOutput {
             estimate_id: job.estimate_id,
             cost,
@@ -512,6 +524,10 @@ impl Command for RgnSpendSet {
             next.spend.threshold = threshold;
         }
         settings::save(&core.ctx, &next)?;
+        if next.spend != state.settings.spend {
+            // FR-RGN-48: a held agent approval is void once the spend settings change.
+            state.rgn.agent.void_all();
+        }
         state.settings = next;
         let out = spend_output(&state);
         core.ctx.emit(

@@ -67,6 +67,13 @@ pub enum ErrorCode {
     ConfirmationMissing,
     /// The asset project already has an active job (FR-RGN-17).
     JobActive,
+    /// An agent submit or pick while a `fetched` job the agent didn't submit is unresolved;
+    /// `detail.job_id` (FR-RGN-50, FR-MCP-27).
+    JobPending,
+    /// An agent cancel of a job without `origin: "agent"`; `detail.job_id` (FR-MCP-28).
+    NotAgentJob,
+    /// An agent pick over patch layers without `drop_patches`; `detail.count` (FR-GEN-38).
+    PatchesPresent,
     /// A settings value out of range (RGN `rgn_spend_set`).
     InvalidValue,
     /// A folder without `project.json` (FR-PRJ-14).
@@ -185,6 +192,9 @@ impl ErrorCode {
             ErrorCode::OverSpendCap => "over_spend_cap",
             ErrorCode::ConfirmationMissing => "confirmation_missing",
             ErrorCode::JobActive => "job_active",
+            ErrorCode::JobPending => "job_pending",
+            ErrorCode::NotAgentJob => "not_agent_job",
+            ErrorCode::PatchesPresent => "patches_present",
             ErrorCode::InvalidValue => "invalid_value",
             ErrorCode::NotAProject => "not_a_project",
             ErrorCode::NameTaken => "name_taken",

@@ -18,6 +18,7 @@ import { openProviderSettings } from '../provider';
 import { chatContext } from '../../shared/chatContext';
 import { PromptBlock } from '../prompt-helper';
 import { ReferencesBlock } from '../references';
+import { AgentConfirm } from './AgentConfirm';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ControlField } from './ControlField';
 import { controlKind, isValueControl, stateOf } from './controls';
@@ -544,7 +545,8 @@ export function GeneratePanel() {
   const [open, setOpen] = useState(true);
   const tabs = useTabs(!project || projectHasImage(project));
   useSlotIdle(!s.projectId);
-  if (!s.projectId) return null;
+  // FR-RGN-48: an agent's job can ask for confirmation with no project open.
+  if (!s.projectId) return <AgentConfirm />;
   const { Tab } = tabs;
   return (
     <Collapsible.Root open={open} onOpenChange={setOpen} asChild>
@@ -560,6 +562,7 @@ export function GeneratePanel() {
           {Tab ? <Tab /> : <RegionEditTab s={s} />}
         </Collapsible.Content>
         <ConfirmDialog />
+        <AgentConfirm />
       </section>
     </Collapsible.Root>
   );

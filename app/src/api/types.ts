@@ -600,6 +600,10 @@ export interface RgnIteration {
   handle_kept?: boolean;
   /** The job's normalised error, `null` when none (the strip's hint after a reopen, R108). */
   error?: { code: string; hint?: string; message?: string } | null;
+  /** FR-RGN-52: `agent` for a job an agent submitted (the chip's badge). */
+  origin?: JobOrigin | null;
+  /** FR-RGN-53: an agent job's request as sent; null on owner jobs. */
+  request?: AgentRequest | null;
 }
 
 export interface RgnBlend {
@@ -642,10 +646,10 @@ export interface Commands {
   project_open: [{ path: string }, ProjectSnapshot];
   /** `force`: close although a save is still pending (FR-PRJ-21, `unsaved` otherwise). */
   project_close: [{ force?: boolean }, Record<string, never>];
-  project_get: [Record<string, never>, ProjectSnapshot | null];
+  project_get: [{ project_id?: string }, ProjectSnapshot | null];
   project_put_draft: [{ draft: DraftInput }, { seq: number }];
   project_save_revision: [{ label?: string }, RevisionEntry];
-  project_list_revisions: [Record<string, never>, RevisionEntry[]];
+  project_list_revisions: [{ project_id?: string }, RevisionEntry[]];
   edt_image_open: [{ project_id: string; image_id: string; max_side?: number }, ImageOpen];
   provider_status: [Record<string, never>, ProviderStatus];
   edt_tiles_open: [{ project_id: string; image_id: string; rebuild?: boolean }, TilesDescriptor];
@@ -682,7 +686,10 @@ export interface Commands {
     { draft: JobDraft; estimate_id: string; confirmations: SpendNeed[] },
     { job_id: string },
   ];
-  rgn_job_cancel: [{ job_id: string }, { result: 'canceled' | 'not_cancellable' }];
+  rgn_job_cancel: [
+    { job_id: string; project_id?: string; origin?: JobOrigin },
+    { result: 'canceled' | 'not_cancellable' },
+  ];
   rgn_job_retry_draft: [{ job_id: string }, RgnRetryDraft];
   rgn_blend_instruction_get: [Record<string, never>, BlendInstruction];
   /** null resets to the default. */
@@ -704,7 +711,7 @@ export interface Commands {
     { layer_id: string; blend: RgnBlend },
     { layer_id: string; revision_id: string },
   ];
-  rgn_iterations_list: [Record<string, never>, RgnIteration[]];
+  rgn_iterations_list: [{ project_id?: string }, RgnIteration[]];
   export_set_settings: [{ settings: ExportSettingsInput }, ExportSettings];
   export_plan: [{ settings: ExportSettingsInput }, ExportPlan];
   /** `format_override`: Export as from the canvas menu, a one-off format (FR-EXP-30); `dest`: Save
@@ -800,7 +807,13 @@ export interface Commands {
   /** FR-GEN-27/28: `file` = `working/NNN <slug> NN.<ext>`; `patches_dropped` = patch layers of
    *  the previous stack kept in history only. */
   gen_candidate_pick: [
-    { job_id: string; candidate_id: string },
+    {
+      job_id: string;
+      candidate_id: string;
+      project_id?: string;
+      origin?: JobOrigin;
+      drop_patches?: boolean;
+    },
     { layer_id: string; revision_id: string; file?: string; patches_dropped?: number },
   ];
   prm_helpers_list: [{ kind?: ProjectKind }, PromptHelper[]];
@@ -849,6 +862,31 @@ export interface Commands {
   export_save_default: [{ source?: string; format?: ExportFormat }, { path: string }];
   /** FR-PRJ-59: Explorer at a path inside the library, a file shown selected. */
   reveal_in_explorer: [{ path: string }, Record<string, never>];
+  /** FR-RGN-48: the MCP endpoint's request (it waits up to 120 s); the window never calls it. */
+  rgn_confirm_request: [
+    { estimate_id: string; kind: 'rgn' | 'gen' },
+    { outcome: AgentConfirmOutcome; request_id: string | null },
+  ];
+  /** FR-RGN-48: the Agent job dialog's Approve or Decline. */
+  rgn_confirm_answer: [
+    { request_id: string; outcome: 'approved' | 'declined' },
+    Record<string, never>,
+  ];
+  /** FR-PRJ-62: the MCP endpoint's request (it waits up to 30 s); the window never calls it. */
+  project_show_request: [
+    { path: string },
+    (
+      | { outcome: 'opened'; project: { project_id: string; name: string; path: string } }
+      | { outcome: 'refused'; reason: 'owner_cancelled' | 'unsaved' | 'timeout' }
+    ),
+  ];
+  /** FR-PRJ-62: the window's answer to `project:show-requested`. */
+  project_show_answer: [ShowAnswer, Record<string, never>];
+  /** FR-MCP-30: the agent's image view (MCP endpoint only). */
+  mcp_image_get: [
+    { project_id: string; source: unknown; max_px?: number },
+    { jpeg_b64: string; width: number; height: number; scale: number; path: string },
+  ];
   /** MCP §9 (slice 1): Agent connections in Settings. */
   mcp_settings_get: [Record<string, never>, McpSettings];
   mcp_settings_set: [{ enabled: boolean }, McpSettings];
@@ -860,7 +898,9 @@ export type CommandName = keyof Commands;
 export interface Events {
   /** R101: the window X or an app quit; the UI closes the project through its guards first. */
   'app:close-requested': null;
-  'project:committed': { seq: number };
+  /** FR-PRJ-60: the core always sends `head_revision`; the window reloads its snapshot when it
+   *  isn't the one it holds (MCP slice 5). Optional here only for older test emitters. */
+  'project:committed': { seq: number; head_revision?: string };
   'import:done': { total: number };
   'edt:tiles-progress': { key: string; level: number };
   'edt:tiles-ready': { key: string };
@@ -941,9 +981,53 @@ export interface Events {
   };
   /** Replace (FR-PRM-29): applied only by that host's attached prompt block. */
   'prm:insert': { project_id: string; host: ChatHostId; proposal_id: string; text: string };
+  /** FR-PRJ-61: `project_folder_add` copied files into `folder` (any caller). */
+  'project:folder-changed': { project_id: string; folder: ProjectFolder };
+  /** FR-PRJ-61: a command added a project to `section` (any caller). */
+  'library:changed': { section: Section };
+  /** FR-PRJ-62: an agent asks the window to open `path` through its close guards; the window
+   *  answers with `project_show_answer` (MCP slice 5 handles it). */
+  'project:show-requested': { request_id: string; path: string };
+  /** FR-RGN-48: an agent job needs the owner's confirmation (the Agent job dialog). */
+  'rgn:confirm-requested': AgentConfirmRequest;
+  /** FR-RGN-48: the request was answered or timed out; its dialog closes. */
+  'rgn:confirm-closed': { request_id: string; outcome: AgentConfirmOutcome };
   /** MCP (R119): the endpoint's state; and each tool call (FR-MCP-15). */
   'mcp:status': { serving: boolean; connections: number };
   'mcp:activity': { tool: string; ok: boolean; at: string };
+}
+
+// ── MCP endpoint (#66, #67; core side) ──────────────────────────────────────────────────────
+
+/** Who asked for a job (FR-RGN-47): absent = the owner. */
+export type JobOrigin = 'agent';
+
+/** FR-RGN-48 / FR-GEN-39: what the Agent job dialog shows, from the core's estimate cache. */
+export interface AgentConfirmRequest {
+  request_id: string;
+  kind: 'rgn' | 'gen';
+  /** RFC 3339; the request times out then (120 s after it was made). */
+  expires_at: string;
+  timeout_ms: number;
+  estimate: Omit<JobEstimate, 'fit'>;
+  /** A New image job's output ("New image · W × H"); null for a region edit. */
+  output: GenOutput | null;
+  /** A New image job sends a structural sketch. */
+  sketch: boolean;
+}
+
+export type AgentConfirmOutcome = 'approved' | 'declined' | 'timeout';
+
+/** FR-PRJ-62: the window's answer to a show request. */
+export type ShowAnswer =
+  | { request_id: string; outcome: 'opened' }
+  | { request_id: string; outcome: 'refused'; reason: 'owner_cancelled' | 'unsaved' };
+
+/** FR-RGN-53: an agent job's request as sent (read-only in the tracker and Results). */
+export interface AgentRequest {
+  final_prompt: string;
+  model_id: string;
+  controls: Record<string, unknown>;
 }
 
 // ── Prompt chat (PRM part B, slice 5; pf-core `prompt/chat/`) ─────────────────────────────

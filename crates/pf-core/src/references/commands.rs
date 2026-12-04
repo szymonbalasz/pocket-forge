@@ -423,6 +423,9 @@ pub struct RefResolveInput {
     /// slot's `max` is reduced by 1.
     #[serde(default)]
     pub structure: Option<String>,
+    /// When given, it must be the open project (FR-REF-30).
+    #[serde(default)]
+    pub project_id: Option<ulid::Ulid>,
 }
 
 const MAX_KEY_CHARS: usize = 600;
@@ -470,6 +473,7 @@ impl Command for RefResolve {
                     "no asset project is open",
                 )
             })?;
+            crate::project::check_open_id(p, input.project_id)?;
             (p.dir.clone(), p.read_only.is_some(), st.settings.clone())
         };
         let op = input

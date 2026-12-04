@@ -11,13 +11,14 @@ use serde_json::{Value, json};
 use ulid::Ulid;
 
 use super::commands::{DraftRegion, JobDraft, prepare_job};
+use super::estimate::EstimateKind;
 use super::fit::RectIn;
 use super::runner::{self, commit_job_update, emit_spend, emit_state, provider_raw};
 use super::spend::{self, Confirmations, Need};
 use super::spool::SpoolUpdate;
 use crate::core::{Command, Core, State, Validate};
 use crate::error::{CoreError, CoreResult, ErrorCode};
-use crate::job::{JobFile, JobState};
+use crate::job::{JobFile, JobState, Origin};
 use crate::manifest::{CandidateStatus, Extra};
 use crate::project::OpenProject;
 use crate::project::store::{self, NewJob, ResolveReason};
@@ -61,6 +62,46 @@ pub(crate) fn find_job(
     Ok((p.manifest.project_id, p.dir.clone(), j.clone()))
 }
 
+/// FR-RGN-50 / FR-MCP-27: an agent submit or pick is refused with `job_pending{job_id}` while
+/// the project has a `fetched` job the agent didn't submit: the submit would close it, and the
+/// owner's accept would then get `repick_unavailable`. The agent's own fetched job doesn't block
+/// it (the accepted known limit, #67).
+pub(crate) fn check_no_owner_pending(p: &OpenProject) -> CoreResult<()> {
+    match p
+        .jobs
+        .values()
+        .find(|j| j.is_unresolved_fetched() && !j.is_agent())
+    {
+        Some(j) => Err(CoreError::new(
+            ErrorCode::JobPending,
+            "the owner is still comparing a job's candidates; try again once it is resolved",
+        )
+        .with_detail(json!({ "job_id": j.id }))),
+        None => Ok(()),
+    }
+}
+
+/// [`find_job`], limited to the open project when `project_id` is given (FR-RGN-54): the runner's
+/// jobs of projects that aren't open aren't found then.
+fn find_job_in(
+    state: &State,
+    job_id: Ulid,
+    project_id: Option<Ulid>,
+) -> CoreResult<(Ulid, std::path::PathBuf, JobFile)> {
+    let Some(wanted) = project_id else {
+        return find_job(state, job_id);
+    };
+    let p = state.project.as_ref().ok_or_else(no_project)?;
+    crate::project::check_open_id(p, Some(wanted))?;
+    match find_job(state, job_id)? {
+        found if found.0 == wanted => Ok(found),
+        _ => Err(
+            CoreError::new(ErrorCode::NotFound, "no such job in that asset project")
+                .with_field("job_id"),
+        ),
+    }
+}
+
 // ---------------------------------------------------------------- rgn_job_submit
 
 /// The confirmations a submit carries: the `needs` the user confirmed (`["threshold",
@@ -91,8 +132,12 @@ pub struct JobSubmitInput {
     pub project_id: Option<Ulid>,
     pub draft: JobDraft,
     pub estimate_id: String,
+    /// Ignored when `origin` is `"agent"`: only a window approval counts (FR-RGN-47).
     #[serde(default, deserialize_with = "confirmations")]
     pub confirmations: Confirmations,
+    /// `"agent"` for a submit through the MCP endpoint (FR-RGN-47); absent = the owner.
+    #[serde(default)]
+    pub origin: Option<Origin>,
 }
 
 impl Validate for JobSubmitInput {
@@ -189,7 +234,9 @@ impl Command for RgnJobSubmit {
             SubmitJob {
                 project_id: input.project_id,
                 estimate_id: &prepared.estimate_id,
+                kind: EstimateKind::Rgn,
                 confirmations: input.confirmations,
+                origin: input.origin,
                 request,
                 new,
                 inputs: Some((
@@ -205,7 +252,13 @@ impl Command for RgnJobSubmit {
 pub(crate) struct SubmitJob<'a> {
     pub project_id: Option<Ulid>,
     pub estimate_id: &'a str,
+    /// Which estimate command made `estimate_id` (an agent approval is per kind, FR-RGN-48).
+    pub kind: EstimateKind,
+    /// The owner's confirmations from the dialog; ignored for an agent submit (FR-RGN-47).
     pub confirmations: Confirmations,
+    /// `Some(Agent)`: recorded on the job; only a held window approval confirms it, and an
+    /// unresolved `fetched` job of the owner refuses it (`job_pending`, FR-RGN-50).
+    pub origin: Option<Origin>,
     /// Sent once, never retried (ADR 0001).
     pub request: pf_provider::JobRequest,
     /// The job record; `estimate` is filled in from the estimate cache.
@@ -222,11 +275,14 @@ pub(crate) fn submit_job(core: &Core, job: SubmitJob<'_>) -> CoreResult<JobSubmi
     let SubmitJob {
         project_id: wanted_project,
         estimate_id,
+        kind,
         confirmations,
+        origin,
         request,
         mut new,
         inputs,
     } = job;
+    let agent = origin == Some(Origin::Agent);
     let now = core.ctx.now();
     // Spend guard, active-job check and the `requested` record: one lock (FR-RGN-14–17).
     let in_flight = {
@@ -242,6 +298,15 @@ pub(crate) fn submit_job(core: &Core, job: SubmitJob<'_>) -> CoreResult<JobSubmi
             &state.settings.spend,
             estimate.amount,
         );
+        // FR-RGN-47 / FR-MCP-40: an agent's own confirmations never count, only a held approval.
+        let confirmations = if agent {
+            state
+                .rgn
+                .agent
+                .confirmations(estimate_id, kind, now, &state.settings.spend)
+        } else {
+            confirmations
+        };
         spend::guard(&view, estimate.amount, confirmations)?;
         let install_id = state.settings.install_id;
         let p = open_project(&mut state, wanted_project)?;
@@ -253,6 +318,11 @@ pub(crate) fn submit_job(core: &Core, job: SubmitJob<'_>) -> CoreResult<JobSubmi
             )
             .with_detail(json!({ "job_id": active.id })));
         }
+        if agent {
+            check_no_owner_pending(p)?;
+            new.extra
+                .insert(crate::job::ORIGIN_FIELD.into(), json!(Origin::Agent));
+        }
         new.estimate = serde_json::to_value(&estimate).unwrap_or(Value::Null);
         let job = match inputs {
             Some((region_png, mask_png)) => {
@@ -260,12 +330,17 @@ pub(crate) fn submit_job(core: &Core, job: SubmitJob<'_>) -> CoreResult<JobSubmi
             }
             None => store::record_job_without_inputs(&core.ctx, install_id, p, new)?,
         };
+        let (project_id, project_dir) = (p.manifest.project_id, p.dir.clone());
+        if agent {
+            // Used once (FR-RGN-48).
+            state.rgn.agent.take(estimate_id, kind);
+        }
         // R102: in flight until its answer is committed; no sweep calls it lost meanwhile.
         (
             core.ctx.submitting.begin(job.id),
             job,
-            p.manifest.project_id,
-            p.dir.clone(),
+            project_id,
+            project_dir,
             estimate,
         )
     };
@@ -397,13 +472,35 @@ pub struct CancelOutput {
     pub result: CancelAck,
 }
 
+/// `rgn_job_cancel` input: the job, plus `project_id` and `origin` (FR-RGN-50, 54).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JobCancelInput {
+    pub job_id: Ulid,
+    #[serde(default)]
+    pub project_id: Option<Ulid>,
+    /// `"agent"`: only a job with `origin: "agent"` may be canceled (FR-MCP-28).
+    #[serde(default)]
+    pub origin: Option<Origin>,
+}
+
+impl Validate for JobCancelInput {}
+
 impl Command for RgnJobCancel {
     const NAME: &'static str = "rgn_job_cancel";
-    type Input = JobIdInput;
+    type Input = JobCancelInput;
     type Output = CancelOutput;
 
-    fn run(core: &Core, input: JobIdInput) -> CoreResult<CancelOutput> {
-        let (project_id, dir, job) = find_job(&core.state(), input.job_id)?;
+    fn run(core: &Core, input: JobCancelInput) -> CoreResult<CancelOutput> {
+        let (project_id, dir, job) = find_job_in(&core.state(), input.job_id, input.project_id)?;
+        if input.origin == Some(Origin::Agent) && !job.is_agent() {
+            // FR-MCP-28: the owner's job runs on; nothing is sent to the provider.
+            return Err(CoreError::new(
+                ErrorCode::NotAgentJob,
+                "an agent cancels only the jobs it submitted",
+            )
+            .with_detail(json!({ "job_id": job.id })));
+        }
         if !matches!(
             job.state,
             JobState::Submitted | JobState::Queued | JobState::Running
@@ -424,8 +521,8 @@ impl Command for RgnJobCancel {
         }
         let ctx = &core.ctx;
         let mut state = core.state();
-        // The runner may have moved the job on meanwhile.
-        let (_, _, current) = find_job(&state, input.job_id)?;
+        // The runner may have moved the job on meanwhile (and the project may have changed).
+        let (_, _, current) = find_job_in(&state, input.job_id, input.project_id)?;
         if !current.state.can_become(JobState::Canceled) {
             return Ok(CancelOutput {
                 result: CancelAck::NotCancellable,

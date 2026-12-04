@@ -15,7 +15,7 @@ use ulid::Ulid;
 use super::size::{self, GenOutput, GenSize, GenSizeFit};
 use crate::core::{Command, Core, Validate};
 use crate::error::{CoreError, CoreResult, ErrorCode};
-use crate::job::{JobFile, OPERATION_GENERATE};
+use crate::job::{JobFile, OPERATION_GENERATE, Origin};
 use crate::manifest::{Extra, Kind};
 use crate::project::store::NewJob;
 use crate::prompt::{self, FinalPrompt, helpers};
@@ -26,7 +26,7 @@ use crate::region_edit::commands::{
     MAX_PROMPT_CHARS, capabilities_for, check_controls_map, check_model_id, estimate_cost,
 };
 use crate::region_edit::controls::{self, ControlsEvaluation, SentControls};
-use crate::region_edit::estimate::generate_estimate_id;
+use crate::region_edit::estimate::{EstimateKind, EstimateSummary, generate_estimate_id};
 use crate::region_edit::jobs::{
     self, JobIdInput, JobSubmitOutput, SubmitJob, find_job, random_seed, retry_controls,
 };
@@ -345,6 +345,17 @@ impl Command for GenJobEstimate {
         let job = prepare_gen(core, input.project_id, &input.draft, false)?;
         let (cost, spend) =
             estimate_cost(core, &job.estimate_id, job.request(&input.draft.model_id))?;
+        core.state().rgn.estimates.note(
+            &job.estimate_id,
+            EstimateSummary {
+                kind: EstimateKind::Gen,
+                candidate_count: job.sent.candidate_count,
+                references: job.reference_count(),
+                reference_notices: to_value(&job.references.notices)?,
+                output: to_value(&job.output)?,
+                sketch: job.reference_count() < job.references.sent.len(),
+            },
+        );
         Ok(JobEstimateOutput {
             references: job.reference_count(),
             estimate_id: job.estimate_id,
@@ -369,8 +380,12 @@ pub struct JobSubmitInput {
     pub project_id: Option<Ulid>,
     pub draft: GenJobDraft,
     pub estimate_id: String,
+    /// Ignored when `origin` is `"agent"`: only a window approval counts (FR-GEN-37).
     #[serde(default, deserialize_with = "jobs::confirmations")]
     pub confirmations: Confirmations,
+    /// `"agent"` for a submit through the MCP endpoint (FR-GEN-37); absent = the owner.
+    #[serde(default)]
+    pub origin: Option<Origin>,
 }
 
 impl Validate for JobSubmitInput {
@@ -440,7 +455,9 @@ impl Command for GenJobSubmit {
             SubmitJob {
                 project_id: input.project_id,
                 estimate_id: &prepared.estimate_id,
+                kind: EstimateKind::Gen,
                 confirmations: input.confirmations,
+                origin: input.origin,
                 request,
                 new,
                 inputs: None,
@@ -735,18 +752,58 @@ pub(crate) fn flattened_if_alpha(bytes: Vec<u8>) -> CoreResult<Vec<u8>> {
 /// `project_restore_revision(parent)` (FR-GEN-29).
 pub struct GenCandidatePick;
 
+/// `gen_candidate_pick` input (FR-GEN-38): the candidate, plus `project_id`, `origin` and
+/// `drop_patches`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PickInput {
+    /// When given, it must be the open project (FR-GEN-38, FR-RGN-54).
+    #[serde(default)]
+    pub project_id: Option<Ulid>,
+    pub job_id: Ulid,
+    pub candidate_id: Ulid,
+    /// `"agent"` for a pick through the MCP endpoint (FR-GEN-38, FR-MCP-27).
+    #[serde(default)]
+    pub origin: Option<Origin>,
+    /// An agent pick over patch layers needs it (`patches_present` otherwise). Owner picks
+    /// ignore it.
+    #[serde(default)]
+    pub drop_patches: bool,
+}
+
+impl Validate for PickInput {}
+
 impl Command for GenCandidatePick {
     const NAME: &'static str = "gen_candidate_pick";
-    type Input = CandidateInput;
+    type Input = PickInput;
     type Output = crate::project::store::BaseCommit;
 
-    fn run(core: &Core, input: CandidateInput) -> CoreResult<crate::project::store::BaseCommit> {
+    fn run(core: &Core, input: PickInput) -> CoreResult<crate::project::store::BaseCommit> {
         let mut state = core.state();
         let install_id = state.settings.install_id;
         let p = state.project.as_mut().ok_or_else(no_project)?;
+        crate::project::check_open_id(p, input.project_id)?;
         crate::project::require_folder(p)?;
         p.require_writable()?;
         generate_job(p, input.job_id)?;
+        if input.origin == Some(Origin::Agent) {
+            // FR-GEN-38 / FR-MCP-27: never over the owner's job still being compared, and never
+            // dropping patch layers without saying so.
+            jobs::check_no_owner_pending(p)?;
+            let count = p
+                .manifest
+                .layers
+                .iter()
+                .filter(|l| l.kind == crate::manifest::LayerKind::Patch)
+                .count();
+            if count > 0 && !input.drop_patches {
+                return Err(CoreError::new(
+                    ErrorCode::PatchesPresent,
+                    "the image has patch layers; a pick replaces them (pass drop_patches)",
+                )
+                .with_detail(json!({ "count": count })));
+            }
+        }
         let out = crate::project::store::pick_base(
             &core.ctx,
             install_id,

@@ -125,6 +125,11 @@
     "allow-export-file",
     "allow-export-save-default",
     "allow-reveal-in-explorer",
+    "allow-rgn-confirm-request",
+    "allow-rgn-confirm-answer",
+    "allow-project-show-request",
+    "allow-project-show-answer",
+    "allow-mcp-image-get",
     "allow-mcp-settings-get",
     "allow-mcp-settings-set"
   ]

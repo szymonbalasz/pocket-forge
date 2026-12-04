@@ -20,6 +20,7 @@ pub mod library;
 pub mod manifest;
 pub mod masks;
 pub mod mcp;
+pub mod mcp_image;
 pub mod naming;
 pub mod project;
 pub mod prompt;
@@ -30,6 +31,7 @@ pub mod settings;
 pub mod thumb;
 pub mod tiles;
 pub mod time;
+pub mod waits;
 
 #[cfg(test)]
 mod test_support;

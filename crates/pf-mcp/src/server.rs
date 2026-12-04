@@ -329,6 +329,8 @@ fn serve(listener: TcpListener, shared: Arc<Shared>, stop: oneshot::Receiver<()>
                     });
                     let served = hyper::server::conn::http1::Builder::new()
                         .keep_alive(true)
+                        // A bridge keeps its connection between calls (FR-MCP-22): no idle cut.
+                        .header_read_timeout(None)
                         .serve_connection(TokioIo::new(stream), service)
                         .await;
                     if let Err(e) = served {

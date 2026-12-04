@@ -65,15 +65,28 @@ impl Command for ExportSetSettings {
 
 pub struct ExportPlan;
 
+/// `{settings, project_id?}` (FR-EXP-35).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanInput {
+    pub settings: ExportSettings,
+    /// When given, it must be the open project (FR-EXP-35).
+    #[serde(default)]
+    pub project_id: Option<Ulid>,
+}
+
+impl Validate for PlanInput {}
+
 impl Command for ExportPlan {
     const NAME: &'static str = "export_plan";
-    type Input = SettingsInput;
+    type Input = PlanInput;
     type Output = Plan;
 
     /// FR-EXP-24: pure; only stats the destination.
-    fn run(core: &Core, input: SettingsInput) -> CoreResult<Plan> {
+    fn run(core: &Core, input: PlanInput) -> CoreResult<Plan> {
         let state = core.state();
         let p = state.project.as_ref().ok_or_else(no_project)?;
+        crate::project::check_open_id(p, input.project_id)?;
         // FR-GEN-03: Export is disabled with `no_image` until the first pick.
         p.require_image()?;
         settings::check_destination(&p.dir)?;
@@ -96,6 +109,9 @@ pub struct ExportStartInput {
     /// FR-EXP-31: Save as: an absolute path from the save dialog; its extension picks the format.
     #[serde(default)]
     pub dest: Option<String>,
+    /// When given, it must be the open project (FR-EXP-35).
+    #[serde(default)]
+    pub project_id: Option<Ulid>,
 }
 
 impl Validate for ExportStartInput {
@@ -174,6 +190,7 @@ impl Command for ExportStart {
         let install_id = state.settings.install_id;
         let crate::core::State { project, exp, .. } = &mut *state;
         let p = project.as_mut().ok_or_else(no_project)?;
+        crate::project::check_open_id(p, input.project_id)?;
         exp.bind(p);
         // FR-EXP-29, R12: fail fast, write nothing. A Save as writes nothing to the project, so
         // it works on a read-only one (FR-EXP-31).
@@ -323,6 +340,9 @@ pub struct ExportFileInput {
     pub dest: String,
     #[serde(default)]
     pub replace: bool,
+    /// When given, it must be the open project (FR-EXP-35).
+    #[serde(default)]
+    pub project_id: Option<Ulid>,
 }
 
 impl Validate for ExportFileInput {
@@ -372,6 +392,10 @@ impl Command for ExportFile {
         let owner = owner_of(ctx, &lib_settings, &source);
         let checks = |state: &mut crate::core::State| -> CoreResult<(Scope, Dest)> {
             let crate::core::State { project, exp, .. } = state;
+            if input.project_id.is_some() {
+                let p = project.as_ref().ok_or_else(no_project)?;
+                crate::project::check_open_id(p, input.project_id)?;
+            }
             let (scope, project) = match &owner {
                 Owner::Project { dir, .. } => {
                     // The menus are on the open project's files (FR-PRJ-59).
