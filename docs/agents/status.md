@@ -8,8 +8,8 @@
 | Spike: MCP transport on Windows | — | `spike/mcp-transport` (local, code never merged) | done: pick stdio bridge (`--mcp-stdio`) + lock file + per-launch token; docs commit 32a7e9f goes in via the spec branch | — |
 | Review: MCP spec | — | — | done; re-review done | — |
 | Gate MCP | — | — | **closed (#67)**: D1 A, D2 A+, rest accepted, ADR 0005, deps hyper/hyper-util/getrandom | — |
-| Step 0: consolidate (MCP spec + PRJ/RGN/EXP/GEN/REF/schema amendments) | `docs-mcp-consolidate` | `docs/mcp-consolidate` | starting | owner sets MCP `complete` |
-| Owner probe build | orchestrator | — | built (spike exe copy in `%TEMP%`, own data dir) | owner runs the probe |
+| Step 0: consolidate (MCP spec + PRJ/RGN/EXP/GEN/REF/schema amendments) | — | merged (7be5c5c) | done: FR-MCP-28/29, FR-PRJ-60–65, FR-RGN-47–54, FR-EXP-34–35, FR-GEN-37–39, FR-REF-30 | owner sets MCP `complete` |
+| Owner probe | orchestrator (owner asked) | — | **PASS**: one long-lived Claude Code session (stream-json); turn 1 app closed → "isn't running"; app started; turn 2 same session, no `/mcp` → app_info answered | slice 1 |
 
 
 **Phase:** 3, wave 3 (agent cap 8, #50). Specs complete, including reference packs (#54).
@@ -47,12 +47,14 @@
 
 ## Integrator rulings (MCP phase)
 - R113: herdr isn't running this session, so worktrees are plain `git worktree add` under the herdr worktrees folder (`pocket-forge/<agent>`), not `../pocket-forge-wt/`, because that folder is inside the session's allowed working directories. Sub-agents run as background agents of the orchestrator session.
+- R118: the owner asked the orchestrator to run the probe; it ran as one long-lived `claude -p --input-format stream-json` session (the interactive-session lifecycle), PASS.
+- R117: consolidation calls accepted: schema version stays 1 (add-only fields never bumped it; `origin` is top-level in `job.json`); "result details" = PRJ's Results list (FR-PRJ-65); iteration rows carry `origin` + `request{final_prompt, model_id, controls}` for the tooltip; `library:changed` from every command that adds a project; the pick Undo notice comes from the foreign-head reload (`gen-pick-undo`); `origin` is `"agent"` or absent; shapes with no area → `mask_empty`, empty only after resample → `mask_invalid(empty)` (FR-RGN-51).
 - R116: the probe can't size image results (the spike has no image tool); that check moves to slice 3, which builds `image_view`.
 - R115: the owner probe drops the default-data-dir check (the spike exe must not touch real app data); it moves to the owner's final check with the real build.
 - R114: the spec agent may edit the spike's `0005-mcp-transport.md` to align option letters and terms with the spec (the spike is finished). OQ-MCP-26 (dependencies) keeps no pick, as the owner asked.
 
 ## Pending owner decisions
-- Owner probe for MCP (interactive session + image size), before slice 1
+- Set the MCP spec to `complete`, then slice 1 (seam) starts
 - OQ-IMG-12: file the image-webp bug upstream? (not urgent)
 
 ## Integrator rulings (since last gate)
