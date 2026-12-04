@@ -184,7 +184,7 @@ N/A: no provider calls. PRJ persists the job record ADR 0001 requires (KQ-17) an
 | 8 | (#62) Rename while open, delete, library trash + purge; panel name edit, Delete, Recently deleted on home (56–58) | command registry (append), schema doc §4.15 | 3, 5 |
 | 9 | (#63) `reveal_in_explorer` + shell seam; card, panel-name, file and Results menus (59); hydration for menu exports (17). Built with EXP slice 6 | command registry (append) | 8 |
 | 7 | (#51) `References/` on root set, not a section (51); rail entry (52); draft/job fields (54). Built inside REF slices 1, 3 and 6 | manifest schema (add fields), UI registry | 2, 4 |
-| 10 | (#66) Events, show request, optional `project_id`, `mcp` settings (60–64): built in [MCP](mcp-endpoint.md) slice 2; the window side and Results block (60–62, 65) in MCP slice 5 | command registry (append), schema doc §5 | MCP slice 1 |
+| 10 | (#66) The `mcp` settings section (64) in [MCP](mcp-endpoint.md) slice 1; events, show request core and optional `project_id` (60–63) in MCP slice 2; the window side and Results block (60–62, 65) in MCP slice 5 | command registry (append), schema doc §5 | MCP slice 1 for 60–63 |
 
 ## 15. Open questions
 None open.

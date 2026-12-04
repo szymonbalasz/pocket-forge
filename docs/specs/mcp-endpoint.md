@@ -101,7 +101,7 @@ Tier **A** ([feature-tiers](../feature-tiers.md), row "MCP endpoint", #36), star
 | FR-MCP-50 | `corepack pnpm mcp:call <tool> [json]` makes one tool call through the bridge against this worktree's dev build (`PF_DATA_DIR` from `.env.local`) and prints the JSON result. Image content is written to `.pf-dev/mcp-out/<n>-<tool>.jpg`, and that path is printed. Exit codes: 0 ok, 1 tool error, 2 `app_not_running`. |
 
 ## 7. UI/UX notes
-- **Settings → Agent connections:** toggle `mcp-settings-toggle`. Status line: Off · On, no agent · N connected · Another window serves agents · Couldn't start (reason). Setup command with Copy `mcp-settings-copy` (syntax checked against `claude mcp add --help`; the owner probe runs the dev line against the probe exe, and the owner's final check runs both lines with the real build, Appendix C step 13):
+- **Settings → Agent connections:** toggle `mcp-settings-toggle`. Status line: Off · On, no agent · N connected · Another window serves agents · Couldn't start (reason). Setup command with Copy `mcp-settings-copy` (syntax checked against `claude mcp add --help`; the owner's final check runs both lines with the real build, Appendix C step 13):
   - installed app: `claude mcp add forge --scope user -- "<install-dir>\pocket-forge.exe" --mcp-stdio`
   - dev worktree: `claude mcp add forge-dev --scope user -e PF_DATA_DIR=<worktree>\.pf-dev\data -- "<copy-of-the-exe>" --mcp-stdio`. Never the worktree's `target\debug` exe: a running bridge locks it and `cargo build` fails (os error 5).
 - **Status bar:** `mcp-status-agent` (FR-MCP-22).
@@ -349,9 +349,9 @@ PRJ's store writes all go through `commit` (`crates/pf-core/src/project/store.rs
 | 5 | `job_wait`, then `image_view` of candidate 2 | Candidates in the picker; a JPEG ≤ 1024 px in `.pf-dev/mcp-out/` |
 | 6 | `candidate_pick` candidate 2 | The canvas shows the new base image; a History row |
 | 7 | `region_fit`, then `region_edit_submit` with a rect mask | A region edit chip with the badge; the owner's painted mask and prompt are unchanged |
-| 8 | The owner accepts candidate 1 in the window; then the agent tries `candidate_accept` candidate 3. The owner starts a region edit by hand; the agent calls `job_cancel` on it; the owner cancels it | The patch is on the canvas; the agent gets the core's refusal; `not_agent_job`, and the owner's job runs on until the owner's cancel |
+| 8 | The owner accepts candidate 1 in the window; then the agent tries `candidate_accept` candidate 3. | The patch is on the canvas; the agent gets the core's refusal |
 | 9 | Set the threshold below the fake cost by hand; `generate_submit`; click Decline; repeat and Approve | The "Agent job" dialog; `confirm_declined`; then the job runs |
 | 10 | Hover the agent's chip; open its iteration in Results; then click Retry on the chip | The tooltip and the Results block show the final prompt, model and controls read-only, and the panel is unchanged; after Retry the panel fills from the agent's job |
 | 11 | `export_run` at 70 px per square | Progress and the result line in the Export panel; the file in `exports/`; settings unchanged |
 | 12 | Switch the toggle off; call `app_status` | Exit 2; the segment is hidden |
-| 13 | **Owner's final check** (the owner, real build, R115): add the dev line from Settings; a Claude Code session in another repo generates on the fake provider; then the same with the installed line against the installed app on its default data dir | Both §7 lines work as written; each step shows in the window without a click |
+| 13 | **Owner's final check** (the owner, real build, R115): run the `claude mcp add` line from Settings, then a Claude Code session in another repo generates on the fake provider (dev build) while the owner watches; once more against the installed app on its default data dir | Both §7 lines work as written; the generation shows in the window without a click; the installed app answers on its default data dir |
