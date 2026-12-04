@@ -49,6 +49,7 @@
 
 ## Integrator rulings (MCP phase)
 - R113: herdr isn't running this session, so worktrees are plain `git worktree add` under the herdr worktrees folder (`pocket-forge/<agent>`), not `../pocket-forge-wt/`, because that folder is inside the session's allowed working directories. Sub-agents run as background agents of the orchestrator session.
+- R120: pf-mcp may enable hyper `server`+`client`+`http1` and tokio `net`/`rt`/`time`/`sync`: all already compiled via `reqwest`, no new crates. #67's "not tokio net" meant the named-pipe transport, not TCP.
 - R119: slices 1 and 2 run in parallel (slice 2's core work doesn't need pf-mcp); `mcp:activity` / `mcp:status` and the second event sink move to slice 1. Agents run as interactive Claude Code sessions in hc terminals (`--permission-mode auto`), worktrees as in R113.
 - R118: the owner asked the orchestrator to run the probe; it ran as one long-lived `claude -p --input-format stream-json` session (the interactive-session lifecycle), PASS.
 - R117: consolidation calls accepted: schema version stays 1 (add-only fields never bumped it; `origin` is top-level in `job.json`); "result details" = PRJ's Results list (FR-PRJ-65); iteration rows carry `origin` + `request{final_prompt, model_id, controls}` for the tooltip; `library:changed` from every command that adds a project; the pick Undo notice comes from the foreign-head reload (`gen-pick-undo`); `origin` is `"agent"` or absent; shapes with no area → `mask_empty`, empty only after resample → `mask_invalid(empty)` (FR-RGN-51).
