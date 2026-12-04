@@ -5,6 +5,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { Tooltip } from 'radix-ui';
 
+import { AgentRequestBlock } from '../../shared/AgentRequest';
 import { ConfirmAsk } from '../../shared/ConfirmAsk';
 import { IconCheck } from '../../shell/icons';
 import { projectStore, useProjectState } from '../../store/project';
@@ -288,6 +289,34 @@ function RefsChip({ row }: { row: RgnIteration }) {
   );
 }
 
+/** FR-RGN-52, FR-MCP-29: an agent job's `agent` badge; its tooltip shows the request as sent,
+ *  read-only (`rgn-tracker-agent-prompt`). */
+function AgentBadge({ row }: { row: RgnIteration }) {
+  const badge = (
+    <span
+      className="pf-chip pf-chip-agent"
+      data-testid="rgn-tracker-agent-badge"
+      tabIndex={row.request ? 0 : undefined}
+      aria-label={row.request ? 'Agent job: show its request' : 'Agent job'}
+    >
+      agent
+    </span>
+  );
+  if (!row.request) return badge;
+  return (
+    <Tooltip.Provider>
+      <Tooltip.Root>
+        <Tooltip.Trigger asChild>{badge}</Tooltip.Trigger>
+        <Tooltip.Portal>
+          <Tooltip.Content className="pf-tooltip" side="top" sideOffset={6}>
+            <AgentRequestBlock request={row.request} testId="rgn-tracker-agent-prompt" />
+          </Tooltip.Content>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    </Tooltip.Provider>
+  );
+}
+
 /** FR-GEN-25: a generate iteration's `new image` badge and its sent size. */
 /** FR-GEN-25: the sent size; on an aspect model the real W × H once a candidate is in
  *  (FR-GEN-09). */
@@ -359,6 +388,7 @@ export function IterationTracker() {
                     }
                   />
                 )}
+                {r.origin === 'agent' && <AgentBadge row={r} />}
                 {(r.references ?? 0) > 0 && <RefsChip row={r} />}
                 {r.accepted_in_stack && (
                   <span
@@ -431,6 +461,16 @@ export function IterationTracker() {
           role="status"
         >
           {s.trackerNotice.text}
+          {s.trackerNotice.undo && (
+            <button
+              type="button"
+              className="link small"
+              data-testid="gen-pick-undo"
+              onClick={s.trackerNotice.undo}
+            >
+              Undo
+            </button>
+          )}
           <button type="button" className="link small" onClick={() => rgn.clearTrackerNotice()}>
             ×
           </button>

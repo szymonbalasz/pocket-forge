@@ -39,6 +39,20 @@ export interface ExportRun {
   canceling: boolean;
 }
 
+/** FR-EXP-34: an export another caller started (an agent through the MCP endpoint), shown as a
+ *  non-blocking line; it changes none of the panel's settings. */
+export interface AgentExport {
+  exportId: string;
+  phase: ExportPhase;
+  fraction: number;
+  /** Null while it runs. `file`: the exported file's name. */
+  outcome:
+    | null
+    | { kind: 'done'; file: string }
+    | { kind: 'failed'; code: string; text: string }
+    | { kind: 'canceled' };
+}
+
 export interface ExportState {
   projectId: string | null;
   expanded: boolean;
@@ -62,6 +76,8 @@ export interface ExportState {
   /** A menu export or Save as of this project runs (#63, FR-EXP-33): Start reads busy, and a
    *  close, rename or delete asks first as for the panel's own export. */
   menuBusy: boolean;
+  /** FR-EXP-34: the last export another caller started, while it runs and after it ended. */
+  agentRun: AgentExport | null;
 }
 
 const initial: ExportState = {
@@ -80,6 +96,7 @@ const initial: ExportState = {
   closeAsk: false,
   closeWhy: 'close',
   menuBusy: false,
+  agentRun: null,
 };
 
 let state: ExportState = initial;
@@ -97,6 +114,9 @@ let runSeq = 0;
 /** Exports this panel no longer follows (a closed project's): their late events are ignored even
  *  while the next run doesn't know its own id yet. */
 const retired = new Set<string>();
+/** Menu exports whose `export_start` / `export_file` hasn't answered yet (#63): their early
+ *  events are theirs, never another caller's. */
+let menuStarting = 0;
 /** Cancels the running menu export (#63), set while one of this project's runs. */
 let menuCancel: (() => Promise<void>) | null = null;
 
@@ -152,6 +172,25 @@ function isOurs(exportId: string): boolean {
   return run.exportId === null ? !retired.has(exportId) : run.exportId === exportId;
 }
 
+/** FR-EXP-34: an event of an export this window didn't start (not the panel's, not a menu
+ *  export's, not one it stopped following). */
+function isForeign(exportId: string): boolean {
+  return !isOurs(exportId) && !retired.has(exportId) && menuStarting === 0 && !!state.projectId;
+}
+
+/** FR-EXP-34: follows another caller's export; returns false if the event isn't one. */
+function agentEvent(exportId: string, patch: Partial<AgentExport>): boolean {
+  const cur = state.agentRun?.exportId === exportId ? state.agentRun : null;
+  if (!cur && !isForeign(exportId)) return false;
+  const base: AgentExport = cur ?? { exportId, phase: 'compose', fraction: 0, outcome: null };
+  // FR-MCP-20: it shows without a click, so a new agent run opens the section (as the close
+  // question does).
+  set({ agentRun: { ...base, ...patch }, ...(cur ? {} : { expanded: true }) });
+  return true;
+}
+
+const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
+
 async function prefetch(projectId: string): Promise<void> {
   if (prefetched === projectId) return;
   prefetched = projectId;
@@ -179,6 +218,7 @@ export const exportStore = {
     syncSeq = 0;
     runSeq++;
     retired.clear();
+    menuStarting = 0;
     prefetched = null;
     held = [];
     menuCancel = null;
@@ -206,21 +246,40 @@ export const exportStore = {
       });
       await onEvent('export:progress', (p) => {
         const run = state.run;
-        if (!isOurs(p.export_id) || !run) return;
+        if (!isOurs(p.export_id) || !run) {
+          agentEvent(p.export_id, { phase: p.phase, fraction: p.fraction });
+          return;
+        }
         const overall = Math.max(run.overall, overallFraction(run.weights, p.phase, p.fraction));
         set({ run: { ...run, phase: p.phase, fraction: p.fraction, overall } });
       });
       await onEvent('export:done', (p) => {
-        if (!isOurs(p.export_id)) return;
+        if (!isOurs(p.export_id)) {
+          // The file exists now: the plan says Replace.
+          if (
+            agentEvent(p.export_id, {
+              fraction: 1,
+              outcome: { kind: 'done', file: fileName(p.path) },
+            })
+          )
+            void exportStore.refreshPlan();
+          return;
+        }
         if (!runEnded({ done: p, error: null })) void exportStore.refreshPlan();
       });
       await onEvent('export:failed', (p) => {
-        if (!isOurs(p.export_id)) return;
+        if (!isOurs(p.export_id)) {
+          agentEvent(p.export_id, {
+            outcome: { kind: 'failed', code: p.code, text: errorText(p.code) },
+          });
+          return;
+        }
         if (!runEnded({ error: { code: p.code, message: errorText(p.code) } }))
           void exportStore.refreshPlan();
       });
       await onEvent('export:canceled', (p) => {
         if (isOurs(p.export_id)) runEnded({});
+        else agentEvent(p.export_id, { outcome: { kind: 'canceled' } });
       });
     })().catch(() => {
       listening = null;
@@ -337,7 +396,7 @@ export const exportStore = {
   /** Start or Replace (FR-EXP-15, FR-EXP-21). */
   async start(): Promise<void> {
     const { settings, plan, run } = state;
-    if (!settings || !plan || run) return;
+    if (!settings || !plan || run || exportStore.agentBusy()) return;
     const mine = ++runSeq;
     set({
       run: {
@@ -422,9 +481,26 @@ export const exportStore = {
     for (const w of waiting) w.proceed();
   },
 
-  /** #63: events of this export are a menu export's, never the panel's. */
+  /** #63: events of this export are a menu export's, never the panel's (nor an agent's). */
   ignore(exportId: string): void {
     retired.add(exportId);
+    if (state.agentRun?.exportId === exportId) set({ agentRun: null });
+  },
+
+  /** #63: a menu export's start is in flight (true) or answered (false): events meanwhile are
+   *  its own, not another caller's (FR-EXP-34). */
+  menuStarting(starting: boolean): void {
+    menuStarting = Math.max(0, menuStarting + (starting ? 1 : -1));
+  },
+
+  /** FR-EXP-34: an agent's export of this project runs (Start reads busy). */
+  agentBusy(): boolean {
+    return !!state.agentRun && state.agentRun.outcome === null;
+  },
+
+  /** FR-EXP-34: the agent export line's ×. */
+  dismissAgentRun(): void {
+    if (state.agentRun?.outcome) set({ agentRun: null });
   },
 
   /** #63: asks for the decoded original now (the canvas menu opened, FR-EXP-30). */

@@ -66,6 +66,12 @@ function listen(): void {
   );
   // A background thumbnail landed (FR-PRJ-50): reload the grid.
   on(onEvent('project:thumb-updated', () => void libraryStore.refresh()));
+  // FR-PRJ-61: another caller (an agent) added a project to a section: Home re-lists it.
+  on(
+    onEvent('library:changed', ({ section }) => {
+      if (section === state.section) void libraryStore.refresh();
+    }),
+  );
   // The library trash's 30-day purge (FR-PRJ-58) runs when the core starts, before this UI
   // listens: the first listing is already the purged one, so `trash:purged` isn't heard here.
   // The open project was deleted from the left panel (FR-PRJ-57): its card goes before home

@@ -1136,3 +1136,44 @@ test('FR-PRJ-59 FR-EXP-32 images in the folder lists and kept results get Save a
     ]),
   );
 });
+
+test('FR-PRJ-65 FR-MCP-29 an agent iteration in Results shows the badge and, opened, its request read-only; an owner one shows none', async () => {
+  await openCrypt();
+  const base = core.handlersSnapshot();
+  const row = (id: string, n: number, agent: boolean) => ({
+    job_id: id,
+    n,
+    dir: `results/00${n} job`,
+    slug: 'job',
+    state: 'closed',
+    kept: 0,
+    returned: 2,
+    cost: null,
+    accepted_in_stack: false,
+    references: 0,
+    reference_files: [],
+    origin: agent ? 'agent' : null,
+    request: agent
+      ? { final_prompt: 'A flooded crypt (agent)', model_id: 'fake-flux', controls: { steps: 28 } }
+      : null,
+  });
+  core.useHandlers({
+    ...base,
+    rgn_iterations_list: () => [row('J2', 2, true), row('J1', 1, false)],
+  });
+  act(() => core.emit('project:committed', { seq: 9 }));
+  await waitFor(() => expect(screen.getAllByTestId('prj-panel-results-item')).toHaveLength(2));
+  const [agent, owner] = screen.getAllByTestId('prj-panel-results-item');
+  expect(within(agent!).getByTestId('prj-results-agent-badge').textContent).toBe('agent');
+  expect(within(owner!).queryByTestId('prj-results-agent-badge')).toBeNull();
+  fireEvent.click(within(agent!).getByText(/002 job/));
+  const block = within(agent!).getByTestId('prj-results-agent-prompt');
+  expect(block.textContent).toContain('Final prompt (as sent)');
+  expect(block.textContent).toContain('A flooded crypt (agent)');
+  expect(block.textContent).toContain('fake-flux');
+  expect(block.textContent).toContain('steps');
+  expect(block.querySelector('input, textarea')).toBeNull();
+  expect(within(owner!).queryByTestId('prj-results-agent-prompt')).toBeNull();
+  // Nothing of it is written to the draft (FR-MCP-13).
+  expect(core.calls.some((c) => c.cmd === 'project_put_draft')).toBe(false);
+});

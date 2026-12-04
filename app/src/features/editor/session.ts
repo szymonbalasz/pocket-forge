@@ -1,6 +1,6 @@
 // Session-wide editor objects other features use through the editor's index.ts: the shared undo
 // stack (FR-EDT-23) and the revision-restore entry used to undo accept and re-tune (R3).
-import { api } from '../../api';
+import { projectStore } from '../../store/project';
 import { UndoStack, type UndoEntry } from './undo';
 
 /** The one undo stack of the editing session (KQ-16). Cleared when the project closes. */
@@ -19,10 +19,10 @@ export function revisionUndoEntry(
     label,
     bytes: 0,
     undo: async () => {
-      await api.project.restoreRevision(parentRevId);
+      await projectStore.ownRestore(parentRevId);
     },
     redo: async () => {
-      await api.project.restoreRevision(laterRevId);
+      await projectStore.ownRestore(laterRevId);
     },
   };
 }

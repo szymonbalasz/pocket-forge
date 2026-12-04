@@ -2,7 +2,15 @@
 // Holds no domain logic: every change is a core command, and the store keeps its result.
 import { useSyncExternalStore } from 'react';
 
-import { api, ApiError, hasCore, onEvent, type ConflictKeep, type ProjectSnapshot } from '../api';
+import {
+  api,
+  ApiError,
+  hasCore,
+  onEvent,
+  type ConflictKeep,
+  type ProjectSnapshot,
+  type RevisionEntry,
+} from '../api';
 
 /** The PRJ status-bar segment's states (asset-project §7). */
 export type SaveStatus =
@@ -146,15 +154,61 @@ function bump(): void {
   set({ revision: state.revision + 1 });
 }
 
+/** Open-time warnings a feature cleared (`clearWarning`): a later snapshot read keeps them out,
+ *  since the core computes its list at open only. Reset per open project. */
+const cleared = new Set<string>();
+
+/** The snapshot as this window shows it: without the warnings it cleared. */
+function shown(p: ProjectSnapshot): ProjectSnapshot {
+  if (!p.warnings.some((w) => cleared.has(w.code))) return p;
+  return { ...p, warnings: p.warnings.filter((w) => !cleared.has(w.code)) };
+}
+
+/** The window's own restores (History, undo / redo of an accept or a pick): running, and the
+ *  revisions they made. Only these re-apply a revision's draft (FR-PRJ-60, FR-PRJ-23). */
+let restoring = 0;
+const ownRestores = new Set<string>();
+
+/** Bumped per foreign-head reload, so only the newest snapshot lands. */
+let headSeq = 0;
+
+/** FR-PRJ-60: a commit moved the head away from the one this window holds (another caller's
+ *  pick or accept through the MCP endpoint, or a commit whose result the window hasn't read yet).
+ *  The snapshot is read again: base image, layers, read-only state and warnings. Nothing here
+ *  touches a draft: the panels keep what the owner typed. */
+async function reloadForeignHead(projectId: string): Promise<void> {
+  const seq = ++headSeq;
+  try {
+    const project = await api.project.get();
+    if (seq !== headSeq || !project || project.project_id !== projectId) return;
+    if (state.project?.project_id !== projectId) return;
+    set({ project: shown(project) });
+    bump();
+  } catch {
+    // Keep the last snapshot; the next commit tries again.
+  }
+}
+
+/** Same folder, whichever slashes or case the path uses (Windows). */
+function samePath(a: string, b: string): boolean {
+  const norm = (x: string) => x.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return norm(a) === norm(b);
+}
+
+/** FR-PRJ-62: how a show request ended in this window. */
+export type ShowResult = 'opened' | 'unsaved' | 'cancelled' | 'failed';
+
 /** Core events that change the save state (asset-project §9). */
 function listen(): void {
   if (listening || !hasCore()) return;
   listening = true;
   const on = (p: Promise<unknown>) => p.catch(() => undefined);
   on(
-    onEvent('project:committed', () => {
+    onEvent('project:committed', ({ head_revision }) => {
       const p = state.project;
       if (!p) return;
+      // FR-PRJ-60: a head this window doesn't hold: read the snapshot again.
+      if (head_revision && head_revision !== p.head_revision) void reloadForeignHead(p.project_id);
       // A commit means the folder is back: the core drops its folder_moved warning too.
       const warnings = p.warnings.filter((w) => w.code !== 'folder_moved');
       set({
@@ -162,6 +216,12 @@ function listen(): void {
         ...(warnings.length !== p.warnings.length ? { project: { ...p, warnings } } : {}),
       });
       bump();
+    }),
+  );
+  on(
+    // FR-PRJ-61: another caller (an agent) added files to a folder: its lists reload.
+    onEvent('project:folder-changed', ({ project_id, folder }) => {
+      if (state.project?.project_id === project_id) projectStore.folderChanged(folder);
     }),
   );
   on(
@@ -208,6 +268,7 @@ async function openNow(path: string): Promise<boolean> {
       }
     }
     const project = await api.project.open(path);
+    cleared.clear();
     // A conflict found at open shows as Conflict, not Saved (walk 2 N3).
     set({ project, save: settled(project), busy: false, opening: null, trashNotice: null });
     bump();
@@ -362,11 +423,53 @@ export const projectStore = {
     if (!state.project) return;
     try {
       const project = await api.project.get();
-      set({ project });
+      set({ project: project && shown(project) });
     } catch (e) {
       set({ error: errorOf(e) });
     }
     bump();
+  },
+
+  /** The window's own `project_restore_revision` (History, undo / redo): marked as the
+   *  window's before it runs, since `project:committed` arrives before its result. */
+  async ownRestore(revId: string): Promise<RevisionEntry> {
+    restoring++;
+    try {
+      const rev = await api.project.restoreRevision(revId);
+      ownRestores.add(rev.id);
+      return rev;
+    } finally {
+      restoring--;
+    }
+  },
+
+  /** FR-PRJ-60: whether the head `revId` comes from the window's own restore (or one is running).
+   *  Only then does a feature re-apply the revision's draft. */
+  isOwnRestore(revId: string | null): boolean {
+    return restoring > 0 || (!!revId && ownRestores.has(revId));
+  },
+
+  /** FR-PRJ-62, FR-MCP-21: an agent's show request opens `path` through the close guards, as
+   *  switching projects does: pending saves are flushed, the export question is asked, and a close
+   *  PRJ refuses with `unsaved` stays open with its "Close anyway?" question. `live` false once
+   *  the request expired: a guard answered after that doesn't open it. */
+  async show(path: string, live: () => boolean = () => true): Promise<ShowResult> {
+    const p = state.project;
+    if (p && samePath(p.project_dir, path)) return 'opened';
+    const outcome = (ok: boolean): ShowResult =>
+      ok ? 'opened' : state.project && state.error?.code === 'unsaved' ? 'unsaved' : 'failed';
+    if (!p) return outcome(await openNow(path));
+    return new Promise((resolve) =>
+      askGuards(
+        () => {
+          // The request expired while a guard question waited (the agent got `timeout`): the
+          // owner's late answer doesn't switch projects any more.
+          if (!live()) return resolve('cancelled');
+          void openNow(path).then((ok) => resolve(outcome(ok)));
+        },
+        () => resolve('cancelled'),
+      ),
+    );
   },
 
   /** Ctrl+S: a `save` revision if anything changed since the head (FR-PRJ-23). */
@@ -399,9 +502,12 @@ export const projectStore = {
     const before = state.save;
     set({ save: { kind: 'saving' } });
     try {
-      const rev = await api.project.restoreRevision(revId);
+      const rev = await projectStore.ownRestore(revId);
       const project = await api.project.get();
-      set({ project: project ?? state.project, save: { kind: 'saved', at: rev.created_at } });
+      set({
+        project: project ? shown(project) : state.project,
+        save: { kind: 'saved', at: rev.created_at },
+      });
     } catch (e) {
       if (!state.project) return; // closed meanwhile: nothing to show it on
       const err = errorOf(e);
@@ -474,6 +580,7 @@ export const projectStore = {
   /** Drops an open-time warning that no longer applies (RGN: `resumable` once no job is left
    *  running, walk D7). The core's list is computed at open only. */
   clearWarning(code: string): void {
+    cleared.add(code);
     const p = state.project;
     if (!p || !p.warnings.some((w) => w.code === code)) return;
     set({ project: { ...p, warnings: p.warnings.filter((w) => w.code !== code) } });

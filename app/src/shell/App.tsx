@@ -7,6 +7,7 @@ import { Tooltip } from 'radix-ui';
 import { api, type AppInfo } from '../api';
 import { installAppClose } from './appClose';
 import { installBrowserMenuBlock } from './browserMenu';
+import { installProjectShow } from './projectShow';
 import { features } from './features';
 import { Layout } from './Layout';
 
@@ -17,6 +18,8 @@ export function App() {
   }, []);
   // R101: the window X closes the project through its guards before the app exits.
   useEffect(() => installAppClose(), []);
+  // FR-PRJ-62: an agent's show request opens a project through the same guards.
+  useEffect(() => installProjectShow(), []);
   // No WebView2 browser menu: right-click only opens our menus, and the native one in text fields.
   useEffect(() => installBrowserMenuBlock(), []);
 

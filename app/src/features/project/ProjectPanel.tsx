@@ -20,6 +20,7 @@ import {
   type RevisionEntry,
   type TrashItem,
 } from '../../api';
+import { AgentRequestBlock } from '../../shared/AgentRequest';
 import { ConfirmAsk } from '../../shared/ConfirmAsk';
 import { ContextMenu } from '../../shared/ContextMenu';
 import { IconPlus } from '../../shell/icons';
@@ -914,11 +915,21 @@ function Results({ revision, readOnly }: { revision: number; readOnly: boolean }
                     <span className="prj-file-name">
                       {String(it.n).padStart(3, '0')} {it.slug ?? ''}
                     </span>
+                    {it.origin === 'agent' && (
+                      // FR-PRJ-65: an agent's iteration.
+                      <span className="pf-chip pf-chip-agent" data-testid="prj-results-agent-badge">
+                        agent
+                      </span>
+                    )}
                     <span className="prj-file-size tabular">
                       {it.kept} / {it.returned}
                       {it.accepted_in_stack ? ' ✓' : ''}
                     </span>
                   </summary>
+                  {it.request && (
+                    // FR-PRJ-65, FR-MCP-29: the agent's request as sent, read-only.
+                    <AgentRequestBlock request={it.request} testId="prj-results-agent-prompt" />
+                  )}
                   <div className="prj-result-actions">
                     <button
                       type="button"

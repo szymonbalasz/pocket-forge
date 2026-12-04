@@ -246,13 +246,16 @@ async function run(job: MenuJob, replace = false, again = false): Promise<void> 
     patch(at, { phase: 'running', label: labelOf(job) });
   }
   let exportId: string;
+  // FR-EXP-34: its events before the answer are its own, never shown as an agent's.
+  exportStore.menuStarting(true);
   try {
-    const out =
+    const out = await (
       job.kind === 'canvas'
-        ? await api.export.startAs(panelSettings(), job.format, replace)
+        ? api.export.startAs(panelSettings(), job.format, replace)
         : job.kind === 'canvas-save'
-          ? await api.export.saveAs(panelSettings(), job.dest)
-          : await api.export.file(job.source, job.dest, job.format, replace);
+          ? api.export.saveAs(panelSettings(), job.dest)
+          : api.export.file(job.source, job.dest, job.format, replace)
+    ).finally(() => exportStore.menuStarting(false));
     exportId = out.export_id;
   } catch (e) {
     const m = messageOf(e);
