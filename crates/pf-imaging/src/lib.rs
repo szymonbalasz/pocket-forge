@@ -12,6 +12,7 @@ mod alpha;
 mod blend;
 mod compose;
 mod encode;
+mod mask_shapes;
 mod probe;
 pub mod pyramid;
 pub mod reference;
@@ -36,6 +37,7 @@ pub use encode::{
     EncodeError, ImageRows, JPEG_MAX_SIDE, JPEG_QUALITY, Phase, Progress, RowSource, encode_jpeg,
     encode_png, encode_png_rgba,
 };
+pub use mask_shapes::{MaskShape, rasterise_mask};
 pub use probe::{
     ImageFormat, ImageInfo, MAX_SIDE, ProbeError, check_complete, has_image_extension, probe_bytes,
     probe_file, probe_file_complete, sniff,

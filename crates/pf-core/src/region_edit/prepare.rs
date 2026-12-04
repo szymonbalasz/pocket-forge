@@ -52,6 +52,13 @@ pub fn sent_mask(mask: &MaskRecord, fit: &RegionFit) -> CoreResult<Vec<u8>> {
             ),
         ));
     }
+    sent_mask_grey(mask.rect, &bytes, fit)
+}
+
+/// [`sent_mask`] on decoded grey bytes: `bytes` is `rect.w × rect.h` (the region the mask was
+/// made for). FR-RGN-51's rasterised shapes enter here, at the fitted inner rect.
+pub fn sent_mask_grey(rect: RectPx, bytes: &[u8], fit: &RegionFit) -> CoreResult<Vec<u8>> {
+    let (w, h) = (rect.w, rect.h);
     let o = fit.outer;
     let keep = RectPx {
         x: fit.inner.x - o.x,
@@ -60,11 +67,11 @@ pub fn sent_mask(mask: &MaskRecord, fit: &RegionFit) -> CoreResult<Vec<u8>> {
         h: fit.inner.h,
     };
     let padded = pf_imaging::pad_grey(
-        &bytes,
+        bytes,
         w,
         h,
-        i64::from(mask.rect.x) - i64::from(o.x),
-        i64::from(mask.rect.y) - i64::from(o.y),
+        i64::from(rect.x) - i64::from(o.x),
+        i64::from(rect.y) - i64::from(o.y),
         o.w,
         o.h,
         keep.to_pixel_rect(),
@@ -139,6 +146,25 @@ pub fn prepare(
     caps: &Capabilities,
 ) -> CoreResult<SentImages> {
     let mask_bytes = sent_mask(mask, fit)?;
+    finish(src, fit, mask_bytes, caps)
+}
+
+/// [`prepare`] with a mask already at the sent size (FR-RGN-51's shapes path).
+pub fn prepare_with_sent_mask(
+    src: &dyn PixelSource,
+    fit: &RegionFit,
+    mask_bytes: Vec<u8>,
+    caps: &Capabilities,
+) -> CoreResult<SentImages> {
+    finish(src, fit, mask_bytes, caps)
+}
+
+fn finish(
+    src: &dyn PixelSource,
+    fit: &RegionFit,
+    mask_bytes: Vec<u8>,
+    caps: &Capabilities,
+) -> CoreResult<SentImages> {
     let region = sent_region(src, fit)?;
     let images = SentImages {
         region_png: pf_imaging::encode_rgb8_png(&region).map_err(imaging)?,

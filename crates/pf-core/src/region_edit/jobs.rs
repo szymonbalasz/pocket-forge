@@ -222,7 +222,8 @@ impl Command for RgnJobSubmit {
             seed_requested: seed.map(|s| s as i64),
             region: json!({ "inner": fit.inner, "outer": fit.outer, "margin": fit.margin }),
             fit: json!({ "sent_w": fit.sent_w, "sent_h": fit.sent_h, "scale": fit.scale }),
-            mask_id: Some(draft.mask_id),
+            // FR-RGN-51: a shapes mask gets its id when it is recorded with the job.
+            mask_id: draft.mask_id,
             estimate: Value::Null,
             provider: Value::Null,
             // FR-RGN-43 / FR-REF-25: the files sent, in this `requested` commit; `[]` = none.
@@ -243,6 +244,15 @@ impl Command for RgnJobSubmit {
                     prepared.images.region_png.clone(),
                     prepared.images.mask_png.clone(),
                 )),
+                job_mask: prepared.shape_mask.clone().map(|(r, png)| store::JobMask {
+                    rect: crate::manifest::Rect {
+                        x: i64::from(r.x),
+                        y: i64::from(r.y),
+                        w: r.w,
+                        h: r.h,
+                    },
+                    png,
+                }),
             },
         )
     }
@@ -265,6 +275,9 @@ pub(crate) struct SubmitJob<'a> {
     pub new: NewJob,
     /// `region.png` and `mask.png` as sent; `None` for a generate job (FR-GEN-22).
     pub inputs: Option<(Vec<u8>, Vec<u8>)>,
+    /// FR-RGN-51: the job's own mask from `draft.mask` shapes, recorded in its `requested`
+    /// commit. `None` for a painted mask and for a generate job.
+    pub job_mask: Option<store::JobMask>,
 }
 
 /// The shared submit (FR-RGN-14–17, 23, FR-GEN-21–23): spend guard, the one-active-job rule
@@ -281,6 +294,7 @@ pub(crate) fn submit_job(core: &Core, job: SubmitJob<'_>) -> CoreResult<JobSubmi
         request,
         mut new,
         inputs,
+        job_mask,
     } = job;
     let agent = origin == Some(Origin::Agent);
     let now = core.ctx.now();
@@ -325,9 +339,12 @@ pub(crate) fn submit_job(core: &Core, job: SubmitJob<'_>) -> CoreResult<JobSubmi
         }
         new.estimate = serde_json::to_value(&estimate).unwrap_or(Value::Null);
         let job = match inputs {
-            Some((region_png, mask_png)) => {
-                store::record_job(&core.ctx, install_id, p, new, region_png, mask_png)?
-            }
+            Some((region_png, mask_png)) => match job_mask {
+                Some(jm) => store::record_job_with_mask(
+                    &core.ctx, install_id, p, new, region_png, mask_png, jm,
+                )?,
+                None => store::record_job(&core.ctx, install_id, p, new, region_png, mask_png)?,
+            },
             None => store::record_job_without_inputs(&core.ctx, install_id, p, new)?,
         };
         let (project_id, project_dir) = (p.manifest.project_id, p.dir.clone());
@@ -647,7 +664,8 @@ impl Command for RgnJobRetryDraft {
         let prompt_retry = ticks.badges(&iteration_label(&job));
         let draft = JobDraft {
             region: draft_region(&job)?,
-            mask_id,
+            mask_id: Some(mask_id),
+            mask: None,
             model_id: job.model_id.clone(),
             final_prompt: job.typed_prompt().to_owned(),
             controls: retry_controls(&job),

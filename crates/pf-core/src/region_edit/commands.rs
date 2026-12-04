@@ -10,9 +10,10 @@ use ulid::Ulid;
 
 use super::controls::{self, ControlsEvaluation};
 use super::estimate::{EstimateKind, EstimateSummary, estimate_id};
+use super::fit::RectPx;
 use super::fit::{self, DEFAULT_MARGIN, MAX_MARGIN, RectIn, RegionFit};
 use super::spend::{self, SpendView};
-use super::{EVENT_SPEND, check_project, instruction, pixel_source, prepare};
+use super::{EVENT_SPEND, check_project, instruction, pixel_source, prepare, shapes};
 use crate::commands::NoInput;
 use crate::core::{Command, Core, Validate};
 use crate::error::{CoreError, CoreResult, ErrorCode};
@@ -197,7 +198,14 @@ fn default_margin() -> u32 {
 #[serde(deny_unknown_fields)]
 pub struct JobDraft {
     pub region: DraftRegion,
-    pub mask_id: Ulid,
+    /// The owner's painted mask. Exactly one of `mask_id` and `mask` (FR-RGN-51).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask_id: Option<Ulid>,
+    /// FR-RGN-51 / FR-MCP-31: `{shapes, invert?}` in image px, rasterised over the inner rect.
+    /// Kept as JSON and parsed by [`shapes::parse`], so a malformed shape is
+    /// `invalid_input(draft.mask)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<Value>,
     pub model_id: String,
     #[serde(default)]
     pub final_prompt: String,
@@ -227,6 +235,18 @@ impl Validate for JobDraft {
     fn validate(&self) -> CoreResult<()> {
         check_rect("draft.region.inner", &self.region.inner)?;
         check_margin(self.region.margin)?;
+        match (&self.mask_id, &self.mask) {
+            (Some(_), None) => {}
+            (None, Some(m)) => {
+                shapes::parse(m)?;
+            }
+            _ => {
+                return Err(CoreError::invalid(
+                    shapes::FIELD,
+                    "give exactly one of draft.mask_id and draft.mask",
+                ));
+            }
+        }
         check_model_id("draft.model_id", &self.model_id)?;
         if self.final_prompt.chars().count() > MAX_PROMPT_CHARS {
             return Err(CoreError::invalid(
@@ -268,6 +288,9 @@ pub struct PreparedJob {
     /// FR-RGN-09 / FR-PRM-06: the final prompt as sent (typed + helpers + blend instruction) and
     /// the helpers sent (the job's `prompt_helpers[]`, FR-PRM-09). Never cost-affecting.
     pub prompt: FinalPrompt,
+    /// FR-RGN-51: the rasterised `draft.mask` as an inner-rect PNG and its rect; the submit
+    /// writes it with the job's `requested` commit. `None` for a painted mask.
+    pub shape_mask: Option<(RectPx, Vec<u8>)>,
 }
 
 impl PreparedJob {
@@ -332,8 +355,27 @@ pub fn prepare_job(
     } else {
         references::prepare_for_send(core, &caps, draft.references.as_ref())?
     };
-    let mask = src.mask(draft.mask_id)?;
-    let images = prepare::prepare(&*src, &fit, &mask, &caps)?;
+    let (images, shape_mask) = match (&draft.mask_id, &draft.mask) {
+        (Some(id), _) => {
+            let mask = src.mask(*id)?;
+            (prepare::prepare(&*src, &fit, &mask, &caps)?, None)
+        }
+        (None, Some(m)) => {
+            // FR-RGN-51: rasterised at the fitted inner rect; `mask_empty` before FR-RGN-03.
+            let grey = shapes::rasterise(&shapes::parse(m)?, fit.inner)?;
+            let sent = prepare::sent_mask_grey(fit.inner, &grey, &fit)?;
+            let images = prepare::prepare_with_sent_mask(&*src, &fit, sent, &caps)?;
+            let png = pf_imaging::encode_grey8_png(fit.inner.w, fit.inner.h, &grey)
+                .map_err(|e| CoreError::internal(format!("encoding the mask: {e}")))?;
+            (images, Some((fit.inner, png)))
+        }
+        (None, None) => {
+            return Err(CoreError::invalid(
+                shapes::FIELD,
+                "give exactly one of draft.mask_id and draft.mask",
+            ));
+        }
+    };
     let refs = references::prepare::estimate_inputs(&references.sent, &caps.slots);
     let estimate_id = estimate_id(draft.model_id.trim(), &fit, &sent.cost_inputs, &refs);
     let prompt = instruction::final_prompt(
@@ -350,6 +392,7 @@ pub fn prepare_job(
         references,
         estimate_id,
         prompt,
+        shape_mask,
     })
 }
 
