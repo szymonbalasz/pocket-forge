@@ -96,13 +96,14 @@ fn fr_mcp_31_golden_inverted() {
 fn fr_mcp_31_golden_self_intersecting_polygon() {
     // A five-point star drawn in one stroke: non-zero winding fills its centre too.
     let r = inner();
-    let (cx, cy, rad) = (348.0_f64, 172.0_f64, 30.0_f64);
-    let points = (0..5)
-        .map(|i| {
-            let a = -std::f64::consts::FRAC_PI_2 + f64::from(i * 2) * std::f64::consts::TAU / 5.0;
-            (cx + rad * a.cos(), cy + rad * a.sin())
-        })
-        .collect();
+    // Literal points (centre 348,172, radius 30), so no platform's sin/cos can move a pixel.
+    let points = vec![
+        (3.48e+02, 1.42e+02),
+        (3.66e+02, 1.96e+02),
+        (3.19e+02, 1.63e+02),
+        (3.77e+02, 1.63e+02),
+        (3.3e+02, 1.96e+02),
+    ];
     let m = rasterise_mask(r, &[MaskShape::Polygon { points }], false).expect("rasterise");
     // The centre pixel is inside (winding 2), not a hole as even-odd would make it.
     let (lx, ly) = (48usize, 32usize);
