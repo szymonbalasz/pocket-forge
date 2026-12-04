@@ -1,0 +1,4 @@
+{
+  "project_id": "$open_project_id",
+  "settings": { "grid": { "mode": "px", "source_px_per_square": 64 }, "target_px_per_square": 70, "format": "png" }
+}
