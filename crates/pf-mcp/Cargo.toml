@@ -21,6 +21,8 @@ tokio = { workspace = true, features = ["net", "rt", "time", "sync"] }
 tracing.workspace = true
 
 [dev-dependencies]
+# Generated test images and decoding image_view's JPEG (already a workspace dependency).
+image.workspace = true
 tempfile.workspace = true
 
 [lints]

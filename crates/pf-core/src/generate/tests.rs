@@ -476,6 +476,21 @@ fn fr_gen_22_prompt_helpers_through_prm_compose_never_the_blend_instruction() {
 }
 
 #[test]
+fn fr_gen_16_r127_the_estimate_returns_the_final_prompt_as_the_submit_sends_it() {
+    let g = G::new();
+    let mut d = g.draft("crypt");
+    d["prompt_helpers"] = json!(["builtin:top-down-map"]);
+    let est = g.estimate(&d).unwrap();
+    let id = g.submit(&d).unwrap();
+    assert_eq!(est["final_prompt"], g.job_json(id)["final_prompt"]);
+    assert!(est["final_prompt"].as_str().unwrap().starts_with(
+        "crypt
+
+"
+    ));
+}
+
+#[test]
 fn fr_gen_23_runs_through_rgns_runner_into_an_iteration_folder() {
     let g = G::empty("maps", "Crypt");
     let mut d = g.draft("Flooded crypt");

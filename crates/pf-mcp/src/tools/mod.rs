@@ -3,6 +3,8 @@
 //! [`SOURCES`]. A tool maps its input, runs core commands through the [`Adapter`] in a fixed
 //! order and shapes the output (FR-MCP-01); rules that decide outcomes stay in the core.
 
+pub mod generate;
+pub mod jobs;
 pub mod library;
 pub mod read;
 pub mod region;
@@ -60,9 +62,15 @@ pub struct Tool {
 
 /// Every tool, in table order.
 pub fn all() -> impl Iterator<Item = &'static Tool> {
-    [read::TOOLS, library::TOOLS, region::TOOLS]
-        .into_iter()
-        .flatten()
+    [
+        read::TOOLS,
+        library::TOOLS,
+        region::TOOLS,
+        generate::TOOLS,
+        jobs::TOOLS,
+    ]
+    .into_iter()
+    .flatten()
 }
 
 pub fn find(name: &str) -> Option<&'static Tool> {
@@ -75,6 +83,8 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("tools/read.rs", include_str!("read.rs")),
     ("tools/library.rs", include_str!("library.rs")),
     ("tools/region.rs", include_str!("region.rs")),
+    ("tools/generate.rs", include_str!("generate.rs")),
+    ("tools/jobs.rs", include_str!("jobs.rs")),
 ];
 
 /// `tools/list` entries.
@@ -178,7 +188,7 @@ mod tests {
     use super::*;
     use crate::adapter::tests::Stub;
 
-    /// Appendix A's tool names. `tools/list` grows to exactly these as slices 3, 4 and 6 land.
+    /// Appendix A's tool names: `tools/list` is exactly these (FR-MCP-10).
     pub const APPENDIX_A: &[&str] = &[
         "app_status",
         "projects_list",
@@ -212,7 +222,7 @@ mod tests {
     ];
 
     #[test]
-    fn fr_mcp_10_tools_list_holds_appendix_a_tools_with_descriptions_and_schemas() {
+    fn fr_mcp_10_tools_list_is_exactly_appendix_a_with_descriptions_and_schemas() {
         let listed = list();
         let names: Vec<&str> = listed
             .as_array()
@@ -237,17 +247,10 @@ mod tests {
             assert_eq!(t["inputSchema"]["type"], "object", "{name}");
             assert_eq!(t["inputSchema"]["additionalProperties"], false, "{name}");
         }
-        for slice_1 in ["app_status", "projects_list", "project_get"] {
-            assert!(names.contains(&slice_1), "slice 1 lists {slice_1}");
-        }
-        for slice_4 in [
-            "region_fit",
-            "region_edit_estimate",
-            "region_edit_submit",
-            "candidate_accept",
-        ] {
-            assert!(names.contains(&slice_4), "slice 4 lists {slice_4}");
-        }
+        // FR-MCP-10: tools/list is exactly Appendix A, no more and no less.
+        let mut want: Vec<&str> = APPENDIX_A.to_vec();
+        want.sort_unstable();
+        assert_eq!(unique, want, "tools/list is exactly Appendix A");
     }
 
     #[test]
