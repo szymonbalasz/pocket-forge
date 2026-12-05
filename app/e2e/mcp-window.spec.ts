@@ -53,7 +53,8 @@ test('FR-MCP-20 FR-MCP-22 FR-MCP-29 FR-PRJ-60 FR-PRJ-61 FR-PRJ-62 FR-EXP-34 the 
   await page.getByTestId('rgn-confirm-ok').click();
   const badge = page.getByTestId('rgn-tracker-agent-badge');
   await expect(badge).toBeVisible();
-  await badge.hover();
+  // walk-mcp L8: the chip's body opens the tooltip too, not only the badge.
+  await page.getByTestId('rgn-tracker-item').first().locator('.rgn-tracker-n').hover();
   const tip = page.getByTestId('rgn-tracker-agent-prompt').first();
   await expect(tip).toContainText('Final prompt (as sent)');
   await expect(tip).toContainText(REQUEST.final_prompt);
@@ -98,6 +99,8 @@ test('FR-MCP-20 FR-MCP-22 FR-MCP-29 FR-PRJ-60 FR-PRJ-61 FR-PRJ-62 FR-EXP-34 the 
   const line = page.getByTestId('exp-panel-agent-run');
   await expect(line).toContainText('Agent export');
   await expect(line).toContainText('50 %');
+  // walk-mcp L5: the right panel scrolls to it.
+  await expect(line).toBeInViewport();
   await emit(page, 'export:done', {
     export_id: 'agent-x1',
     path: 'C:/pf-e2e/library/Maps/map/exports/map 70px.png',

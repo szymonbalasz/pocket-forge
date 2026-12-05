@@ -322,9 +322,15 @@ fn image_view(cx: &ToolCx<'_>, args: &Value) -> Result<ToolOutput, ToolError> {
             "height": out["height"],
             "scale": out["scale"],
             "path": out["path"],
-            "jpeg_bytes": data.len() / 4 * 3,
+            "jpeg_bytes": decoded_len(data),
         }),
     })
+}
+
+/// The byte length of padded standard base64 (the core's `b64::encode`): the JPEG's real size.
+fn decoded_len(b64: &str) -> usize {
+    let pad = b64.bytes().rev().take_while(|b| *b == b'=').count();
+    (b64.len() / 4 * 3).saturating_sub(pad)
 }
 
 // ---------------------------------------------------------------- star, discard

@@ -46,6 +46,14 @@ export function parseArgs(parts) {
   return out;
 }
 
+/** R136, the one rule (pf-core `refresh_bridge_copy`, which the dev app runs at start): the
+ *  copy is stale when missing, of another size, or older than the build. */
+export function staleCopy(built, copy) {
+  if (!existsSync(copy)) return true;
+  const [b, c] = [statSync(built), statSync(copy)];
+  return c.size !== b.size || c.mtimeMs < b.mtimeMs;
+}
+
 /** The bridge command: PF_MCP_BRIDGE, else a fresh copy of the debug exe. */
 function bridgeCommand() {
   const override = process.env.PF_MCP_BRIDGE;
@@ -57,7 +65,7 @@ function bridgeCommand() {
   const copy = join(root, '.pf-dev', 'mcp-bridge', exeName);
   if (!existsSync(built)) {
     if (!existsSync(copy)) usage(`No dev build at ${built}. Run corepack pnpm dev (or cargo build -p pocket-forge) first.`);
-  } else if (!existsSync(copy) || statSync(copy).mtimeMs < statSync(built).mtimeMs) {
+  } else if (staleCopy(built, copy)) {
     mkdirSync(dirname(copy), { recursive: true });
     try {
       copyFileSync(built, copy);

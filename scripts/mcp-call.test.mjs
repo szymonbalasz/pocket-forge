@@ -1,14 +1,14 @@
 // FR-MCP-50: `mcp:call` against a stand-in bridge (node --test scripts/mcp-call.test.mjs; CI's
 // hygiene job). The real bridge is covered by pf-mcp's tests and the dev-build smoke.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { parseArgs } from './mcp-call.mjs';
+import { parseArgs, staleCopy } from './mcp-call.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = mkdtempSync(join(tmpdir(), 'pf-mcp-call-'));
@@ -51,4 +51,23 @@ test('FR-MCP-50 image content is written to mcp-out and its path printed', () =>
 test('FR-MCP-50 exit 2 for app_not_running, 1 for any other tool error', () => {
   assert.equal(call('down').code, 2);
   assert.equal(call('bad').code, 1);
+});
+
+test('FR-MCP-08 R136 the bridge copy is stale when missing, of another size or older (pf-core’s rule)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-bridge-'));
+  const built = join(dir, 'built.exe');
+  const copy = join(dir, 'copy.exe');
+  writeFileSync(built, 'build 1');
+  assert.equal(staleCopy(built, copy), true);
+  writeFileSync(copy, 'build 1');
+  const t = new Date('2026-01-01T00:00:00Z');
+  utimesSync(built, t, t);
+  utimesSync(copy, t, t);
+  assert.equal(staleCopy(built, copy), false);
+  writeFileSync(copy, 'build 22');
+  utimesSync(copy, t, t);
+  assert.equal(staleCopy(built, copy), true, 'another size');
+  writeFileSync(copy, 'build 1');
+  utimesSync(copy, new Date('2025-01-01T00:00:00Z'), new Date('2025-01-01T00:00:00Z'));
+  assert.equal(staleCopy(built, copy), true, 'older');
 });

@@ -4,7 +4,7 @@
 //! [`McpSwitch`] here and writes [`McpStatus`] as it serves; `mcp_settings_get` / `_set` read the
 //! status and flip the switch. Holds its own locks, never the state lock.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -112,8 +112,8 @@ fn quoted_env(data_dir: &Path) -> String {
 }
 
 /// FR-MCP-08, §7. Release: the running exe, plus `PF_DATA_DIR` only when it isn't the default.
-/// Dev and test builds: `forge-dev` with this data dir and a placeholder for a copy of the exe,
-/// never the build's own exe (a connected bridge locks it, §11).
+/// Dev and test builds: `forge-dev` with this data dir and the bridge copy of the exe
+/// ([`bridge_copy_path`], R136), never the build's own exe (a connected bridge locks it, §11).
 pub fn setup_command(
     data_dir: &Path,
     default_dir: Option<&Path>,
@@ -132,9 +132,75 @@ pub fn setup_command(
         )
     } else {
         format!(
-            "claude mcp add forge-dev --scope user {} -- \"<copy-of-the-exe>\" --mcp-stdio",
-            quoted_env(data_dir)
+            "claude mcp add forge-dev --scope user {} -- \"{}\" --mcp-stdio",
+            quoted_env(data_dir),
+            bridge_copy_path(data_dir, exe).display()
         )
+    }
+}
+
+/// R136: where a dev or test build's MCP entry runs the bridge from: `mcp-bridge/<exe name>`
+/// next to the data dir (`<worktree>/.pf-dev/mcp-bridge/pocket-forge.exe`), the copy
+/// `corepack pnpm mcp:call` keeps too.
+pub fn bridge_copy_path(data_dir: &Path, exe: &Path) -> PathBuf {
+    let name = exe.file_name().unwrap_or("pocket-forge.exe".as_ref());
+    data_dir
+        .parent()
+        .unwrap_or(data_dir)
+        .join("mcp-bridge")
+        .join(name)
+}
+
+/// What [`refresh_bridge_copy`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeCopy {
+    Copied,
+    UpToDate,
+    /// The copy couldn't be replaced (a running bridge locks it); the old one stays.
+    Kept,
+}
+
+/// R136, the one rule (`scripts/mcp-call.mjs` uses it too): copy `exe` to `copy` when the copy
+/// is missing, differs in size, or is older than the exe. A copy that can't be replaced (a
+/// running bridge locks it) stays as it is; only a missing copy that can't be made is an error.
+pub fn refresh_bridge_copy(exe: &Path, copy: &Path) -> std::io::Result<BridgeCopy> {
+    let src = std::fs::metadata(exe)?;
+    let stale = match std::fs::metadata(copy) {
+        Ok(dst) => {
+            dst.len() != src.len()
+                || matches!((dst.modified(), src.modified()), (Ok(d), Ok(s)) if d < s)
+        }
+        Err(_) => true,
+    };
+    if !stale {
+        return Ok(BridgeCopy::UpToDate);
+    }
+    let made = copy
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::copy(exe, copy));
+    match made {
+        Ok(_) => Ok(BridgeCopy::Copied),
+        Err(_) if copy.is_file() => Ok(BridgeCopy::Kept),
+        Err(e) => Err(e),
+    }
+}
+
+/// Dev and test builds (R136): keeps the bridge copy the setup line names, so the line is
+/// paste-ready. Never fails: a locked or unwritable copy is logged and left.
+pub fn ensure_dev_bridge_copy(data_dir: &Path) {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let copy = bridge_copy_path(data_dir, &exe);
+    match refresh_bridge_copy(&exe, &copy) {
+        Ok(BridgeCopy::Kept) => {
+            tracing::info!(copy = %copy.display(), "MCP bridge copy in use; kept the old one");
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::warn!(%error, copy = %copy.display(), "couldn't make the MCP bridge copy");
+        }
     }
 }
 
@@ -301,12 +367,65 @@ mod tests {
         );
         assert_eq!(
             setup_command(&other, Some(&default), &exe, false),
-            "claude mcp add forge-dev --scope user -e PF_DATA_DIR=<worktree>/.pf-dev/data -- \"<copy-of-the-exe>\" --mcp-stdio",
-            "never the dev build's own exe"
+            format!(
+                "claude mcp add forge-dev --scope user -e PF_DATA_DIR=<worktree>/.pf-dev/data -- \"{}\" --mcp-stdio",
+                Path::new("<worktree>/.pf-dev")
+                    .join("mcp-bridge")
+                    .join("pocket-forge.exe")
+                    .display()
+            ),
+            "the bridge copy, never the dev build's own exe (R136)"
         );
+        assert!(!setup_command(&other, None, &exe, false).contains("<copy-of-the-exe>"));
         let spaced = PathBuf::from("<home>/My Data");
         assert!(
             setup_command(&spaced, None, &exe, false).contains("-e \"PF_DATA_DIR=<home>/My Data\"")
         );
+    }
+
+    #[test]
+    fn fr_mcp_08_r136_the_dev_bridge_copy_is_made_refreshed_and_kept_when_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("target").join("pocket-forge.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"build 1").unwrap();
+        let copy = bridge_copy_path(&dir.path().join(".pf-dev").join("data"), &exe);
+        assert_eq!(
+            copy,
+            dir.path()
+                .join(".pf-dev")
+                .join("mcp-bridge")
+                .join("pocket-forge.exe")
+        );
+        // Missing → copied; the same build → left alone.
+        assert_eq!(
+            refresh_bridge_copy(&exe, &copy).unwrap(),
+            BridgeCopy::Copied
+        );
+        assert_eq!(std::fs::read(&copy).unwrap(), b"build 1");
+        assert_eq!(
+            refresh_bridge_copy(&exe, &copy).unwrap(),
+            BridgeCopy::UpToDate
+        );
+        // A rebuild (another size) → copied again.
+        std::fs::write(&exe, b"build two").unwrap();
+        assert_eq!(
+            refresh_bridge_copy(&exe, &copy).unwrap(),
+            BridgeCopy::Copied
+        );
+        assert_eq!(std::fs::read(&copy).unwrap(), b"build two");
+        // A copy that can't be replaced (here a read-only one, as a running bridge locks it) is
+        // kept, and that isn't an error.
+        std::fs::write(&exe, b"build three!").unwrap();
+        let mut ro = std::fs::metadata(&copy).unwrap().permissions();
+        ro.set_readonly(true);
+        std::fs::set_permissions(&copy, ro.clone()).unwrap();
+        assert_eq!(refresh_bridge_copy(&exe, &copy).unwrap(), BridgeCopy::Kept);
+        assert_eq!(std::fs::read(&copy).unwrap(), b"build two");
+        #[allow(clippy::permissions_set_readonly_false)]
+        ro.set_readonly(false);
+        std::fs::set_permissions(&copy, ro).unwrap();
+        // No exe → an error, never a panic.
+        assert!(refresh_bridge_copy(&dir.path().join("gone.exe"), &copy).is_err());
     }
 }
