@@ -130,6 +130,23 @@ describe('window follows (MCP slice 5)', { timeout: 20_000 }, () => {
     await waitFor(() => expect(prompt()).toBe('first prompt'));
   });
 
+  test('FR-MCP-29 walk-mcp L8 hovering the agent chip’s body (not only its badge) shows the request', async () => {
+    await setup();
+    agentRows();
+    await oneJob();
+    const chip = (await screen.findAllByTestId('rgn-tracker-item'))[0]!;
+    expect(screen.queryByTestId('rgn-tracker-agent-prompt')).toBeNull();
+    // The chip keeps its job state (the tooltip trigger doesn't take data-state over).
+    const state = chip.getAttribute('data-state');
+    fireEvent.pointerMove(chip.querySelector('.rgn-tracker-n')!, { pointerType: 'mouse' });
+    const block = (
+      await screen.findAllByTestId('rgn-tracker-agent-prompt', {}, { timeout: 3000 })
+    )[0]!;
+    expect(block.textContent).toContain(REQUEST.final_prompt);
+    expect(chip.getAttribute('data-state')).toBe(state);
+    expect(['closed', 'delayed-open', 'instant-open']).not.toContain(state);
+  });
+
   test('FR-RGN-53 FR-MCP-29 an owner chip shows no badge and no request block', async () => {
     await setup();
     await oneJob();

@@ -2,7 +2,7 @@
 // active job before it has candidates. The newest unresolved job's chip is the job strip
 // (FR-RGN-18..21): state, progress, elapsed, cost, Cancel / Retry / Dismiss. Selecting a chip
 // shows its candidates in EDT's picker (R19), which renders below in its own slot.
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { Tooltip } from 'radix-ui';
 
 import { AgentRequestBlock } from '../../shared/AgentRequest';
@@ -274,6 +274,8 @@ function RefsChip({ row }: { row: RgnIteration }) {
             className="rgn-tracker-refs muted small tabular"
             data-testid="rgn-tracker-refs"
             data-tooltip={text}
+            // Its own tooltip only: an agent chip's request tooltip doesn't open over it.
+            onPointerMove={(e) => e.stopPropagation()}
             aria-label={`${row.references} references: ${text.replace(/\n/g, ', ')}`}
           >
             {row.references} {row.references === 1 ? 'ref' : 'refs'}
@@ -289,10 +291,10 @@ function RefsChip({ row }: { row: RgnIteration }) {
   );
 }
 
-/** FR-RGN-52, FR-MCP-29: an agent job's `agent` badge; its tooltip shows the request as sent,
- *  read-only (`rgn-tracker-agent-prompt`). */
+/** FR-RGN-52: an agent job's `agent` badge. Focusable when the job has its request, which then
+ *  opens the chip's tooltip (`AgentTooltip`). */
 function AgentBadge({ row }: { row: RgnIteration }) {
-  const badge = (
+  return (
     <span
       className="pf-chip pf-chip-agent"
       data-testid="rgn-tracker-agent-badge"
@@ -302,11 +304,17 @@ function AgentBadge({ row }: { row: RgnIteration }) {
       agent
     </span>
   );
-  if (!row.request) return badge;
+}
+
+/** FR-MCP-29 (walk-mcp L8): an agent job's chip tooltip shows the request as sent, read-only
+ *  (`rgn-tracker-agent-prompt`), on hovering anywhere on the chip or focusing it or its badge.
+ *  Other chips render as they are. */
+function AgentTooltip({ row, children }: { row: RgnIteration; children: ReactElement }) {
+  if (row.origin !== 'agent' || !row.request) return children;
   return (
     <Tooltip.Provider>
       <Tooltip.Root>
-        <Tooltip.Trigger asChild>{badge}</Tooltip.Trigger>
+        <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
         <Tooltip.Portal>
           <Tooltip.Content className="pf-tooltip" side="top" sideOffset={6}>
             <AgentRequestBlock request={row.request} testId="rgn-tracker-agent-prompt" />
@@ -352,79 +360,80 @@ export function IterationTracker() {
           const live = s.live[r.job_id];
           const state = shownState(r, live);
           return (
-            <div
-              key={r.job_id}
-              role="option"
-              tabIndex={0}
-              aria-selected={r.job_id === s.selectedJobId}
-              className={`rgn-tracker-item${r.job_id === strip ? ' rgn-tracker-active' : ''}`}
-              data-testid="rgn-tracker-item"
-              data-record-id={r.job_id}
-              data-state={state}
-              data-n={r.n ?? ''}
-              data-accepted={r.accepted_in_stack ? 'true' : 'false'}
-              onClick={() => select(r.job_id)}
-              onKeyDown={(e: KeyboardEvent) => {
-                if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                  e.preventDefault();
-                  select(r.job_id);
-                }
-              }}
-            >
-              <div className="rgn-tracker-head">
-                <span className="tabular rgn-tracker-n">
-                  {r.n === null ? 'New' : iterationNumber(r.n)}
-                </span>
-                <span className="rgn-tracker-slug" title={r.dir ?? undefined}>
-                  {r.slug ?? 'job'}
-                </span>
-                {r.operation === 'generate' && (
-                  <NewImageBadge
-                    row={r}
-                    result={
-                      s.candidates.find(
-                        (c) => c.job_id === r.job_id && c.status !== 'invalid' && !!c.width,
-                      ) ?? null
-                    }
-                  />
-                )}
-                {r.origin === 'agent' && <AgentBadge row={r} />}
-                {(r.references ?? 0) > 0 && <RefsChip row={r} />}
-                {r.accepted_in_stack && (
-                  <span
-                    className="rgn-tracker-check"
-                    data-testid="rgn-tracker-accepted"
-                    title="Accepted patch in the current stack"
-                  >
-                    <IconCheck size={12} />
+            <AgentTooltip key={r.job_id} row={r}>
+              <div
+                role="option"
+                tabIndex={0}
+                aria-selected={r.job_id === s.selectedJobId}
+                className={`rgn-tracker-item${r.job_id === strip ? ' rgn-tracker-active' : ''}`}
+                data-testid="rgn-tracker-item"
+                data-record-id={r.job_id}
+                data-state={state}
+                data-n={r.n ?? ''}
+                data-accepted={r.accepted_in_stack ? 'true' : 'false'}
+                onClick={() => select(r.job_id)}
+                onKeyDown={(e: KeyboardEvent) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    select(r.job_id);
+                  }
+                }}
+              >
+                <div className="rgn-tracker-head">
+                  <span className="tabular rgn-tracker-n">
+                    {r.n === null ? 'New' : iterationNumber(r.n)}
                   </span>
-                )}
-              </div>
-              {r.job_id === strip ? (
-                <JobStrip row={r} live={live} />
-              ) : (
-                <div className="rgn-tracker-meta muted small tabular">
-                  <span>{STATE_LABEL[state]}</span>
-                  {r.returned > 0 && (
-                    <span data-testid="rgn-tracker-kept">
-                      {r.kept}/{r.returned} kept
-                    </span>
+                  <span className="rgn-tracker-slug" title={r.dir ?? undefined}>
+                    {r.slug ?? 'job'}
+                  </span>
+                  {r.operation === 'generate' && (
+                    <NewImageBadge
+                      row={r}
+                      result={
+                        s.candidates.find(
+                          (c) => c.job_id === r.job_id && c.status !== 'invalid' && !!c.width,
+                        ) ?? null
+                      }
+                    />
                   )}
-                  <span>{costLabel(r.cost)}</span>
-                  {offersRetry(rows, r) && <RetryButton row={r} className="small" />}
-                  <DiscardAll row={r} state={state} />
-                  {state === 'lost' && offersRetry(rows, r) && (
+                  {r.origin === 'agent' && <AgentBadge row={r} />}
+                  {(r.references ?? 0) > 0 && <RefsChip row={r} />}
+                  {r.accepted_in_stack && (
                     <span
-                      className="warning"
-                      data-testid="rgn-job-charge-hint"
-                      data-record-id={r.job_id}
+                      className="rgn-tracker-check"
+                      data-testid="rgn-tracker-accepted"
+                      title="Accepted patch in the current stack"
                     >
-                      {chargeHint(live?.error ?? r.error)}
+                      <IconCheck size={12} />
                     </span>
                   )}
                 </div>
-              )}
-            </div>
+                {r.job_id === strip ? (
+                  <JobStrip row={r} live={live} />
+                ) : (
+                  <div className="rgn-tracker-meta muted small tabular">
+                    <span>{STATE_LABEL[state]}</span>
+                    {r.returned > 0 && (
+                      <span data-testid="rgn-tracker-kept">
+                        {r.kept}/{r.returned} kept
+                      </span>
+                    )}
+                    <span>{costLabel(r.cost)}</span>
+                    {offersRetry(rows, r) && <RetryButton row={r} className="small" />}
+                    <DiscardAll row={r} state={state} />
+                    {state === 'lost' && offersRetry(rows, r) && (
+                      <span
+                        className="warning"
+                        data-testid="rgn-job-charge-hint"
+                        data-record-id={r.job_id}
+                      >
+                        {chargeHint(live?.error ?? r.error)}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </AgentTooltip>
           );
         })}
       </div>

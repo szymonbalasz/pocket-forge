@@ -10,7 +10,7 @@ import { McpSettings } from './McpSettings';
 import './index';
 
 const COMMAND =
-  'claude mcp add forge-dev --scope user -e PF_DATA_DIR=<worktree>/.pf-dev/data -- "<copy-of-the-exe>" --mcp-stdio';
+  'claude mcp add forge-dev --scope user -e PF_DATA_DIR=<worktree>/.pf-dev/data -- "<worktree>/.pf-dev/mcp-bridge/pocket-forge.exe" --mcp-stdio';
 
 let fake: FakeTauri;
 let state: Settings;

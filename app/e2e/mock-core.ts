@@ -101,7 +101,7 @@ export async function mockCore(page: Page, seed: MockSeed = defaultSeed): Promis
         serving: false,
         connections: 0,
         setup_command:
-          'claude mcp add forge-dev --scope user -e PF_DATA_DIR=C:/pf-e2e/data -- "<copy-of-the-exe>" --mcp-stdio',
+          'claude mcp add forge-dev --scope user -e PF_DATA_DIR=C:/pf-e2e/data -- "C:/pf-e2e/mcp-bridge/pocket-forge.exe" --mcp-stdio',
       }),
       provider_status: () => ({ mode: 'fake', configured: true, connectivity: 'ok' }),
       edt_image_open: () => ({

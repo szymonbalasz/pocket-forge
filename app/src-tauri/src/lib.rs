@@ -537,6 +537,7 @@ pub fn run() {
                 hub.clone(),
             ]));
             tracing::info!(?ctx, "starting");
+            let data_dir = ctx.data_dir.clone();
             let core = Core::new(ctx).map_err(|e| e.to_string())?;
             app.manage(core);
             // The MCP endpoint on the same core (FR-MCP-01, 02): off unless Agent connections are
@@ -546,6 +547,10 @@ pub fn run() {
             std::thread::Builder::new()
                 .name("pf-mcp-start".into())
                 .spawn(move || {
+                    // R136: dev and test builds keep the bridge copy Settings' setup line names.
+                    if cfg!(debug_assertions) {
+                        pf_core::mcp::ensure_dev_bridge_copy(&data_dir);
+                    }
                     mcp.install();
                 })?;
             // RGN's job runner polls on its own thread while the app runs (FR-RGN-35).

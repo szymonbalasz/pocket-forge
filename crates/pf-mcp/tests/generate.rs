@@ -289,6 +289,24 @@ fn fr_mcp_40_estimate_then_submit_below_the_threshold_runs_without_a_dialog() {
 }
 
 #[test]
+fn fr_mcp_40_estimate_counts_the_draft_prompt_as_given_like_the_panel() {
+    let h = H::new();
+    let (_, est) = h.estimate("a flooded crypt");
+    let missing = est["controls"]["required_missing"].as_array().unwrap();
+    assert!(
+        !missing.iter().any(|m| m == "prompt"),
+        "prompt given, still missing: {missing:?}"
+    );
+    let mut draft = gen_draft("");
+    draft.as_object_mut().unwrap().remove("prompt");
+    let est = h.ok(
+        "generate_estimate",
+        json!({"project_id": h.id, "draft": draft}),
+    );
+    assert_eq!(est["controls"]["required_missing"], json!(["prompt"]));
+}
+
+#[test]
 fn fr_mcp_16_30_27_wait_view_star_discard_and_pick() {
     let h = H::new();
     let mut draft = gen_draft("a flooded crypt");
@@ -324,6 +342,7 @@ fn fr_mcp_16_30_27_wait_view_star_discard_and_pick() {
     assert!(!cands.is_empty());
     for c in cands {
         assert!(Path::new(c["path"].as_str().unwrap()).is_file());
+        one_separator(&c["path"]);
         assert!(c["width"].as_u64().unwrap() > 0);
         assert_eq!(c["status"], json!("new"));
     }
@@ -346,6 +365,9 @@ fn fr_mcp_16_30_27_wait_view_star_discard_and_pick() {
     assert!(decoded.width().max(decoded.height()) <= 256);
     assert!(v.structured.get("jpeg_b64").is_none());
     assert_eq!(v.structured["path"], cands[1]["path"]);
+    one_separator(&v.structured["path"]);
+    // FR-MCP-30: the real encoded length, not an estimate from the base64 length.
+    assert_eq!(v.structured["jpeg_bytes"], json!(jpeg.len()));
     let e = h.err(
         "image_view",
         json!({"project_id": h.id, "source": {"kind": "candidate", "job_id": job}}),
@@ -368,6 +390,7 @@ fn fr_mcp_16_30_27_wait_view_star_discard_and_pick() {
     // Pick: the candidate becomes the base image.
     let picked = h.ok("candidate_pick", arg(&c[1]));
     assert!(Path::new(picked["path"].as_str().unwrap()).is_file());
+    one_separator(&picked["path"]);
     assert_eq!(picked["patches_dropped"], json!(0));
     let snap = h.core.dispatch("project_get", json!({})).unwrap();
     assert_eq!(snap["has_image"], json!(true));
@@ -706,6 +729,17 @@ impl H {
             .unwrap()
             .len()
     }
+}
+
+/// FR-MCP-14: a result path uses the OS's separator throughout (`…\results\001 …\02.png`).
+fn one_separator(path: &Value) {
+    let p = path.as_str().unwrap();
+    let other = if std::path::MAIN_SEPARATOR == '\\' {
+        '/'
+    } else {
+        '\\'
+    };
+    assert!(!p.contains(other), "mixed separators in {p}");
 }
 
 /// Standard base64 (the image content), for the test only.

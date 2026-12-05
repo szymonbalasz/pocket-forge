@@ -112,6 +112,15 @@ pub fn call(
         };
         (tool.run)(&cx, args)
     });
+    let result = result
+        .map(|mut out| {
+            os_paths(&mut out.structured, std::path::MAIN_SEPARATOR);
+            out
+        })
+        .map_err(|mut e| {
+            os_paths(&mut e.detail, std::path::MAIN_SEPARATOR);
+            e
+        });
     let ok = result.is_ok();
     let code = result.as_ref().err().map(|e| e.code.as_str());
     tracing::info!(
@@ -126,6 +135,44 @@ pub fn call(
         json!({"tool": tool.name, "ok": ok, "at": core.now()}),
     );
     result
+}
+
+/// FR-MCP-14: absolute paths in a result use the OS's separator throughout. The core joins its
+/// project-relative `/` paths onto native folders (`…\results/001 crypt/02.png`); this evens out
+/// every absolute path under a `path`, `paths`, `*_path` or `*_dir` key, at any depth.
+fn os_paths(v: &mut Value, sep: char) {
+    match v {
+        Value::Object(m) => {
+            for (k, x) in m.iter_mut() {
+                if k == "paths" || k.ends_with("path") || k.ends_with("_dir") {
+                    even_paths(x, sep);
+                } else {
+                    os_paths(x, sep);
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| os_paths(x, sep)),
+        _ => {}
+    }
+}
+
+fn even_paths(v: &mut Value, sep: char) {
+    match v {
+        Value::String(s) if sep == '\\' && is_windows_absolute(s) => *s = s.replace('/', "\\"),
+        Value::Array(a) => a.iter_mut().for_each(|x| even_paths(x, sep)),
+        Value::Object(_) => os_paths(v, sep),
+        _ => {}
+    }
+}
+
+/// `C:\…`, `C:/…` or a UNC path: never prompt text or a project-relative path.
+fn is_windows_absolute(s: &str) -> bool {
+    let b = s.as_bytes();
+    let drive = b.len() >= 3
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && (b[2] == b'\\' || b[2] == b'/');
+    drive || s.starts_with("\\\\")
 }
 
 /// FR-MCP-12: the one code for "that project isn't the one open in the window", with the open
@@ -220,6 +267,39 @@ mod tests {
         "export_run",
         "export_file",
     ];
+
+    #[test]
+    fn fr_mcp_14_result_paths_use_the_os_separator_throughout() {
+        let mixed = json!({
+            "path": r"C:\lib\Maps\Crypt\results/001 a crypt/02.png",
+            "project_dir": r"C:\lib\Maps/Crypt",
+            "thumbnail_path": r"\\nas\lib\Maps/Crypt/.pforge/thumb.jpg",
+            "paths": [r"C:\a/b.png"],
+            "iterations": [{"dir": "results/001 a crypt", "path": r"C:\lib\results/001 a crypt"}],
+            "final_prompt": "C:/not a path key",
+            "name": "a/b",
+        });
+        let mut win = mixed.clone();
+        os_paths(&mut win, '\\');
+        assert_eq!(
+            win,
+            json!({
+                "path": r"C:\lib\Maps\Crypt\results\001 a crypt\02.png",
+                "project_dir": r"C:\lib\Maps\Crypt",
+                "thumbnail_path": r"\\nas\lib\Maps\Crypt\.pforge\thumb.jpg",
+                "paths": [r"C:\a\b.png"],
+                // A project-relative `dir` stays as the core writes it.
+                "iterations": [{"dir": "results/001 a crypt", "path": r"C:\lib\results\001 a crypt"}],
+                "final_prompt": "C:/not a path key",
+                "name": "a/b",
+            })
+        );
+        // On `/` systems nothing is touched.
+        let mut unix = json!({"path": "/lib/Maps/Crypt/results/001 a crypt/02.png"});
+        let before = unix.clone();
+        os_paths(&mut unix, '/');
+        assert_eq!(unix, before);
+    }
 
     #[test]
     fn fr_mcp_10_tools_list_is_exactly_appendix_a_with_descriptions_and_schemas() {

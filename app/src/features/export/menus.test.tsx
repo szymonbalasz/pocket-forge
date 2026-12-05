@@ -407,6 +407,46 @@ test('FR-PRJ-59 Open in Explorer entries reveal the folder; a refusal shows in t
   );
 });
 
+test('FR-EXP-34 walk-mcp L5 an agent export scrolls the right panel to its line', async () => {
+  await setup();
+  const scrolled: Element[] = [];
+  const proto = HTMLElement.prototype as unknown as { scrollIntoView?: unknown };
+  const before = proto.scrollIntoView;
+  proto.scrollIntoView = function (this: Element) {
+    scrolled.push(this);
+  };
+  try {
+    render(
+      <Tooltip.Provider>
+        <ExportPanel />
+      </Tooltip.Provider>,
+    );
+    act(() => exportStore.setExpanded(false));
+    await act(async () =>
+      core.emit('export:progress', {
+        export_id: '01JAGENT000000000000000001',
+        phase: 'compose',
+        fraction: 0.2,
+      }),
+    );
+    const line = await screen.findByTestId('exp-panel-agent-run');
+    await waitFor(() => expect(scrolled).toContain(line));
+    // Progress on the same run doesn't scroll again.
+    const n = scrolled.length;
+    await act(async () =>
+      core.emit('export:progress', {
+        export_id: '01JAGENT000000000000000001',
+        phase: 'resample',
+        fraction: 0.5,
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(scrolled.length).toBe(n);
+  } finally {
+    proto.scrollIntoView = before;
+  }
+});
+
 test('FR-EXP-33 walk-63 H1 closing, renaming or deleting while a menu export runs shows the question in the panel', async () => {
   await setup();
   render(

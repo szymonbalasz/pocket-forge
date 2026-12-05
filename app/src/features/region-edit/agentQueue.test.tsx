@@ -81,6 +81,26 @@ test('FR-RGN-48 the agent job dialog: titled, marked, Cancel focused, the reques
   expect(dlg.textContent).toContain('3 references');
 });
 
+test('FR-RGN-48 walk-mcp L4 the core’s needs decide the second confirmation, not the window’s stale threshold', async () => {
+  // The window's copy says threshold 20 (above the cost of 8); the core assessed threshold 5.
+  spend = { spend: 0, cap: 100, threshold: 20 };
+  await rgn.reloadSpend();
+  await mount();
+  act(() => fake.emit('rgn:confirm-requested', request('r1')));
+  const dlg = await screen.findByTestId('rgn-confirm');
+  expect(dlg.getAttribute('data-over-threshold')).toBe('true');
+  expect(within(dlg).getByTestId('rgn-confirm-warning').textContent).toContain('threshold of');
+  expect(dlg.textContent).not.toContain('20');
+  const ok = within(dlg).getByTestId('rgn-confirm-ok') as HTMLButtonElement;
+  expect(ok.disabled).toBe(true);
+  fireEvent.click(within(dlg).getByTestId('rgn-confirm-second'));
+  expect(ok.disabled).toBe(false);
+  fireEvent.click(ok);
+  await waitFor(() =>
+    expect(fake.callsOf('rgn_confirm_answer')).toEqual([{ request_id: 'r1', outcome: 'approved' }]),
+  );
+});
+
 test('FR-RGN-48 Enter never approves; Escape declines', async () => {
   await mount();
   // Within the threshold: an owner's dialog would confirm on Enter.

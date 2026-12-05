@@ -293,6 +293,40 @@ fn core_draft(d: &Value) -> Value {
     out
 }
 
+/// `gen_controls_evaluate` on the draft's values as GEN's panel sends them (`evaluateInput`):
+/// the prompt and a pinned seed go in under the model's prompt and seed controls, so a given
+/// prompt never shows up in `required_missing`. The names come from a first evaluation.
+fn evaluate_controls(cx: &ToolCx<'_>, d: &Value) -> Result<Value, ToolError> {
+    let mut values = d.get("controls").cloned().unwrap_or_else(|| json!({}));
+    let first = cx.core.call(
+        "gen_controls_evaluate",
+        json!({"model_id": d["model_id"], "values": values}),
+    )?;
+    let named = |role: &str| {
+        first["controls"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|c| c["role"] == role)
+            .and_then(|c| c["name"].as_str())
+            .map(str::to_owned)
+    };
+    let mut inserted = false;
+    for (role, v) in [("prompt", &d["prompt"]), ("seed", &d["seed"])] {
+        if let (Some(name), false, Some(m)) = (named(role), v.is_null(), values.as_object_mut()) {
+            m.insert(name, v.clone());
+            inserted = true;
+        }
+    }
+    if !inserted {
+        return Ok(first);
+    }
+    cx.core.call(
+        "gen_controls_evaluate",
+        json!({"model_id": d["model_id"], "values": values}),
+    )
+}
+
 fn generate_estimate(cx: &ToolCx<'_>, args: &Value) -> Result<ToolOutput, ToolError> {
     let id = &args["project_id"];
     let d = &args["draft"];
@@ -302,10 +336,7 @@ fn generate_estimate(cx: &ToolCx<'_>, args: &Value) -> Result<ToolOutput, ToolEr
         "gen_size_fit",
         json!({"model_id": d["model_id"], "size": d["size"]}),
     )?;
-    let controls = cx.core.call(
-        "gen_controls_evaluate",
-        json!({"model_id": d["model_id"], "values": d.get("controls").cloned().unwrap_or_else(|| json!({}))}),
-    )?;
+    let controls = evaluate_controls(cx, d)?;
     let est = cx.project_call("gen_job_estimate", id, json!({"draft": core_draft(d)}))?;
     let prompt = est["final_prompt"].as_str().unwrap_or_default();
     Ok(ToolOutput::json(json!({

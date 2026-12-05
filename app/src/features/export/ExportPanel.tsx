@@ -136,6 +136,13 @@ function ExportToast() {
  *  then "Agent export: <file>", its error or "canceled" (`exp-panel-agent-run`). */
 function AgentRunLine({ run }: { run: AgentExport }) {
   const o = run.outcome;
+  const line = useRef<HTMLParagraphElement>(null);
+  // walk-mcp L5: a new agent run expands the section (R131); scroll the right panel to its line
+  // so its progress and result are in view without scrolling.
+  useEffect(() => {
+    const id = requestAnimationFrame(() => line.current?.scrollIntoView({ block: 'nearest' }));
+    return () => cancelAnimationFrame(id);
+  }, [run.exportId]);
   const text = !o
     ? `Agent export · ${PHASE_TEXT[run.phase] ?? run.phase} · ${Math.round(run.fraction * 100)} %`
     : o.kind === 'done'
@@ -145,6 +152,7 @@ function AgentRunLine({ run }: { run: AgentExport }) {
         : 'Agent export canceled';
   return (
     <p
+      ref={line}
       className={`small exp-agent-run ${o?.kind === 'failed' ? 'error' : 'muted'}`}
       role="status"
       data-testid="exp-panel-agent-run"

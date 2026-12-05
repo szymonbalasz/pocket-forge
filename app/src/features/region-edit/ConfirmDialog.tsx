@@ -71,20 +71,21 @@ export function SpendConfirm(props: SpendConfirmProps) {
 function ConfirmBody(props: SpendConfirmProps & { estimate: SpendEstimate }) {
   const s = { spend: props.spend, submitting: props.submitting, confirmError: props.error };
   const est = props.estimate;
+  const agent = !!props.agent;
   // walk-61 L3: the live spend settings win over the estimate's copy. An estimate reused after
   // the first submit stored the limits still has none (and `set_cap`); asking again was wrong.
-  const stored = {
-    cap: s.spend?.cap ?? est.cap,
-    threshold: s.spend?.threshold ?? est.threshold,
-  };
-  const live = { ...est, ...stored, spend: s.spend?.spend ?? est.spend };
+  // An agent's job (FR-RGN-48, walk-mcp L4): the core's own estimate in the request, assessed
+  // when it asked; the window's copy can be stale.
+  const stored = agent
+    ? { cap: est.cap, threshold: est.threshold }
+    : { cap: s.spend?.cap ?? est.cap, threshold: s.spend?.threshold ?? est.threshold };
+  const live = agent ? est : { ...est, ...stored, spend: s.spend?.spend ?? est.spend };
   const [form, setForm] = useState<ConfirmForm>(() => initialForm(live, stored.threshold));
   // FR-RGN-45: the count follows the block's selection, not the (reused) estimate.
   const refsBlock = useReferencesBlock();
-  const agent = !!props.agent;
   const onKeys = useMemo(() => (agent ? null : referencesOnKeys(refsBlock)), [agent, refsBlock]);
   const plan = useMemo(
-    () => confirmPlan(live, stored, form, onKeys),
+    () => confirmPlan(live, stored, form, onKeys, agent),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [est, s.spend, form, onKeys],
   );

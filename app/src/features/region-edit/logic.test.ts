@@ -334,6 +334,29 @@ describe('confirm dialog logic (FR-RGN-14..16, §7)', () => {
     expect(second.confirmations).toEqual(['threshold']);
   });
 
+  test('FR-RGN-48 walk-mcp L4 an agent job decides from the core’s needs, not a stale stored threshold', () => {
+    // The core assessed cost 8 against its threshold 5 → needs threshold; the window still
+    // holds an old threshold of 20.
+    const e = est(8, { needs: ['threshold'] });
+    const agent = confirmPlan(e, { cap: 20, threshold: 5 }, initialForm(e, 5), null, true);
+    expect(agent).toMatchObject({ threshold: 5, overThreshold: true, needsSecond: true });
+    expect(agent.canConfirm).toBe(false);
+    // The owner's dialog is unchanged: its stored limits decide (walk-61 L3).
+    const owner = confirmPlan(e, { cap: 20, threshold: 20 }, initialForm(e, 20));
+    expect(owner).toMatchObject({ threshold: 20, overThreshold: false, canConfirm: true });
+    // needs [] from the core: no second confirmation, whatever the threshold says.
+    const none = est(8, { needs: [], threshold: 5 });
+    expect(confirmPlan(none, stored, initialForm(none, 5), null, true).needsSecond).toBe(false);
+    // An agent's set_cap: the typed threshold decides, as for the owner (FR-MCP-41).
+    const setup = est(3, { cap: null, threshold: null, needs: ['set_cap'] });
+    const typed = { cap: '50', threshold: '2', second: false };
+    expect(confirmPlan(setup, { cap: null, threshold: null }, typed, null, true)).toMatchObject({
+      setup: true,
+      overThreshold: true,
+      canConfirm: false,
+    });
+  });
+
   test('FR-RGN-15 an unknown cost always needs the second confirmation', () => {
     const e = est('unknown', { needs: ['unknown_cost'] });
     const p = confirmPlan(e, stored, { ...initialForm(e, 5), second: true });

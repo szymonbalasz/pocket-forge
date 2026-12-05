@@ -73,9 +73,14 @@ export function confirmPlan(
   stored: { cap: number | null; threshold: number | null },
   form: ConfirmForm,
   onKeys: string[] | null = null,
+  fromNeeds = false,
 ): ConfirmPlan {
-  // From the stored limits, not `est.needs`: a reused estimate can predate them (walk-61 L3).
-  const setup = stored.cap === null || stored.threshold === null;
+  // The owner's dialog: from the stored limits, not `est.needs`: a reused estimate can predate
+  // them (walk-61 L3). An agent's (`fromNeeds`): from the core's own estimate in the request,
+  // which it assessed against the limits in force when it asked (FR-RGN-48, walk-mcp L4).
+  const setup = fromNeeds
+    ? est.needs.includes('set_cap')
+    : stored.cap === null || stored.threshold === null;
   const cost = est.cost.amount;
   const known = cost === 'unknown' ? 0 : cost;
   const typedCap = parse(form.cap);
@@ -84,8 +89,14 @@ export function confirmPlan(
   const threshold = setup ? typedThreshold : (stored.threshold ?? typedThreshold);
   const spendAfter = est.spend + known;
   const overCap = cap !== null && spendAfter > cap;
-  const unknownCost = cost === 'unknown';
-  const overThreshold = !unknownCost && threshold !== null && cost > threshold;
+  const unknownCost = cost === 'unknown' || (fromNeeds && est.needs.includes('unknown_cost'));
+  // Setup asks about the threshold being typed (the core approves what that write leaves).
+  const overThreshold =
+    cost !== 'unknown' &&
+    !unknownCost &&
+    (fromNeeds && !setup
+      ? est.needs.includes('threshold')
+      : threshold !== null && cost > threshold);
   const needsSecond = overThreshold || unknownCost;
 
   let blocker: string | null = null;
