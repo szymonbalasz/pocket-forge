@@ -26,6 +26,7 @@ pub mod jobs;
 pub mod pixels;
 pub mod prepare;
 pub mod runner;
+pub mod shapes;
 pub mod spend;
 pub mod spool;
 
@@ -37,6 +38,8 @@ pub(crate) mod job_tests;
 mod prm_tests;
 #[cfg(test)]
 mod ref_tests;
+#[cfg(test)]
+mod shape_tests;
 #[cfg(test)]
 mod tests;
 

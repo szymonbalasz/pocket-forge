@@ -1,0 +1,57 @@
+{
+  "project_id": "$open_project_id",
+  "draft": {
+    "region": {
+      "inner": {
+        "x": 400,
+        "y": 300,
+        "w": 300,
+        "h": 200
+      },
+      "margin": 128
+    },
+    "mask": {
+      "shapes": [
+        {
+          "rect": {
+            "x": 450,
+            "y": 330,
+            "w": 120,
+            "h": 80
+          }
+        },
+        {
+          "ellipse": {
+            "cx": 620,
+            "cy": 420,
+            "rx": 50,
+            "ry": 35
+          }
+        },
+        {
+          "polygon": {
+            "points": [
+              [
+                420,
+                480
+              ],
+              [
+                520,
+                460
+              ],
+              [
+                480,
+                495
+              ]
+            ]
+          }
+        }
+      ],
+      "invert": false
+    },
+    "model_id": "fake-white-edit",
+    "prompt": "a cracked stone altar with candles",
+    "controls": {},
+    "seed": null
+  }
+}

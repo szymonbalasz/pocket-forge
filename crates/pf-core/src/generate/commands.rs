@@ -461,6 +461,7 @@ impl Command for GenJobSubmit {
                 request,
                 new,
                 inputs: None,
+                job_mask: None,
             },
         )
     }

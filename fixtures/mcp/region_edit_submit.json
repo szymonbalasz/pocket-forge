@@ -1,0 +1,19 @@
+{
+  "project_id": "$open_project_id",
+  "estimate_id": "<estimate_id from region_edit_estimate>",
+  "draft": {
+    "region": {
+      "inner": {
+        "x": 400,
+        "y": 300,
+        "w": 300,
+        "h": 200
+      }
+    },
+    "mask": {
+      "painted": true
+    },
+    "model_id": "fake-white-edit",
+    "prompt": "a cracked stone altar with candles"
+  }
+}

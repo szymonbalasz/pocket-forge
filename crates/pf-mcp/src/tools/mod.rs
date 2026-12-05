@@ -5,6 +5,7 @@
 
 pub mod library;
 pub mod read;
+pub mod region;
 
 use std::time::Instant;
 
@@ -59,7 +60,9 @@ pub struct Tool {
 
 /// Every tool, in table order.
 pub fn all() -> impl Iterator<Item = &'static Tool> {
-    [read::TOOLS, library::TOOLS].into_iter().flatten()
+    [read::TOOLS, library::TOOLS, region::TOOLS]
+        .into_iter()
+        .flatten()
 }
 
 pub fn find(name: &str) -> Option<&'static Tool> {
@@ -71,6 +74,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("tools/mod.rs", include_str!("mod.rs")),
     ("tools/read.rs", include_str!("read.rs")),
     ("tools/library.rs", include_str!("library.rs")),
+    ("tools/region.rs", include_str!("region.rs")),
 ];
 
 /// `tools/list` entries.
@@ -235,6 +239,14 @@ mod tests {
         }
         for slice_1 in ["app_status", "projects_list", "project_get"] {
             assert!(names.contains(&slice_1), "slice 1 lists {slice_1}");
+        }
+        for slice_4 in [
+            "region_fit",
+            "region_edit_estimate",
+            "region_edit_submit",
+            "candidate_accept",
+        ] {
+            assert!(names.contains(&slice_4), "slice 4 lists {slice_4}");
         }
     }
 

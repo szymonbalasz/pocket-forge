@@ -53,6 +53,8 @@ pub enum ErrorCode {
     UnknownModel,
     /// The mask failed validation; `detail.reason` = `size|depth|empty` (RGN).
     MaskInvalid,
+    /// `draft.mask` shapes cover nothing inside the region (FR-RGN-51, FR-MCP-31).
+    MaskEmpty,
     /// The sent image or mask is over a model limit; `detail{field, limit}` (RGN, R20).
     InputTooLarge,
     /// The decoded original isn't ready yet (R11).
@@ -185,6 +187,7 @@ impl ErrorCode {
             ErrorCode::RegionTooLarge => "region_too_large",
             ErrorCode::UnknownModel => "unknown_model",
             ErrorCode::MaskInvalid => "mask_invalid",
+            ErrorCode::MaskEmpty => "mask_empty",
             ErrorCode::InputTooLarge => "input_too_large",
             ErrorCode::OriginalUnavailable => "original_unavailable",
             ErrorCode::InvalidControl => "invalid_control",

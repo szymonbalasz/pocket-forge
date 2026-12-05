@@ -311,7 +311,37 @@ pub fn record_job(
     region_png: Vec<u8>,
     mask_png: Vec<u8>,
 ) -> CoreResult<JobFile> {
-    record(ctx, install_id, p, new, Some((region_png, mask_png)))
+    record(ctx, install_id, p, new, Some((region_png, mask_png)), None)
+}
+
+/// A mask the job brings with it (FR-RGN-51): 8-bit grey PNG (255 = editable) at `rect`, the
+/// job's inner rect.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobMask {
+    pub rect: Rect,
+    pub png: Vec<u8>,
+}
+
+/// [`record_job`] with the job's own mask (FR-RGN-51, FR-MCP-31): the mask PNG and its
+/// `masks[]` record are written in the same `requested` commit and the job's `mask_id` names
+/// it. The draft is never pointed at it (FR-MCP-13), and the job keeps it referenced (R7).
+pub fn record_job_with_mask(
+    ctx: &Context,
+    install_id: Ulid,
+    p: &mut OpenProject,
+    new: NewJob,
+    region_png: Vec<u8>,
+    mask_png: Vec<u8>,
+    mask: JobMask,
+) -> CoreResult<JobFile> {
+    record(
+        ctx,
+        install_id,
+        p,
+        new,
+        Some((region_png, mask_png)),
+        Some(mask),
+    )
 }
 
 /// `record_job` for a `generate` job (FR-GEN-22): `job.json` only, no input PNGs, `inputs`
@@ -322,18 +352,34 @@ pub fn record_job_without_inputs(
     p: &mut OpenProject,
     new: NewJob,
 ) -> CoreResult<JobFile> {
-    record(ctx, install_id, p, new, None)
+    record(ctx, install_id, p, new, None, None)
 }
 
 fn record(
     ctx: &Context,
     install_id: Ulid,
     p: &mut OpenProject,
-    new: NewJob,
+    mut new: NewJob,
     inputs: Option<(Vec<u8>, Vec<u8>)>,
+    job_mask: Option<JobMask>,
 ) -> CoreResult<JobFile> {
     p.require_writable()?;
-    if let Some(mid) = new.mask_id
+    let job_mask = job_mask.map(|jm| {
+        let id = ctx.new_id();
+        new.mask_id = Some(id);
+        (
+            Mask {
+                id,
+                file: mask_file(id),
+                rect: jm.rect,
+                created_at: ctx.now(),
+                extra: Extra::new(),
+            },
+            jm.png,
+        )
+    });
+    if job_mask.is_none()
+        && let Some(mid) = new.mask_id
         && !p.manifest.masks.iter().any(|k| k.id == mid)
         && !p.refs.masks.contains(&mid)
     {
@@ -376,6 +422,10 @@ fn record(
     };
     let record = job.clone();
     commit(ctx, install_id, p, |_, _, m, plan| {
+        if let Some((mask, png)) = job_mask {
+            plan.files.push((mask.file.clone(), png));
+            m.masks.push(mask);
+        }
         if let Some((region_png, mask_png)) = inputs {
             let files = record.input_files();
             plan.files.push((files[0].clone(), region_png));
