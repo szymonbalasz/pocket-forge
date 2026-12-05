@@ -16,7 +16,7 @@
 | Slice 4: region-edit tools (rasteriser + shape masks first) | — | merged (86dbdfb) | done, CI green (R130; confirm-before-submit accepted, #69) | combined walk |
 | Slice 5: window follows (UI) | — | merged (5ee7dab) | done, CI green (R131) | combined walk; check the taskbar flash |
 | Walk: combined Appendix C on merged main (#69) | — | — | **PASS** on 19ef684 (steps 1–12; step 9 per R135); M1 was the owner closing the app; M2 + L1–L8 found | owner step 13 + taskbar flash after the fixes |
-| Walk fixes M2, L4 (raised to MED), L1, L2, L5, L6, L8 | `fix-mcp-walk` (hc) | `fix/mcp-walk` | building | L7 → BL-57 |
+| Walk fixes M2, L4 (raised to MED), L1, L2, L5, L6, L8 | — | merged (via `fix/mcp-walk`) | done, CI green (R136, R137) | L7 → BL-57; L4 queue edge → BL-58 |
 | Owner probe | orchestrator (owner asked) | — | **PASS**: one long-lived Claude Code session (stream-json); turn 1 app closed → "isn't running"; app started; turn 2 same session, no `/mcp` → app_info answered | slice 1 |
 
 
@@ -54,6 +54,8 @@
 | Conflict view draws layer stacks (BL-22) | — | merged | done (R71) | walkthrough step 7 later |
 
 ## Integrator rulings (MCP phase)
+- R137: walk fixes: the bridge copy counts as stale when missing, a different size or older than the running exe (not just a different mtime: copies on Linux get a fresh mtime); it is made at every debug start, after the endpoint is installed. L4: an agent's confirm takes setup, over-threshold and unknown cost from the event's `needs` and shows the event's cap, threshold and spend; in a `set_cap` request, the typed threshold still decides. The owner's dialog is unchanged.
+- R136: walk L6: the dev setup line points at `<PF_DATA_DIR's parent>/mcp-bridge/pocket-forge.exe` (the bridge copy, so a connected bridge never blocks a rebuild, §11). Dev and test builds make sure the copy exists when the endpoint starts: copy the running exe if it's missing or differs; a copy locked by a running bridge is kept, never an error. `mcp:call` follows the same rule. Release builds keep the installed exe path.
 - R135: combined walk, step 9: the spec has no way to change the threshold by hand after the first setup (FR-RGN-16; the dialog only raises the cap), so the walk lowers it with `rgn_spend_set` as setup, and Decline/Approve stay real clicks. Appendix C's "by hand" wording is a LOW doc finding, not an app defect.
 - R134: slice 3's rebase onto slices 4 + 5 went up as a new branch `build/mcp-gen-r2` instead of a force-push of `build/mcp-gen` (the guard hook held the force-push; a new branch rewrites nothing). The old branch goes at cleanup.
 - R133: R116 closed: `image_view` at 2048 works in Claude Code (worst case: 3000 px noise, 5.3 MB JPEG accepted). Above about 1932 px the client downscales again and gives the model its own coordinate factor (1.06 at 2048). FR-MCP-30's range (256–2048, default 1024) stays. The first call after an open is `original_unavailable` while the decode runs; a retry about 15 s later works. In one of three probe runs, the second project in a run got `app_not_running`; not reproduced (BL-55).

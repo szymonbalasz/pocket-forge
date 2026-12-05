@@ -103,7 +103,7 @@ Tier **A** ([feature-tiers](../feature-tiers.md), row "MCP endpoint", #36), star
 ## 7. UI/UX notes
 - **Settings → Agent connections:** toggle `mcp-settings-toggle`. Status line: Off · On, no agent · N connected · Another window serves agents · Couldn't start (reason). Setup command with Copy `mcp-settings-copy` (syntax checked against `claude mcp add --help`; the owner's final check runs both lines with the real build, Appendix C step 13):
   - installed app: `claude mcp add forge --scope user -- "<install-dir>\pocket-forge.exe" --mcp-stdio`
-  - dev worktree: `claude mcp add forge-dev --scope user -e PF_DATA_DIR=<worktree>\.pf-dev\data -- "<copy-of-the-exe>" --mcp-stdio`. Never the worktree's `target\debug` exe: a running bridge locks it and `cargo build` fails (os error 5).
+  - dev worktree: `claude mcp add forge-dev --scope user -e PF_DATA_DIR=<worktree>\.pf-dev\data -- "<worktree>\.pf-dev\mcp-bridge\pocket-forge.exe" --mcp-stdio`, the bridge copy the dev build makes when its endpoint starts (R136). Never the worktree's `target\debug` exe: a running bridge locks it and `cargo build` fails (os error 5).
 - **Status bar:** `mcp-status-agent` (FR-MCP-22).
 - **Agent confirm:** RGN's confirm dialog with the title "Agent job" and the line "Requested by an agent". Cancel is focused (as #64), so Enter and Escape decline. `rgn-confirm-agent`.
 - **Tracker:** an `agent` badge on agent chips (`rgn-tracker-agent-badge`); the chip tooltip adds the read-only request (`rgn-tracker-agent-prompt`, FR-MCP-29). PRJ's Results list shows the same block on an opened agent iteration (`prj-results-agent-prompt`). An agent pick over patch layers shows FR-GEN-28's notice with Undo (`gen-pick-undo`, FR-GEN-38).
