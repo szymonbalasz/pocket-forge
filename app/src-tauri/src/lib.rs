@@ -547,11 +547,12 @@ pub fn run() {
             std::thread::Builder::new()
                 .name("pf-mcp-start".into())
                 .spawn(move || {
-                    // R136: dev and test builds keep the bridge copy Settings' setup line names.
+                    mcp.install();
+                    // R136: dev and test builds keep the bridge copy Settings' setup line names
+                    // (after the endpoint is up: a rebuild's copy mustn't delay it).
                     if cfg!(debug_assertions) {
                         pf_core::mcp::ensure_dev_bridge_copy(&data_dir);
                     }
-                    mcp.install();
                 })?;
             // RGN's job runner polls on its own thread while the app runs (FR-RGN-35).
             let handle = app.handle().clone();
