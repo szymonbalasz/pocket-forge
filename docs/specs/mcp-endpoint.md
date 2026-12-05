@@ -350,7 +350,7 @@ PRJ's store writes all go through `commit` (`crates/pf-core/src/project/store.rs
 | 6 | `candidate_pick` candidate 2 | The canvas shows the new base image; a History row |
 | 7 | `region_fit`, then `region_edit_submit` with a rect mask | A region edit chip with the badge; the owner's painted mask and prompt are unchanged |
 | 8 | The owner accepts candidate 1 in the window; then the agent tries `candidate_accept` candidate 3. | The patch is on the canvas; the agent gets the core's refusal |
-| 9 | Set the threshold below the fake cost by hand; `generate_submit`; click Decline; repeat and Approve | The "Agent job" dialog; `confirm_declined`; then the job runs |
+| 9 | Lower the threshold below the fake cost as setup (`rgn_spend_set`: the window has no threshold control after the first setup, FR-RGN-16; R135); `generate_submit`; click Decline; repeat and Approve | The "Agent job" dialog; `confirm_declined`; then the job runs |
 | 10 | Hover the agent's chip; open its iteration in Results; then click Retry on the chip | The tooltip and the Results block show the final prompt, model and controls read-only, and the panel is unchanged; after Retry the panel fills from the agent's job |
 | 11 | `export_run` at 70 px per square | Progress and the result line in the Export panel; the file in `exports/`; settings unchanged |
 | 12 | Switch the toggle off; call `app_status` | Exit 2; the segment is hidden |
