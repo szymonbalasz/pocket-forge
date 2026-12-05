@@ -82,8 +82,8 @@ Tier **A** ([feature-tiers](../feature-tiers.md), row "MCP endpoint", #36), star
 
 | ID | Requirement (testable) |
 |---|---|
-| FR-MCP-30 | `image_view{project_id, source, max_px = 1024}` (256–2048). `source` is one of `working` (the flattened working image), `candidate{job_id, candidate_id, blended?}`, `region{rect}` (a crop at source px, then downscaled) or `file{folder, name}`. The result is one image content (JPEG q85, long side ≤ `max_px`, alpha flattened over neutral mid-grey as #60 says) plus `{width, height, scale, path}` in source px. Core command `mcp_image_get` builds it with pf-imaging's decode, resize and encode (§9). A cloud-only file is never hydrated: `not_available_offline`. |
-| FR-MCP-31 | A region edit's `mask` is either `{painted: true}` or `{shapes, invert?}`. `{painted: true}` uses the mask the owner painted (the draft's `mask_id`), or returns `mask_missing` if there is none. Shapes are `rect{x, y, w, h}`, `ellipse{cx, cy, rx, ry}` and `polygon{points}`, in image px. pf-imaging rasterises them over the inner rect (white = editable, hard edges, ADR 0001 canonical, tiny-skia #32), clipped to it, and RGN writes the mask PNG in the job's `requested` commit. So no mask is ever left unreferenced (FR-PRJ-19, R7). An empty mask → `mask_empty`. |
+| FR-MCP-30 | `image_view{project_id, source, max_px = 1024}` (256–2048). `source` is a flat `{kind, …}` (R128): `{kind: "working"}` (the flattened working image), `{kind: "candidate", job_id, candidate_id, blended?}`, `{kind: "region", rect}` (a crop at source px, then downscaled) or `{kind: "file", folder, name}`. The result is one image content (JPEG q85, long side ≤ `max_px`, alpha flattened over neutral mid-grey as #60 says) plus `{width, height, scale, path}` in source px. Core command `mcp_image_get` builds it with pf-imaging's decode, resize and encode (§9). A cloud-only file is never hydrated: `not_available_offline`. Claude Code accepts 2048 but shows images above about 1932 px downscaled, with its own coordinate factor on top of `scale` (R133). |
+| FR-MCP-31 | A region edit's `mask` is either `{painted: true}` or `{shapes, invert?}`. `{painted: true}` uses the mask the owner painted (the draft's `mask_id`), or returns `mask_missing` if there is none (a pf-mcp error, not a core one, R124). Shapes are `rect{x, y, w, h}`, `ellipse{cx, cy, rx, ry}` and `polygon{points}`, in image px. pf-imaging rasterises them over the inner rect (white = editable, hard edges, ADR 0001 canonical, tiny-skia #32), clipped to it, and RGN writes the mask PNG in the job's `requested` commit. So no mask is ever left unreferenced (FR-PRJ-19, R7). An empty mask → `mask_empty`. |
 
 **Spend** (OQ-MCP-17, 18)
 
@@ -151,7 +151,7 @@ All other writes come from existing core commands, with their crash safety. The 
 
 | Command | Owner | Change |
 |---|---|---|
-| `rgn_job_estimate`, `rgn_job_submit` | RGN (OQ-MCP-20, FR-RGN-47, 51) | `draft.mask{shapes, invert}` as an alternative to `draft.mask_id` (exactly one of them); `origin` on submit. With `origin: "agent"`, caller confirmations are ignored and only a held approval counts. New errors: `mask_empty`, `invalid_input(draft.mask)` |
+| `rgn_job_estimate`, `rgn_job_submit` | RGN (OQ-MCP-20, FR-RGN-47, 51) | `draft.mask{shapes, invert}` as an alternative to `draft.mask_id` (exactly one of them); `origin` on submit. With `origin: "agent"`, caller confirmations are ignored and only a held approval counts. Output of `rgn_job_estimate` gains `final_prompt`, as sent (R127). New errors: `mask_empty`, `invalid_input(draft.mask)` |
 | `rgn_job_submit`, `gen_job_submit`, `gen_candidate_pick` | RGN, GEN (OQ-MCP-31, FR-RGN-50, FR-GEN-37, 38) | with `origin: "agent"`: `job_pending{job_id}` while a fetched job the agent didn't submit is unresolved; `gen_candidate_pick` also gets `origin`, `drop_patches` and `patches_present{count}` (FR-MCP-27) |
 | `rgn_job_cancel` | RGN (#67, FR-RGN-50) | `origin`; with `origin: "agent"`, a job without `origin: "agent"` → `not_agent_job{job_id}` (FR-MCP-28) |
 | `gen_job_submit` | GEN (OQ-MCP-22, FR-GEN-37) | `origin`, with the same confirmation rule |
@@ -281,11 +281,11 @@ None open. Every question was resolved at the gate (#67): the bold pick as writt
 | `models_list{operation}` / `model_capabilities{model_id}` | `provider_list_models`, `provider_get_capabilities` | |
 | `prompt_helpers_list{kind}` | `prm_helpers_list` | read only |
 | `references_list{project_id, model_id, references?}` | `ref_list_packs`, `ref_resolve` | |
-| `generate_estimate{project_id, draft}` | `gen_size_fit`, `gen_controls_evaluate`, `prm_compose_preview`, `gen_job_estimate` | estimate id, cost, needs, final prompt, size notices |
+| `generate_estimate{project_id, draft}` | `project_get`, `gen_size_fit`, `gen_controls_evaluate`, `gen_job_estimate` (its output carries `final_prompt`, R127, R128) | estimate id, cost, needs, final prompt, size notices |
 | `generate_submit{project_id, draft, estimate_id}` | `gen_job_submit` (+ `rgn_confirm_request`) | FR-MCP-40, 41 |
 | `region_fit{project_id, inner, margin?}` | `rgn_region_fit` | |
-| `region_edit_estimate{project_id, draft}` | `rgn_controls_evaluate`, `prm_compose_preview`, `rgn_job_estimate` | `draft.mask` per FR-MCP-31 |
-| `region_edit_submit{project_id, draft, estimate_id}` | `rgn_job_submit` (+ `rgn_confirm_request`) | |
+| `region_edit_estimate{project_id, draft}` | `project_get`, `rgn_job_estimate` (its output carries `final_prompt`, R127), `rgn_controls_evaluate` | `draft.mask` per FR-MCP-31 |
+| `region_edit_submit{project_id, draft, estimate_id}` | `project_get` (painted mask, project check before any dialog), `rgn_job_submit` (+ `rgn_confirm_request`, before the submit: #69) | |
 | `job_wait` / `job_cancel{project_id, job_id}` | iteration rows via events (OQ-MCP-23), `rgn_job_cancel` | FR-MCP-16; cancel: the agent's own jobs only (FR-MCP-28) |
 | `image_view{project_id, source, max_px?}` | `mcp_image_get` | FR-MCP-30 |
 | `candidate_star` / `_discard{project_id, job_id, candidate_id}` | `rgn_candidate_star`, `rgn_candidate_discard` | |

@@ -124,7 +124,7 @@ PRJ owns storage and commits; fields go into [manifest-schema](../architecture/m
 | `gen_project_create` | `{section, name}` → project path | `invalid_name`, `name_taken`, `library_unavailable` |
 | `gen_size_fit` | `{model_id, kind, size}` → `{mode, w?, h?, aspect?, pps, notices[]}` | `unknown_model`, `invalid_input` |
 | `gen_controls_evaluate` | model id, values → per control `{visible, allowed, required, error?}` | `unknown_model` |
-| `gen_job_estimate` | draft → `{estimate_id, cost\|unknown, spend, cap, needs[]}` | `invalid_control`, `input_too_large`, `reference_unavailable`, `references_required`, `too_many_references`, `no_project`, PRV errors |
+| `gen_job_estimate` | draft → `{estimate_id, cost\|unknown, spend, cap, needs[], final_prompt}` (`final_prompt` = typed prompt + ticked helpers, as the submit sends it, R128) | `invalid_control`, `input_too_large`, `reference_unavailable`, `references_required`, `too_many_references`, `no_project`, PRV errors |
 | `gen_job_submit` | draft, estimate_id, confirmations, `origin?` (FR-GEN-37) → job id | `estimate_stale`, `over_spend_cap`, `confirmation_missing`, `job_active`, `job_pending`, the estimate's errors |
 | `gen_job_retry_draft` | job id → pre-filled draft | `not_found`, `wrong_operation` |
 | `gen_candidate_preview` | job, candidate → `{key, rect, same_size}` | `invalid_candidate`, `not_found` |
