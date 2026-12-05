@@ -62,9 +62,15 @@ pub struct Tool {
 
 /// Every tool, in table order.
 pub fn all() -> impl Iterator<Item = &'static Tool> {
-    [read::TOOLS, library::TOOLS, region::TOOLS, generate::TOOLS, jobs::TOOLS]
-        .into_iter()
-        .flatten()
+    [
+        read::TOOLS,
+        library::TOOLS,
+        region::TOOLS,
+        generate::TOOLS,
+        jobs::TOOLS,
+    ]
+    .into_iter()
+    .flatten()
 }
 
 pub fn find(name: &str) -> Option<&'static Tool> {
@@ -216,7 +222,7 @@ mod tests {
     ];
 
     #[test]
-    fn fr_mcp_10_tools_list_holds_appendix_a_tools_with_descriptions_and_schemas() {
+    fn fr_mcp_10_tools_list_is_exactly_appendix_a_with_descriptions_and_schemas() {
         let listed = list();
         let names: Vec<&str> = listed
             .as_array()
