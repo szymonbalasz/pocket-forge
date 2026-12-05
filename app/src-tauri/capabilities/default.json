@@ -131,6 +131,7 @@
     "allow-project-show-answer",
     "allow-mcp-image-get",
     "allow-mcp-settings-get",
-    "allow-mcp-settings-set"
+    "allow-mcp-settings-set",
+    "core:window:allow-request-user-attention"
   ]
 }

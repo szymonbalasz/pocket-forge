@@ -144,7 +144,8 @@ export interface RgnState {
    *  working image), shown alone, fit to view (FR-GEN-26). */
   preview: (RgnPreview & { alone?: boolean }) | null;
   blend: RgnBlend;
-  trackerNotice: { kind: 'info' | 'error'; text: string } | null;
+  /** `undo`: FR-GEN-38's Undo after an agent's pick over patch layers (`gen-pick-undo`). */
+  trackerNotice: { kind: 'info' | 'error'; text: string; undo?: () => void } | null;
   thumbs: Record<string, string>;
   /** §11: the project folder was moved or renamed (PRJ's signal): no estimates or submit. */
   folderMoved: boolean;
@@ -507,17 +508,62 @@ async function loadSpend(): Promise<void> {
   }
 }
 
+/** The window's own base-image writes (a pick, a drop on Working): running, and the revisions
+ *  they made. Any other new base image is another caller's (FR-GEN-38). */
+let baseWriting = 0;
+const ownBaseRevisions = new Set<string>();
+
+async function ownBaseWrite<T extends { revision_id: string }>(run: () => Promise<T>): Promise<T> {
+  baseWriting++;
+  try {
+    const r = await run();
+    ownBaseRevisions.add(r.revision_id);
+    return r;
+  } finally {
+    baseWriting--;
+  }
+}
+
+/** FR-GEN-38: an agent's pick, read on a foreign head (FR-PRJ-60), replaced a stack that had
+ *  patch layers: FR-GEN-28's notice, with Undo restoring the revision held before (its parent).
+ *  Agent picks aren't on the window's undo stack (FR-MCP-26). */
+function agentPickNotice(prevHead: string | null, prevLayers: Layer[], p: ProjectSnapshot): void {
+  if (!prevHead || p.head_revision === prevHead || !p.head_revision) return;
+  if (baseWriting > 0 || ownBaseRevisions.has(p.head_revision)) return;
+  if (p.revisions.find((r) => r.id === p.head_revision)?.reason !== 'accept') return;
+  const base = (ls: Layer[]) => (ls[0] && ls[0].kind !== 'patch' ? ls[0].id : null);
+  if (!base(p.layers) || base(p.layers) === base(prevLayers)) return;
+  const kept = prevLayers.filter((l) => l.kind === 'patch').length;
+  if (kept === 0) return;
+  const pid = state.projectId;
+  set({
+    trackerNotice: {
+      kind: 'info',
+      text: `An agent picked a new image. ${kept === 1 ? '1 patch layer' : `${kept} patch layers`} kept in history.`,
+      undo: () => {
+        set({ trackerNotice: null });
+        void projectStore.restore(prevHead).then(() => {
+          if (state.projectId === pid) return Promise.all([refreshProject(), refreshIterations()]);
+        });
+      },
+    },
+  });
+}
+
 async function refreshProject(): Promise<void> {
   const pid = state.projectId;
   if (!pid) return;
   try {
     const p = await api.project.get();
     if (!p || p.project_id !== state.projectId) return;
+    agentPickNotice(state.headRevision, state.layers, p);
     const extra = p as ProjectSnapshot & { candidates?: CandidateRecord[] };
-    // A restore (History, or undo of an accept) brings back that revision's draft (FR-PRJ-23).
+    // The window's own restore (History, or undo of an accept) brings back that revision's
+    // draft (FR-PRJ-23). Another caller's new head never does, whatever its reason (FR-PRJ-60).
     const restored =
       p.head_revision !== state.headRevision &&
-      p.revisions.find((r) => r.id === p.head_revision)?.reason === 'restore';
+      p.revisions.find((r) => r.id === p.head_revision)?.reason === 'restore' &&
+      projectStore.isOwnRestore(p.head_revision);
     set({
       candidates: extra.candidates ?? [],
       layers: p.layers,
@@ -861,7 +907,7 @@ async function pickNow(pid: string | null, jobId: string, candidateId: string): 
     return;
   const parent = state.headRevision;
   try {
-    const r = await api.gen.pick(jobId, candidateId);
+    const r = await ownBaseWrite(() => api.gen.pick(jobId, candidateId));
     if (parent) pushUndo(pickUndoEntry(parent, r.revision_id));
     const kept = r.patches_dropped ?? 0;
     set({
@@ -902,7 +948,7 @@ async function dropNow(path: string): Promise<DropResult> {
   try {
     // The head right now (the RGN store may not follow this project yet): the undo parent.
     const parent = (await api.project.get())?.head_revision ?? null;
-    const r = await api.project.baseFromFile(path);
+    const r = await ownBaseWrite(() => api.project.baseFromFile(path));
     if (parent) pushUndo(pickUndoEntry(parent, r.revision_id, 'Drop new image'));
     out = { ok: true, file: r.file, patchesDropped: r.patches_dropped ?? 0 };
     if (state.preview) set({ preview: null });

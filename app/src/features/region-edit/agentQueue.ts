@@ -6,7 +6,13 @@
 // the core decides what was approved.
 import { useSyncExternalStore } from 'react';
 
-import { api, ApiError, onEvent, type AgentConfirmRequest } from '../../api';
+import { api, ApiError, onEvent, requestAttention, type AgentConfirmRequest } from '../../api';
+import {
+  dialogOpen,
+  holdWindow,
+  subscribeDialogs as watchDialogs,
+  windowHeld,
+} from '../../shared/dialogs';
 import type { ConfirmPlan } from './confirm';
 import { rgn, type UiError } from './store';
 
@@ -23,8 +29,12 @@ const listeners = new Set<() => void>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 let unsubscribe: (() => void) | null = null;
 
+/** The name this queue holds the window under (FR-MCP-25: a show request waits for it). */
+export const AGENT_CONFIRM_HOLD = 'agent-confirm';
+
 function set(patch: Partial<AgentConfirmState>): void {
   state = { ...state, ...patch };
+  holdWindow(AGENT_CONFIRM_HOLD, state.queue.length > 0);
   for (const l of listeners) l();
 }
 
@@ -50,6 +60,8 @@ function push(req: AgentConfirmRequest): void {
     setTimeout(() => drop(req.request_id), req.timeout_ms + 1000),
   );
   set({ queue: [...state.queue, req] });
+  // FR-RGN-48: the taskbar button flashes.
+  void requestAttention();
 }
 
 async function answer(outcome: 'approved' | 'declined', plan?: ConfirmPlan): Promise<void> {
@@ -105,6 +117,7 @@ export const agentConfirm = {
     for (const t of timers.values()) clearTimeout(t);
     timers.clear();
     state = { queue: [], busy: false, error: null };
+    holdWindow(AGENT_CONFIRM_HOLD, false);
     for (const l of listeners) l();
   },
 };
@@ -117,22 +130,15 @@ export function useAgentConfirm<T>(select: (s: AgentConfirmState) => T): T {
   );
 }
 
-/** Any window dialog other than the agent confirm is open (Radix dialogs and alert dialogs,
- *  rendered in portals under `body`). Popovers also carry `role="dialog"` but don't count. */
+/** Any window dialog other than the agent confirm is open, or another agent request (a show
+ *  request asking its guard questions, FR-PRJ-62) holds the window. */
 export function otherDialogOpen(doc: Document = document): boolean {
-  return Array.from(
-    doc.querySelectorAll('[role="dialog"]:not([data-agent-confirm]), [role="alertdialog"]'),
-  ).some((el) => !el.closest('[data-radix-popper-content-wrapper]'));
+  return dialogOpen(doc, true) || windowHeld(AGENT_CONFIRM_HOLD);
 }
 
 /** FR-RGN-49: the "Requested by an agent" dialog waits while another dialog is open. Watches the
- *  document, so it follows any dialog, whoever opened it. */
-export function subscribeDialogs(onChange: () => void): () => void {
-  if (typeof MutationObserver === 'undefined') return () => undefined;
-  const mo = new MutationObserver(onChange);
-  mo.observe(document.body, { childList: true, subtree: true });
-  return () => mo.disconnect();
-}
+ *  document and the holds, so it follows any dialog, whoever opened it. */
+export const subscribeDialogs = watchDialogs;
 
 /** "New image · W × H" (or the ratio) for a New image job (FR-GEN-21, FR-GEN-39). */
 export function newImageLine(output: {

@@ -204,11 +204,13 @@ test('OQ-EDT-14 FR-EDT-23 a History restore keeps EDT’s live region and mask; 
     (await calls(page)).filter((c) => c.cmd === 'project_put_draft').length;
   await expect.poll(drafts).toBeGreaterThan(0); // the new region's own draft save (FR-PRJ-19)
   const before = await drafts();
-  // History restore: the core brings back an older draft (another region, margin 64).
+  // History restore (the window's own, FR-PRJ-23; FR-PRJ-60: only its own restore re-applies a
+  // draft): the core brings back an older draft (another region, margin 64).
   await page.evaluate(() => {
     type Rec = Record<string, unknown>;
     const w = window as unknown as Rec & {
       __pfMock: { emit: (e: string, p: unknown) => void };
+      __pfMockHandlers: Record<string, (i: Rec) => unknown>;
     };
     const restore = {
       id: '01JREVRESTORE000000000000',
@@ -216,22 +218,27 @@ test('OQ-EDT-14 FR-EDT-23 a History restore keeps EDT’s live region and mask; 
       created_at: '2026-11-08T12:00:00.000Z',
       reason: 'restore',
     };
-    w.__pfMockSnapshot = {
-      ...(w.__pfMockSnapshot as Rec),
-      revisions: [restore],
-      head_revision: restore.id,
-      draft: {
-        final_prompt: 'old prompt',
-        model_id: null,
-        controls: {},
-        seed: null,
-        region: { inner: { x: 600, y: 500, w: 400, h: 400 }, margin: 64 },
-        mask_id: null,
-        updated_at: '2026-11-08T12:00:00.000Z',
-      },
+    w.__pfMockHandlers.project_restore_revision = () => {
+      const snap = w.__pfMockSnapshot as Rec;
+      w.__pfMockSnapshot = {
+        ...snap,
+        revisions: [...((snap.revisions as Rec[] | undefined) ?? []), restore],
+        head_revision: restore.id,
+        draft: {
+          final_prompt: 'old prompt',
+          model_id: null,
+          controls: {},
+          seed: null,
+          region: { inner: { x: 600, y: 500, w: 400, h: 400 }, margin: 64 },
+          mask_id: null,
+          updated_at: '2026-11-08T12:00:00.000Z',
+        },
+      };
+      w.__pfMock.emit('project:committed', { seq: 99, head_revision: restore.id });
+      return restore;
     };
-    w.__pfMock.emit('project:committed', { seq: 99 });
   });
+  await page.getByTestId('prj-panel-history-restore').first().click();
   await expect(page.getByTestId('prm-block-prompt')).toHaveValue('old prompt');
   // The live region and mask stay; no editor undo entry for the restore.
   expect(await region()).toEqual({

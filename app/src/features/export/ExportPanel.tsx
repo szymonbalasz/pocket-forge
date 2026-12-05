@@ -9,7 +9,7 @@ import { useSlotIdle } from '../../shared/slot';
 import { projectHasImage } from '../../shared/generateTabs';
 import { useProjectState } from '../../store/project';
 import { MenuToastView } from './Menus';
-import { exportStore, useExportState } from './store';
+import { exportStore, useExportState, type AgentExport } from './store';
 import {
   closeQuestion,
   fileNameOf,
@@ -132,6 +132,40 @@ function ExportToast() {
   );
 }
 
+/** FR-EXP-34: an agent's export of this project, a non-blocking line: its phase and progress,
+ *  then "Agent export: <file>", its error or "canceled" (`exp-panel-agent-run`). */
+function AgentRunLine({ run }: { run: AgentExport }) {
+  const o = run.outcome;
+  const text = !o
+    ? `Agent export · ${PHASE_TEXT[run.phase] ?? run.phase} · ${Math.round(run.fraction * 100)} %`
+    : o.kind === 'done'
+      ? `Agent export: ${o.file}`
+      : o.kind === 'failed'
+        ? `Agent export failed: ${o.text}`
+        : 'Agent export canceled';
+  return (
+    <p
+      className={`small exp-agent-run ${o?.kind === 'failed' ? 'error' : 'muted'}`}
+      role="status"
+      data-testid="exp-panel-agent-run"
+      data-record-id={run.exportId}
+      data-state={o?.kind ?? 'running'}
+    >
+      <span className="tabular">{text}</span>
+      {o && (
+        <button
+          type="button"
+          className="link small"
+          aria-label="Dismiss"
+          onClick={() => exportStore.dismissAgentRun()}
+        >
+          ×
+        </button>
+      )}
+    </p>
+  );
+}
+
 export function ExportPanel() {
   const { project } = useProjectState();
   const s = useExportState();
@@ -182,6 +216,7 @@ export function ExportPanel() {
     running: !!run,
     blocked: !!s.fieldError || !!s.planError,
     menuBusy: s.menuBusy,
+    agentBusy: !!s.agentRun && s.agentRun.outcome === null,
   });
   const note = plan ? replaceNote(plan, Date.now()) : null;
   const panelState = !project
@@ -387,6 +422,8 @@ export function ExportPanel() {
               </button>
             </div>
           )}
+
+          {s.agentRun && <AgentRunLine run={s.agentRun} />}
 
           {run ? (
             <div className="exp-progress-row">

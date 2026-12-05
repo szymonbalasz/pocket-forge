@@ -403,3 +403,37 @@ h2 {
   margin: var(--pf-space-1) 0;
   background: var(--pf-border);
 }
+
+/* FR-MCP-29: an agent job's request, read-only (tracker tooltip, Results). */
+.pf-agent-request {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 360px;
+}
+
+.pf-agent-request-prompt {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  overflow: auto;
+}
+
+.pf-agent-request-controls {
+  margin: 0;
+}
+
+.pf-agent-request-controls > div {
+  display: flex;
+  gap: var(--pf-space-2, 4px);
+}
+
+.pf-agent-request-controls dd {
+  margin: 0;
+}
+
+.pf-chip-agent {
+  color: var(--pf-accent, var(--pf-text));
+  border-color: currentColor;
+}

@@ -202,6 +202,8 @@ export interface StartState {
 /** Start's label and whether it can run (FR-EXP-15, FR-EXP-28, FR-EXP-29). */
 /** Start's reason while a menu export runs (#63). */
 export const MENU_BUSY = 'Another export of this project is running';
+/** FR-EXP-34: Start while an agent's export runs. */
+export const AGENT_BUSY = 'An agent export of this project is running';
 
 export function startState(input: {
   hasProject: boolean;
@@ -215,6 +217,8 @@ export function startState(input: {
   blocked: boolean;
   /** #63: a menu export or Save as of this project runs (FR-EXP-33). */
   menuBusy?: boolean;
+  /** FR-EXP-34: an agent's export of this project runs. */
+  agentBusy?: boolean;
 }): StartState {
   const label = input.plan?.exists ? 'Replace' : 'Export';
   const no = (reason: string | null): StartState => ({ enabled: false, label, reason });
@@ -223,6 +227,7 @@ export function startState(input: {
   if (input.readOnly) return no(READ_ONLY_TEXT[input.readOnly]);
   if (input.running) return no(null);
   if (input.menuBusy) return { enabled: false, label: 'Busy', reason: MENU_BUSY };
+  if (input.agentBusy) return { enabled: false, label: 'Busy', reason: AGENT_BUSY };
   if (input.original.kind === 'loading') return no('Loading original…');
   if (input.original.kind === 'failed') return no(input.original.message);
   if (input.blocked || !input.plan) return no(null);

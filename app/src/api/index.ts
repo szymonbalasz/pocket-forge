@@ -4,6 +4,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 
 import type {
@@ -241,6 +242,16 @@ export async function appExit(): Promise<void> {
     await invoke('app_exit');
   } catch {
     // Outside the app there is nothing to exit.
+  }
+}
+
+/** FR-RGN-48: the Agent job dialog flashes the taskbar button (informational: it stops once the
+ *  window is focused). */
+export async function requestAttention(): Promise<void> {
+  try {
+    await getCurrentWindow().requestUserAttention(UserAttentionType.Informational);
+  } catch {
+    // Outside the app (or a mocked core) there is no taskbar button.
   }
 }
 
