@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { api, hasCore, onEvent, type Balance, type ProviderStatus, type Spend } from '../../api';
-import { onSettingsRequested } from '../../shared/settings';
+import { onSettingsCloseRequested, onSettingsRequested } from '../../shared/settings';
 
 export interface ProviderState {
   status: ProviderStatus | null;
@@ -79,6 +79,8 @@ export const providerStore = {
 
 // The section rail's Settings entry (PRJ) opens the provider settings.
 onSettingsRequested(() => providerStore.openSettings());
+// A section that leads elsewhere (Library folder → Change…, FR-PRJ-66) closes the dialog first.
+onSettingsCloseRequested(() => providerStore.closeSettings());
 
 export function useProviderState(): ProviderState {
   return useSyncExternalStore(providerStore.subscribe, providerStore.get);
