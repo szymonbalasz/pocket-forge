@@ -18,6 +18,19 @@ export function onSettingsRequested(listener: Listener): () => void {
   return () => listeners.delete(listener);
 }
 
+const closeListeners = new Set<Listener>();
+
+/** Asks whoever shows the settings to close them (a section that leads elsewhere, FR-PRJ-66). */
+export function requestSettingsClose(): void {
+  for (const l of closeListeners) l();
+}
+
+/** Subscribes to close requests. Returns the unsubscribe function. */
+export function onSettingsCloseRequested(listener: Listener): () => void {
+  closeListeners.add(listener);
+  return () => closeListeners.delete(listener);
+}
+
 /** A section another feature adds to the settings dialog, below the provider's. */
 export interface SettingsSection {
   /** Unique; the section wrapper gets `data-section="<id>"`. */

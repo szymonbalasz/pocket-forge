@@ -144,9 +144,15 @@ impl Command for LibrarySetRoots {
     type Input = LibrarySetRootsInput;
     type Output = LibraryConfig;
 
-    /// FR-PRJ-01: validates, creates any missing section folders, then saves.
+    /// FR-PRJ-01: validates, creates any missing section folders, then saves. A leading `~` is
+    /// expanded first (FR-PRJ-66), so the stored root is absolute.
     fn run(core: &Core, input: Self::Input) -> CoreResult<LibraryConfig> {
-        let roots: Vec<PathBuf> = input.roots.iter().map(PathBuf::from).collect();
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let roots: Vec<PathBuf> = input
+            .roots
+            .iter()
+            .map(|r| library::expand_home(r, home.as_deref()))
+            .collect();
         library::validate_roots(&core.ctx, &roots)?;
         for (i, root) in roots.iter().enumerate() {
             library::ensure_sections(root).map_err(|e| e.with_field(format!("roots[{i}]")))?;
@@ -1886,6 +1892,26 @@ mod tests {
             .unwrap();
         assert_eq!(again["project_id"], snap["project_id"]);
         assert_eq!(again["head_revision"], rev["id"]);
+    }
+
+    /// The `~` reaches validation expanded: a missing `~/…` folder is "does not exist", not
+    /// "must be absolute" (Windows keeps it as typed). Nothing is created under the home folder.
+    #[test]
+    fn fr_prj_66_set_roots_expands_a_leading_tilde() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Context::deterministic(dir.path().join("data"), Timestamp(0));
+        let core = Core::new(ctx).unwrap();
+        let typed = format!("~/pf-test-missing-{}", std::process::id());
+        let e = core
+            .dispatch("library_set_roots", json!({"roots": [typed]}))
+            .unwrap_err();
+        assert_eq!(e.field.as_deref(), Some("roots[0]"));
+        let want = if cfg!(windows) || std::env::var_os("HOME").is_none() {
+            "the folder path must be absolute"
+        } else {
+            "the folder does not exist"
+        };
+        assert!(e.to_string().contains(want), "{e}");
     }
 
     #[test]

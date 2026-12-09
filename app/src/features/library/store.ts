@@ -14,6 +14,7 @@ import {
   type ProjectCard,
   type Section,
 } from '../../api';
+import { requestSettingsClose } from '../../shared/settings';
 import { errorOf, projectStore } from '../../store/project';
 
 export interface LibraryState {
@@ -124,7 +125,9 @@ export const libraryStore = {
   async init(): Promise<void> {
     try {
       const config = await api.library.getConfig();
-      set({ config, choosingRoot: !config.configured });
+      // A chooser already showing (Change…, FR-PRJ-66) stays: Home mounts and inits after the
+      // open project closes.
+      set({ config, choosingRoot: state.choosingRoot || !config.configured });
       if (config.configured) await libraryStore.refresh();
     } catch (e) {
       set({ listError: errorOf(e) });
@@ -174,6 +177,20 @@ export const libraryStore = {
 
   chooseRoot(on: boolean): void {
     set({ choosingRoot: on });
+  },
+
+  /** FR-PRJ-66: Settings → Library folder → Change…. The settings dialog closes and an open
+   *  project closes first; a refused close (`unsaved`) keeps it open and shows no chooser.
+   *  Returns whether the chooser is showing. */
+  async changeRoot(): Promise<boolean> {
+    requestSettingsClose();
+    if (projectStore.get().project) {
+      await projectStore.close();
+      if (projectStore.get().project) return false; // close refused (`unsaved`)
+    }
+    if (!state.config) await libraryStore.init();
+    set({ choosingRoot: true });
+    return true;
   },
 
   /** New from image (FR-PRJ-03..08, 11): paths from a drop, + New or a pasted file list. */

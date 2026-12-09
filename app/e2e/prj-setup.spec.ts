@@ -42,3 +42,37 @@ test.describe('library unavailable', () => {
     await expect(page.getByTestId('prj-setup')).toBeVisible();
   });
 });
+
+test.describe('change the library folder', () => {
+  test.beforeEach(async ({ page }) => {
+    await mockCore(page, defaultSeed);
+    await page.goto('/');
+  });
+
+  test('FR-PRJ-66 Settings → Library folder → Change…: Cancel keeps the folder, a new one switches', async ({
+    page,
+  }) => {
+    await expect(page.getByTestId('prj-home-title')).toHaveText('Maps');
+    await page.getByTestId('prj-rail-settings').click();
+    await expect(page.getByTestId('prj-settings-library-path')).toHaveText(LIBRARY);
+    await page.getByTestId('prj-settings-library-change').click();
+    // Settings closed; the chooser starts from the current folder (BL-27).
+    await expect(page.getByTestId('prv-settings-close')).toHaveCount(0);
+    await expect(page.getByTestId('prj-setup-root-path')).toHaveValue(LIBRARY);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByTestId('prj-home-title')).toHaveText('Maps');
+    expect((await calls(page)).some((c) => c.cmd === 'library_set_roots')).toBe(false);
+
+    const other = 'C:/pf-e2e/other';
+    await page.getByTestId('prj-rail-settings').click();
+    await page.getByTestId('prj-settings-library-change').click();
+    await page.getByTestId('prj-setup-root-path').fill(other);
+    await page.getByTestId('prj-setup-pick-root').click();
+    await expect(page.getByTestId('prj-setup')).toHaveCount(0);
+    await expect(page.getByTestId('prj-home-title')).toHaveText('Maps');
+    const set = (await calls(page)).filter((c) => c.cmd === 'library_set_roots');
+    expect(set.map((c) => c.args)).toEqual([{ input: { roots: [other] } }]);
+    await page.getByTestId('prj-rail-settings').click();
+    await expect(page.getByTestId('prj-settings-library-path')).toHaveText(other);
+  });
+});
