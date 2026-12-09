@@ -48,6 +48,7 @@ fn decode(raw: &str) -> Option<Credentials> {
 #[derive(Debug, Clone)]
 pub struct KeyringStore {
     target: String,
+    #[cfg_attr(not(windows), allow(dead_code))] // only Windows names a separate service
     service: String,
     user: String,
 }
@@ -71,9 +72,16 @@ impl KeyringStore {
         &self.target
     }
 
+    /// Windows: a Credential Manager entry whose target name is `pocket-forge/<provider>`.
+    /// macOS and Linux: keyring reads a target as the keychain (or keyring) to use, and
+    /// `pocket-forge/<provider>` isn't one ("invalid attribute"), so the target becomes the
+    /// entry's service instead: a login-keychain item `pocket-forge/<provider>`, account `<provider>`.
     fn entry(&self) -> Result<keyring::Entry, StoreUnavailable> {
-        keyring::Entry::new_with_target(&self.target, &self.service, &self.user)
-            .map_err(|e| unavailable(&e))
+        #[cfg(windows)]
+        let entry = keyring::Entry::new_with_target(&self.target, &self.service, &self.user);
+        #[cfg(not(windows))]
+        let entry = keyring::Entry::new(&self.target, &self.user);
+        entry.map_err(|e| unavailable(&e))
     }
 }
 
@@ -206,8 +214,9 @@ mod tests {
         assert!(s.load().is_err());
     }
 
-    /// The real OS store with a throwaway target (spec §13 integration; CI runs it on Windows).
-    #[cfg(windows)]
+    /// The real OS store with a throwaway target (spec §13 integration; CI runs it on Windows
+    /// and macOS).
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn fr_prv_06_os_credential_store_round_trip_with_a_throwaway_target() {
         let target = format!("pocket-forge-test/{}", std::process::id());
