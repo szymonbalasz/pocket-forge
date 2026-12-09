@@ -6,7 +6,7 @@ A desktop asset studio for preparing D&D sessions. It generates, refines, organi
 
 ## Develop
 
-Needs Node 24 (corepack), Rust (`rust-toolchain.toml` pins it; rustup installs it) and, on Windows, WebView2.
+Needs Node 24 or later with corepack (Node 25+ no longer ships it: `npm install -g corepack`), Rust (`rust-toolchain.toml` pins it; rustup installs it), and WebView2 on Windows or the Xcode Command Line Tools on macOS (`xcode-select --install`).
 
 ```sh
 corepack pnpm install
@@ -24,6 +24,6 @@ Build conventions: [AGENTS.md §9](AGENTS.md#9-build-conventions).
 - How the project is built: [docs/process.md](docs/process.md)
 - Contributor and agent rules: [AGENTS.md](AGENTS.md)
 
-Planned platforms: Windows first, then macOS.
+Planned platforms: Windows first, then macOS. Development already works on both, and CI builds and tests both.
 
 Licence: [MIT](LICENSE).
