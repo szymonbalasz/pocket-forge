@@ -192,6 +192,20 @@ pub fn resolve_in_library(ctx: &Context, settings: &Settings, path: &Path) -> Co
     if inside { Ok(real) } else { Err(outside()) }
 }
 
+/// FR-PRJ-66: a leading `~` (`~` alone or `~/…`) in a typed root is the home folder on macOS and
+/// Linux; `~name/…` and Windows paths are kept as typed. `home` is `$HOME`; without an absolute
+/// one the path is kept and fails as relative.
+pub fn expand_home(raw: &str, home: Option<&Path>) -> PathBuf {
+    let home = home.filter(|h| h.is_absolute());
+    match (cfg!(windows), raw.strip_prefix('~'), home) {
+        (false, Some(""), Some(h)) => h.to_path_buf(),
+        (false, Some(rest), Some(h)) if rest.starts_with('/') => {
+            h.join(rest.trim_start_matches('/'))
+        }
+        _ => PathBuf::from(raw),
+    }
+}
+
 /// Validates new roots (FR-PRJ-01): each must exist, be a writable folder, and not be nested in
 /// another root or in `<data-dir>`. Each violation is a field-level error (`roots[i]`).
 pub fn validate_roots(ctx: &Context, roots: &[PathBuf]) -> CoreResult<()> {
@@ -578,6 +592,38 @@ mod tests {
         let err = validate_roots(&ctx, &[dir.path().to_path_buf()]).unwrap_err();
         assert!(err.message.contains("app data"), "{err:?}");
         validate_roots(&ctx, &[a]).unwrap();
+    }
+
+    #[test]
+    fn fr_prj_66_a_leading_tilde_is_the_home_folder() {
+        let home = Path::new("/home-for-test");
+        let cases = [
+            ("~", "/home-for-test"),
+            ("~/", "/home-for-test"),
+            ("~/Campaign/Library", "/home-for-test/Campaign/Library"),
+        ];
+        for (typed, want) in cases {
+            let got = expand_home(typed, Some(home));
+            if cfg!(windows) {
+                assert_eq!(got, PathBuf::from(typed), "{typed}");
+            } else {
+                assert_eq!(got, PathBuf::from(want), "{typed}");
+            }
+        }
+        // Only a leading `~` alone or before `/`: kept as typed everywhere.
+        for typed in ["~bob/x", "/a/~/b", "a~"] {
+            assert_eq!(
+                expand_home(typed, Some(home)),
+                PathBuf::from(typed),
+                "{typed}"
+            );
+        }
+        // No (absolute) home: kept, so validation reports it as relative.
+        assert_eq!(expand_home("~/x", None), PathBuf::from("~/x"));
+        assert_eq!(
+            expand_home("~/x", Some(Path::new("rel"))),
+            PathBuf::from("~/x")
+        );
     }
 
     #[test]
