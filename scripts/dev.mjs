@@ -13,7 +13,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { portFree, requireEnvLocal, root } from './lib/env.mjs';
-import { killTree } from './lib/proc.mjs';
+import { killTree, treeSpawnOptions } from './lib/proc.mjs';
 
 const real = process.argv.includes('--real');
 if (real && process.env.CI) {
@@ -57,6 +57,7 @@ const vite = spawn('corepack', ['pnpm', 'exec', 'vite', '--port', String(port), 
   env: childEnv,
   stdio,
   shell,
+  ...treeSpawnOptions,
 });
 // The slot's dev URL, merged over tauri.conf.json through a config file (no shell quoting).
 const config = join(root, '.pf-dev', 'tauri.dev.json');
@@ -66,6 +67,7 @@ const tauri = spawn('corepack', ['pnpm', 'exec', 'tauri', 'dev', '--config', she
   env: childEnv,
   stdio,
   shell,
+  ...treeSpawnOptions,
 });
 
 let stopping = false;
@@ -78,4 +80,7 @@ const stop = (code) => {
 };
 tauri.on('exit', stop);
 vite.on('exit', (code) => code && stop(code));
+// The children lead their own process groups off Windows, so Ctrl+C reaches only this script.
 process.on('SIGINT', () => stop(130));
+process.on('SIGTERM', () => stop(143));
+process.on('SIGHUP', () => stop(129));
