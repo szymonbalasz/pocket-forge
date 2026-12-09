@@ -191,11 +191,35 @@ jobs:
       - name: pf-chat tests on Windows (Job Object, process tree; R89)
         run: cargo test -p pf-chat --locked
 
-  # macOS (owner's dev machine): the app crate (WKWebView, pf-tiles:// scheme), the macOS
-  # branches in pf-core, and the real Keychain round trip (FR-PRV-06). One job: the workspace
-  # test build shares its artifacts with the app build.
+  # macOS (owner's dev machine), split like the Windows jobs: clippy (check artifacts) and
+  # build + smoke + tests (full artifacts) share nothing. Tests cover the crates with macOS
+  # branches: the app (WKWebView, pf-tiles:// scheme), pf-core (case folding, data dir) and
+  # pf-provider (the real Keychain round trip, FR-PRV-06); the rest is OS-neutral or Linux-tested.
+  macos-clippy:
+    name: macOS app clippy
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-clippy
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Frontend build (tauri::generate_context! embeds it)
+        run: pnpm exec vite build
+        working-directory: app
+      - run: cargo clippy -p pocket-forge --all-targets --locked -- -D warnings
+
   macos:
-    name: macOS app build + smoke, workspace tests
+    name: macOS app build + smoke, tests
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
@@ -217,6 +241,5 @@ jobs:
         working-directory: app
       - name: Smoke (launch, UI reaches the core, exit)
         run: node scripts/tauri-smoke.mjs --no-build
-      - run: cargo clippy -p pocket-forge --all-targets --locked -- -D warnings
-      - name: Workspace tests (includes the Keychain round trip, FR-PRV-06)
-        run: cargo test --workspace --locked
+      - name: Tests (app, pf-core, pf-provider incl. the Keychain round trip)
+        run: cargo test -p pocket-forge -p pf-core -p pf-provider --locked
