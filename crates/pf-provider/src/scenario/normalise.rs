@@ -517,7 +517,8 @@ pub fn normalise(
 }
 
 /// A generate row's output size: `wh` from the width input's `min`/`max`/`step` (the row's
-/// `input_px` where the model lists none), `aspect` from the ratio input's `w:h` values. A
+/// `input_px` where the model lists none; the row's `input_px.max` also caps the model's `max`,
+/// for a model with a total-area limit its schema doesn't publish, Seedream 5.5), `aspect` from the ratio input's `w:h` values. A
 /// row's size input the model doesn't list → a warning and no output size (not offered).
 fn output_size_of(
     row: &OverlayRow,
@@ -539,7 +540,7 @@ fn output_size_of(
         };
         let get = |k: &str, d: u32| num(wi.get(k)).filter(|v| *v > 0.0).map_or(d, |v| v as u32);
         let px = row.input_px;
-        let (min, max) = (get("min", px.min), get("max", px.max));
+        let (min, max) = (get("min", px.min), get("max", px.max).min(px.max));
         let step = get("step", px.multiple_of.max(1));
         if min > max {
             warnings.push("the output size limits leave no valid size".into());
@@ -795,11 +796,17 @@ mod tests {
         type Want = &'static [(&'static str, Option<ReferenceRole>, u32, u32, bool)];
         let style4: Want = &[("styleReferenceImages", Some(Style), 0, 4, false)];
         // No GPT Image edit row (paid checks of 2026-11-11, spec Appendix C).
-        let table: [(&str, Want); 10] = [
+        let table: [(&str, Want); 12] = [
             // 4.5's `referenceImages` carries the source (overlay role), so it is no slot.
             ("model_ideogram-v4-5", &[]),
             (
                 "model_ideogram-v4-5-precise-edit",
+                &[("referenceImages", Some(Style), 0, 4, false)],
+            ),
+            // 4.6 (2026-12-14): as 4.5.
+            ("model_ideogram-v4-6", &[]),
+            (
+                "model_ideogram-v4-6-precise-edit",
                 &[("referenceImages", Some(Style), 0, 4, false)],
             ),
             ("model_ideogram-v3-balanced", style4),

@@ -41,11 +41,16 @@ const NANO: &str = "model_google-gemini-nano-banana-2-1";
 const SEEDREAM: &str = "model_bytedance-seedream-5-0-lite";
 const KREA: &str = "model_krea-3";
 const RECRAFT: &str = "model_recraft-v4-1";
+const I46: &str = "model_ideogram-v4-6";
+const PRECISE46: &str = "model_ideogram-v4-6-precise-edit";
+const FLUX31: &str = "model_bfl-flux-3-1-image";
+const FLUX31F: &str = "model_bfl-flux-3-1-image-fast";
+const SEEDREAM55: &str = "model_bytedance-seedream-5-5";
 
 /// The generate list, in table order (FR-PRV-25).
-const GENERATE_IDS: [&str; 17] = [
-    FLARE, SUNBURST, I45, V3B, V3Q, V3T, FLARE26, SUNBURST26, TILING, IV4, FLUX2P, FLUX2M, FLUX3,
-    NANO, SEEDREAM, KREA, RECRAFT,
+const GENERATE_IDS: [&str; 21] = [
+    FLARE, SUNBURST, I45, I46, V3B, V3Q, V3T, FLARE26, SUNBURST26, TILING, IV4, FLUX2P, FLUX2M,
+    FLUX3, FLUX31, FLUX31F, NANO, SEEDREAM, SEEDREAM55, KREA, RECRAFT,
 ];
 
 /// A rig with every overlay row (edit and generate) of these models.
@@ -134,7 +139,7 @@ fn fr_gen_05_generate_rows_exist_only_for_the_txt2img_models() {
     assert_eq!(with_row.len(), GENERATE_IDS.len());
     // A generate row on an img2img-only model is still not offered (Character, Precise Edit,
     // FLUX.1 Pro Fill).
-    for model in [CHAR, PRECISE, FILL] {
+    for model in [CHAR, PRECISE, PRECISE46, FILL] {
         let row = OverlayRow {
             model_id: model,
             ..*row_for(&SCENARIO_ROWS, V3T, Operation::Generate).unwrap()
@@ -159,7 +164,7 @@ fn fr_gen_06_generate_capabilities_per_recorded_row() {
         step: 16,
         min_pixels: None,
     });
-    let table: [(&str, Option<u32>, Option<bool>, Slots); 17] = [
+    let table: [(&str, Option<u32>, Option<bool>, Slots); 21] = [
         // model, count max, transparent offered (None = no background control), slots
         (
             FLARE,
@@ -221,6 +226,22 @@ fn fr_gen_06_generate_capabilities_per_recorded_row() {
         ),
         (KREA, None, None, &[]),
         (RECRAFT, None, None, &[]),
+        // 2026-12-14 rows: Ideogram 4.6 and Seedream 5.5 offer `background`; FLUX 3.1 takes
+        // no reference image.
+        (
+            I46,
+            Some(8),
+            Some(true),
+            &[("referenceImages", None, 5, true)],
+        ),
+        (FLUX31, None, None, &[]),
+        (FLUX31F, None, None, &[]),
+        (
+            SEEDREAM55,
+            None,
+            Some(true),
+            &[("referenceImages", None, 10, true)],
+        ),
     ];
     for (model, count, transparent, slots) in table {
         let c = generate_caps(model);
@@ -284,14 +305,23 @@ fn fr_gen_06_generate_capabilities_per_recorded_row() {
         }
     }
     // Aspect models list only real ratios: 4.5 drops `auto` and `source` (23 left), V3 has 15.
-    let r45 = ratios(&generate_caps(I45));
-    assert_eq!(r45.len(), 23);
-    assert!(!r45.iter().any(|r| r == "auto" || r == "source"));
+    for model in [I45, I46] {
+        let r = ratios(&generate_caps(model));
+        assert_eq!(r.len(), 23, "{model}");
+        assert!(!r.iter().any(|x| x == "auto" || x == "source"), "{model}");
+    }
     for model in [V3B, V3Q, V3T] {
         assert_eq!(ratios(&generate_caps(model)).len(), 15, "{model}");
     }
     // FLUX 2 drops `match_input_image` (9 left), FLUX.3 and Nano Banana drop `auto`.
-    for (model, n) in [(FLUX2P, 9), (FLUX2M, 9), (FLUX3, 15), (NANO, 14)] {
+    for (model, n) in [
+        (FLUX2P, 9),
+        (FLUX2M, 9),
+        (FLUX3, 15),
+        (FLUX31, 14),
+        (FLUX31F, 14),
+        (NANO, 14),
+    ] {
         let r = ratios(&generate_caps(model));
         assert_eq!(r.len(), n, "{model}: {r:?}");
         assert!(r.iter().all(|x| is_ratio(x)), "{model}");
@@ -304,6 +334,17 @@ fn fr_gen_06_generate_capabilities_per_recorded_row() {
             max: 6240,
             step: 16,
             min_pixels: Some(3_981_312),
+        })
+    );
+    // Seedream 5.5 lists sides of 672–4368, but Scenario caps the output at about 8.3 MP: the
+    // row's `input_px.max` (2880, 2880² ≈ 8.29 MP) caps the schema's max (2026-12-14).
+    assert_eq!(
+        generate_caps(SEEDREAM55).output_size,
+        Some(OutputSize::Wh {
+            min: 672,
+            max: 2880,
+            step: 16,
+            min_pixels: None,
         })
     );
     // Every other wh model has no minimum area.
@@ -326,7 +367,7 @@ fn fr_prv_37_named_size_models_offer_the_mapped_ratios() {
 
 /// FR-PRV-10 drop/ignore rules on the recorded models: FLUX 2 has no `match_input_image`
 /// resolution, GPT 2.6 shows no SVG / GIF / markup inputs, Nano Banana no video, Seedream no
-/// sequential mode, Recraft no `colors`, Tiling no `strength`.
+/// sequential mode, Recraft no `colors`, Tiling no `strength`, FLUX 3.1 no `boundingBoxes`.
 #[test]
 fn fr_prv_10_ignored_inputs_and_dropped_values_on_the_recorded_models() {
     for model in [FLUX2P, FLUX2M] {
@@ -339,7 +380,7 @@ fn fr_prv_10_ignored_inputs_and_dropped_values_on_the_recorded_models() {
         assert_eq!(res.allowed.len(), 4, "{model}");
         assert_eq!(res.default, Some(json!("1 MP")), "{model}");
     }
-    let hidden: [(&str, &[&str]); 6] = [
+    let hidden: [(&str, &[&str]); 8] = [
         (
             FLARE26,
             &[
@@ -356,6 +397,8 @@ fn fr_prv_10_ignored_inputs_and_dropped_values_on_the_recorded_models() {
         (RECRAFT, &["colors"]),
         (TILING, &["strength", "image", "mask"]),
         (KREA, &["imageSize"]),
+        (FLUX31, &["boundingBoxes"]),
+        (FLUX31F, &["boundingBoxes"]),
     ];
     for (model, names) in hidden {
         let c = generate_caps(model);
@@ -406,7 +449,10 @@ fn fr_gen_05_list_models_generate_gives_the_txt2img_models() {
     );
     let edit = list(Operation::EditMasked);
     let edit_ids: Vec<_> = edit.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(edit_ids, [I45, PRECISE, V3B, V3Q, V3T, CHAR, FILL]);
+    assert_eq!(
+        edit_ids,
+        [I45, PRECISE, I46, PRECISE46, V3B, V3Q, V3T, CHAR, FILL]
+    );
     assert_eq!(r.t.remaining(), 0);
     let cached = std::fs::read(r.dir.path().join("cache/provider/models.json")).unwrap();
     let file: serde_json::Value = serde_json::from_slice(&cached).unwrap();

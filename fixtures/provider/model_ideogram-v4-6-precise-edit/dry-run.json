@@ -1,0 +1,359 @@
+{
+  "format_version": 1,
+  "provider": "scenario",
+  "model": "model_ideogram-v4-6-precise-edit",
+  "case": "dry-run",
+  "recorded_on": "2026-12-14",
+  "source": "recorded",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/models/model_ideogram-v4-6-precise-edit"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "model": {
+            "accessRestrictions": 0,
+            "authorId": "<user-1>",
+            "capabilities": [
+              "img2img"
+            ],
+            "collectionIds": [],
+            "complianceMetadata": {
+              "dataProcessingComment": "temporaryRetention",
+              "enterpriseStatus": "Ready",
+              "licenseTerms": "fake://asset/1",
+              "maintainer": "Scenario",
+              "modelProvider": "Ideogram",
+              "subProcessor": "Provider",
+              "subProcessors": [
+                "AWS",
+                "Modal",
+                "Ideogram",
+                "Google"
+              ]
+            },
+            "createdAt": "2026-11-18T06:13:31.961Z",
+            "custom": true,
+            "exampleAssetIds": [
+              "asset_mvctePvZjxgHhQmj8ktgHxGC",
+              "asset_EkZ7nHC7BxNLVnzH4rGRxqH4",
+              "asset_vmNSRJaFNDRWeXB7QfJLmpUV",
+              "asset_C1JtToKhccBR5vc3cCUk1k1F",
+              "asset_YxnbnGQpCavEwhVTJLzjKuNW",
+              "asset_LQbfBWxPeypupTiE74soQdFE",
+              "asset_GZMwCpgsQUHe7Nt8aKGGcuTx",
+              "asset_JYehFXgSBN2yNJsVA63HAyXX",
+              "asset_M9pTYJkUYrsRYGzAgBXN8Ujv",
+              "asset_g42uHCgcwfS3xEMoDxVjo25q"
+            ],
+            "id": "model_ideogram-v4-6-precise-edit",
+            "inputs": [
+              {
+                "costImpact": false,
+                "description": "Describe the edit to apply. Say what must stay unchanged for the strictest result.",
+                "label": "Prompt",
+                "maxLength": 10000,
+                "name": "prompt",
+                "prompt": true,
+                "promptSpark": true,
+                "required": {
+                  "always": true
+                },
+                "type": "string"
+              },
+              {
+                "costImpact": true,
+                "description": "The image to edit, up to 67 megapixels. The output keeps its size, except a whole-image edit over 4096×4096 pixels of area (2048×2048 at Very Low), which comes back scaled down. Images over 2048×2048 pixels of area cost the 4K price, whatever the context window.",
+                "kind": "image",
+                "label": "Image",
+                "name": "image",
+                "parent": true,
+                "required": {
+                  "always": true
+                },
+                "type": "file"
+              },
+              {
+                "costImpact": false,
+                "description": "Optional mask over the image. White marks the region to edit, black the region to keep.",
+                "kind": "image",
+                "label": "Mask",
+                "maskFrom": "image",
+                "name": "mask",
+                "parent": true,
+                "type": "file"
+              },
+              {
+                "costImpact": false,
+                "description": "Optional images that guide the edit (up to 4, or 3 with a mask), such as a pose skeleton or a product to insert.",
+                "kind": "image",
+                "label": "Reference Images",
+                "maxLength": 4,
+                "name": "referenceImages",
+                "parent": true,
+                "type": "file_array"
+              },
+              {
+                "allowedValues": [
+                  "very_low",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "costImpact": true,
+                "default": "medium",
+                "description": "The quality-versus-speed tradeoff. High picks the best of several candidates: slower and costs more.",
+                "group": "Settings",
+                "label": "Quality",
+                "name": "quality",
+                "type": "string"
+              },
+              {
+                "costImpact": true,
+                "default": 1,
+                "description": "How many images to generate (1-8). Each additional image adds to the cost.",
+                "group": "Settings",
+                "label": "Image Count",
+                "max": 8,
+                "min": 1,
+                "name": "numOutputs",
+                "step": 1,
+                "type": "number"
+              },
+              {
+                "costImpact": false,
+                "default": false,
+                "description": "Screens outputs for copyrighted content. Flagged images are withheld. Adds latency.",
+                "group": "Settings",
+                "label": "Copyright Detection",
+                "name": "enableCopyrightDetection",
+                "type": "boolean"
+              },
+              {
+                "allowedValues": [
+                  "",
+                  "auto",
+                  "none"
+                ],
+                "costImpact": false,
+                "default": "",
+                "description": "Where the model edits. Leave empty to let Scenario choose: on images over 4096×4096 pixels of area (2048×2048 at Very Low), a window around the mask, or one located from the prompt. auto forces a fitted window; none edits the whole image, scaled down past that area.",
+                "group": "Settings",
+                "label": "Context Window",
+                "name": "contextWindow",
+                "type": "string"
+              },
+              {
+                "costImpact": false,
+                "description": "A number that locks in the randomness of the edit. Leave blank for a new result each time.",
+                "group": "Settings",
+                "label": "Seed",
+                "max": 2147483647,
+                "min": 0,
+                "name": "seed",
+                "type": "number"
+              }
+            ],
+            "name": "Ideogram 4.6 Precise Edit",
+            "ownerId": "<user-2>",
+            "parameters": {},
+            "privacy": "public",
+            "shortDescription": "Change one thing in an image and get the file back at its own pixel size, up to 67 MP: swap a headline, insert a product, repose from a pose skeleton. Optional mask and guide images.",
+            "source": "other",
+            "status": "trained",
+            "tags": [
+              "Ideogram",
+              "compositing",
+              "image-edit",
+              "masked-edit",
+              "pose-control",
+              "reference-images",
+              "sc:featured",
+              "sc:third-party",
+              "text-in-image"
+            ],
+            "trainingImagePairs": [],
+            "trainingImagesNumber": 0,
+            "trainingProgress": {},
+            "type": "custom",
+            "uiConfig": {
+              "selects": {
+                "contextWindow": {
+                  "auto": "Auto",
+                  "none": "None"
+                },
+                "quality": {
+                  "high": "High",
+                  "low": "Low",
+                  "medium": "Medium",
+                  "very_low": "Very Low"
+                }
+              }
+            },
+            "updatedAt": "2026-12-11T19:11:20.534Z",
+            "userId": "<user-1>"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/assets",
+        "body": {
+          "hide": true,
+          "image": {
+            "fixture": "room-512.png"
+          },
+          "name": "pocket-forge-source.png"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "asset": {
+            "authorId": "<user-3>",
+            "collectionIds": [],
+            "createdAt": "2026-11-08T19:14:00.570Z",
+            "editCapabilities": [
+              "REMOVE_BACKGROUND",
+              "REFINE",
+              "PIXELATE",
+              "PROMPT_EDITING",
+              "UPSCALE",
+              "UPSCALE_360",
+              "DETECTION",
+              "VECTORIZATION",
+              "SEGMENTATION",
+              "REFRAME",
+              "GENERATIVE_FILL"
+            ],
+            "id": "<asset-1>",
+            "kind": "image",
+            "metadata": {
+              "height": 512,
+              "kind": "image",
+              "name": "pocket-forge-source.png",
+              "size": 3031,
+              "type": "uploaded",
+              "width": 512
+            },
+            "mimeType": "image/png",
+            "ownerId": "<user-4>",
+            "privacy": "private",
+            "properties": {
+              "height": 512,
+              "size": 3031,
+              "width": 512
+            },
+            "source": "uploaded",
+            "status": "success",
+            "tags": [],
+            "updatedAt": "2026-11-08T19:14:00.570Z",
+            "url": "fake://asset/2"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/assets",
+        "body": {
+          "hide": true,
+          "image": {
+            "fixture": "disc-512.png"
+          },
+          "name": "pocket-forge-mask.png"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "asset": {
+            "authorId": "<user-3>",
+            "collectionIds": [],
+            "createdAt": "2026-11-08T19:14:12.410Z",
+            "editCapabilities": [
+              "REMOVE_BACKGROUND",
+              "REFINE",
+              "PIXELATE",
+              "PROMPT_EDITING",
+              "UPSCALE",
+              "UPSCALE_360",
+              "DETECTION",
+              "VECTORIZATION",
+              "SEGMENTATION",
+              "REFRAME",
+              "GENERATIVE_FILL"
+            ],
+            "id": "<asset-2>",
+            "kind": "image",
+            "metadata": {
+              "height": 512,
+              "kind": "image",
+              "name": "pocket-forge-mask.png",
+              "size": 2150,
+              "type": "uploaded",
+              "width": 512
+            },
+            "mimeType": "image/png",
+            "ownerId": "<user-4>",
+            "privacy": "private",
+            "properties": {
+              "height": 512,
+              "size": 2150,
+              "width": 512
+            },
+            "source": "uploaded",
+            "status": "success",
+            "tags": [],
+            "updatedAt": "2026-11-08T19:14:12.410Z",
+            "url": "fake://asset/3"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/generate/custom/model_ideogram-v4-6-precise-edit",
+        "query": {
+          "dryRun": "true"
+        },
+        "body": {
+          "image": "<asset-1>",
+          "mask": "<asset-2>",
+          "numOutputs": 1,
+          "prompt": "a mossy flagstone floor",
+          "seed": 1
+        }
+      },
+      "response": {
+        "status": 269,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "costDetails": {
+            "custom-generation": 12
+          },
+          "creativeUnitsCost": 12,
+          "creativeUnitsDiscount": 0
+        }
+      }
+    }
+  ]
+}
