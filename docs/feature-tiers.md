@@ -50,6 +50,7 @@
 | Motion source: provider video model and/or in-app looping layers | ? (KQ-39) | open (KQ-39) |
 | Grid metadata and overlay | B | B |
 | MCP endpoint in the running app so an external agent can iterate on prompts, model choice and settings (#36) | A | A (started now, #66) |
+| In-app updates: Settings shows the version, checks once per launch and installs a newer published version with one click (#70, ADR 0006) | — | **A** (now, #73) |
 | macOS build | C | C |
 | Cards | C | C |
 | Other generation providers | C | C |

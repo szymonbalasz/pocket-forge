@@ -2,7 +2,7 @@
 feature: app-updates
 prefix: UPD
 owner: spec-app-updates
-status: in-review   # unclaimed → claimed → draft → in-review → complete (owner only)
+status: complete   # unclaimed → claimed → draft → in-review → complete (owner only)
 depends_on: [asset-project, region-edit, new-asset-generation, provider, mcp-endpoint, prompt-helper]
 ---
 

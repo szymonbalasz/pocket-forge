@@ -13,4 +13,4 @@ Specs use [_template.md](_template.md) and are written just in time (see [proces
 | [new-asset-generation](new-asset-generation.md) | GEN | 4 (#52, #59) | complete (#60) |
 | [prompt-helper](prompt-helper.md) | PRM | 4 (#58) | complete (#60) |
 | [mcp-endpoint](mcp-endpoint.md) | MCP | 5 (#36, #66) | complete (#68) |
-| [app-updates](app-updates.md) | UPD | post-MVP (#70, #72) | in-review |
+| [app-updates](app-updates.md) | UPD | post-MVP (#70, #72) | complete (#73) |

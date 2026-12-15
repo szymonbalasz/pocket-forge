@@ -87,3 +87,5 @@
 | **Tool** | One operation the MCP endpoint offers an agent, mapped onto one or more core commands. |
 | **Bridge** | The app exe started by the agent's client with `--mcp-stdio`; it forwards tool calls to the running app (ADR 0005). |
 | **Endpoint file** | `<data-dir>/mcp-endpoint.json`: the running app's loopback port and per-launch token, read by the bridge (ADR 0005). |
+| **Update** | A newer app version, installed from Settings with *Install & restart* (#70, [ADR 0006](architecture/adr/0006-app-updates.md)). |
+| **Published version** | A signed macOS build that CI put on GitHub for the updater to find (`0.1.<run number>`). Not the same as a *release build*, which is any optimised local or CI build. |
