@@ -29,6 +29,7 @@ import {
   type Spend,
 } from '../../api';
 import { generateTab, NEW_IMAGE_TAB, REGION_TAB } from '../../shared/generateTabs';
+import { reportJobRequested } from '../../shared/jobsRequested';
 import {
   folderMoved,
   isFolderMovedError,
@@ -218,6 +219,11 @@ const listeners = new Set<() => void>();
 function set(patch: Partial<RgnState> | ((s: RgnState) => Partial<RgnState>)): void {
   const p = typeof patch === 'function' ? patch(state) : patch;
   state = { ...state, ...p };
+  // FR-UPD-09: Install & restart waits while a job is mid-submit.
+  reportJobRequested(
+    'rgn',
+    state.submitting || Object.values(state.live).some((j) => j.state === 'requested'),
+  );
   for (const l of listeners) l();
 }
 
@@ -1237,6 +1243,7 @@ export const rgn = {
     for (const k of Object.keys(tokens)) nextToken(k);
     if (state.projectId) editorBridge.setCandidates(null);
     state = { ...initial, maskPainted: state.maskPainted }; // EDT's, not the project's
+    reportJobRequested('rgn', false);
     for (const l of listeners) l();
   },
 

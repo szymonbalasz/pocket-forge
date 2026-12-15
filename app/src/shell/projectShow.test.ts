@@ -6,6 +6,7 @@ import { prjMock, samplePrjSeed } from '../api/mocks/prj';
 import { installTestCore } from '../api/mocks/testCore';
 import { holdWindow, resetDialogHolds, windowHeld } from '../shared/dialogs';
 import { projectStore, type CloseGuard } from '../store/project';
+import { guardedClose } from './appClose';
 import { installProjectShow, SHOW_TIMEOUT_MS } from './projectShow';
 
 const core = installTestCore();
@@ -159,4 +160,19 @@ test('FR-PRJ-62 a request still waiting after 30 s is dropped (the core answered
   await vi.advanceTimersByTimeAsync(10);
   expect(answers()).toEqual([]);
   expect(projectStore.get().project!.name).toBe('Crypt');
+});
+
+test('FR-UPD-09 a show request after the update passed its guards is refused owner_cancelled', async () => {
+  let finished!: () => void;
+  const run = guardedClose(() => new Promise<void>((r) => (finished = r)));
+  await settle();
+  expect(projectStore.get().project).toBeNull();
+  core.emit('project:show-requested', { request_id: 'q-upd', path: HARBOUR });
+  await settle();
+  expect(answers()).toEqual([
+    { request_id: 'q-upd', outcome: 'refused', reason: 'owner_cancelled' },
+  ]);
+  expect(projectStore.get().project).toBeNull();
+  finished();
+  await run;
 });

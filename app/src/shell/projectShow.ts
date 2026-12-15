@@ -7,6 +7,7 @@
 import { api, onEvent, type ShowAnswer } from '../api';
 import { dialogOpen, holdWindow, subscribeDialogs, windowHeld } from '../shared/dialogs';
 import { projectStore, type ShowResult } from '../store/project';
+import { closingDown } from './appClose';
 
 /** The core's wait (FR-PRJ-62). */
 export const SHOW_TIMEOUT_MS = 30_000;
@@ -52,6 +53,16 @@ function drop(requestId: string): void {
 /** Starts the oldest request once the window is free. */
 function next(): void {
   if (running) return;
+  if (closingDown() && queue.length > 0) {
+    // FR-UPD-09: the update's guards passed and it is installing: nothing opens any more.
+    for (const w of queue) {
+      clearTimeout(w.timer);
+      refuse(w.request_id);
+    }
+    queue = [];
+    sync();
+    return;
+  }
   const head = queue[0];
   if (!head) return;
   if (dialogOpen() || windowHeld(SHOW_HOLD)) return;
@@ -98,8 +109,17 @@ function sync(): void {
   next();
 }
 
+/** FR-UPD-09: an agent request after the update's guards passed: `owner_cancelled`. */
+function refuse(requestId: string): void {
+  void answer({ request_id: requestId, outcome: 'refused', reason: 'owner_cancelled' });
+}
+
 function push(requestId: string, path: string): void {
   if (queue.some((w) => w.request_id === requestId)) return;
+  if (closingDown()) {
+    refuse(requestId);
+    return;
+  }
   // The core stops waiting 30 s after the request: one still queued then is dropped.
   const timer = setTimeout(() => drop(requestId), SHOW_TIMEOUT_MS);
   queue = [

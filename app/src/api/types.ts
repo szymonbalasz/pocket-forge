@@ -14,7 +14,12 @@ export interface SettingsWarning {
 }
 
 export interface AppInfo {
+  /** FR-UPD-01: the build's version (`0.1.N` from CI, `0.1.0` locally). */
   version: string;
+  /** FR-UPD-01: the build's short commit; null in a local build. */
+  commit?: string | null;
+  /** FR-UPD-02: this build checks for updates (release builds on macOS only). */
+  updates?: boolean;
   provider_mode: 'fake' | 'scenario';
   data_dir: string;
   library_overridden: boolean;
@@ -894,10 +899,27 @@ export interface Commands {
 
 export type CommandName = keyof Commands;
 
+/** `app_update_check` (FR-UPD-04). */
+export type UpdateCheck =
+  | { status: 'up_to_date'; current: string }
+  | { status: 'available'; current: string; version: string; notes: string | null };
+
+/** FR-UPD-06 error codes of the two update commands. */
+export type UpdateErrorCode =
+  | 'disabled'
+  | 'offline'
+  | 'no_release'
+  | 'bad_release'
+  | 'bad_signature'
+  | 'not_available'
+  | 'install_failed';
+
 /** Core events (name → payload). Append new events. */
 export interface Events {
   /** R101: the window X or an app quit; the UI closes the project through its guards first. */
   'app:close-requested': null;
+  /** FR-UPD-07: the update download (at most every 100 ms). */
+  'app:update-progress': { downloaded: number; total: number | null };
   /** FR-PRJ-60: the core always sends `head_revision`; the window reloads its snapshot when it
    *  isn't the one it holds (MCP slice 5). Optional here only for older test emitters. */
   'project:committed': { seq: number; head_revision?: string };
