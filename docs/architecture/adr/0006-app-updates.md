@@ -1,6 +1,6 @@
-# ADR (proposed): App updates and the release channel
+# ADR 0006: App updates and the release channel
 
-> Status: **proposed** 2026-12-15. The owner's picks are in #70. Input: [ADR 0002](0002-desktop-stack.md), [ADR 0005](0005-mcp-transport.md) and the `spike/updater` spike (branch not merged; its evidence is kept outside the repo).
+> Status: **accepted** 2026-12-15 (#71). The owner's picks are in #70. Input: [ADR 0002](0002-desktop-stack.md), [ADR 0005](0005-mcp-transport.md) and the `spike/updater` spike (branch not merged; its evidence is kept outside the repo).
 
 ## Context
 
@@ -15,7 +15,7 @@
 | **A. `tauri-plugin-updater` + GitHub Releases built by CI** | Official Tauri plugin. Updates are signature-checked (minisign). Nothing is built on the owner's Mac. | New dependency. The releases are public. |
 | B. A button that runs a local build script | No CI or release work | Puts one machine's build setup inside the product, and every update is a 4-minute local build. |
 
-## Decision (proposed)
+## Decision
 
 **Option A.**
 
