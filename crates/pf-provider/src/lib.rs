@@ -28,7 +28,7 @@ mod types;
 
 use std::future::Future;
 
-pub use credentials::{CredentialStore, KeyringStore, MemoryStore, StoreUnavailable};
+pub use credentials::{CachedStore, CredentialStore, KeyringStore, MemoryStore, StoreUnavailable};
 pub use error::ProviderError;
 pub use evaluate::{ControlError, ControlErrorCode, EffectiveControl, Evaluation};
 pub use poll::{long_running, poll_delay};

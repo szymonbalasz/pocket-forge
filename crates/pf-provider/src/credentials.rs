@@ -175,6 +175,57 @@ impl CredentialStore for MemoryStore {
     }
 }
 
+/// Reads the inner store at most once per launch (FR-PRV-40). An ad-hoc signed macOS build
+/// prompts on each Keychain read of an item another build wrote (#70), so the app keeps the
+/// first successful `load()` (`Some` or `None`). `save` and `clear` write through and keep the
+/// cache in step. Errors are never cached, so after a Deny the next read asks again. The lock
+/// is held across the inner call: two concurrent first reads give one prompt, not two.
+pub struct CachedStore<S> {
+    inner: S,
+    /// `None` = not read yet; `Some(c)` = what the store holds.
+    cache: Mutex<Option<Option<Credentials>>>,
+}
+
+impl<S: CredentialStore> CachedStore<S> {
+    /// Wraps `inner` without reading it.
+    pub fn new(inner: S) -> Self {
+        CachedStore {
+            inner,
+            cache: Mutex::new(None),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Option<Credentials>>> {
+        self.cache.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl<S: CredentialStore> CredentialStore for CachedStore<S> {
+    fn load(&self) -> Result<Option<Credentials>, StoreUnavailable> {
+        let mut cache = self.lock();
+        if let Some(c) = cache.as_ref() {
+            return Ok(c.clone());
+        }
+        let c = self.inner.load()?;
+        *cache = Some(c.clone());
+        Ok(c)
+    }
+
+    fn save(&self, credentials: &Credentials) -> Result<(), StoreUnavailable> {
+        let mut cache = self.lock();
+        self.inner.save(credentials)?;
+        *cache = Some(Some(credentials.clone()));
+        Ok(())
+    }
+
+    fn clear(&self) -> Result<(), StoreUnavailable> {
+        let mut cache = self.lock();
+        self.inner.clear()?;
+        *cache = Some(None);
+        Ok(())
+    }
+}
+
 impl<T: CredentialStore + ?Sized> CredentialStore for std::sync::Arc<T> {
     fn load(&self) -> Result<Option<Credentials>, StoreUnavailable> {
         (**self).load()
@@ -212,6 +263,117 @@ mod tests {
         assert_eq!(s.load().unwrap(), None);
         s.unavailable.store(true, Ordering::Relaxed);
         assert!(s.load().is_err());
+    }
+
+    /// A memory store that counts calls to the inner store.
+    #[derive(Default)]
+    struct Counting {
+        store: MemoryStore,
+        loads: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Counting {
+        fn loads(&self) -> usize {
+            self.loads.load(Ordering::Relaxed)
+        }
+    }
+
+    impl CredentialStore for Counting {
+        fn load(&self) -> Result<Option<Credentials>, StoreUnavailable> {
+            self.loads.fetch_add(1, Ordering::Relaxed);
+            self.store.load()
+        }
+        fn save(&self, credentials: &Credentials) -> Result<(), StoreUnavailable> {
+            self.store.save(credentials)
+        }
+        fn clear(&self) -> Result<(), StoreUnavailable> {
+            self.store.clear()
+        }
+    }
+
+    fn cached(inner: Counting) -> CachedStore<Counting> {
+        CachedStore::new(inner)
+    }
+
+    #[test]
+    fn fr_prv_40_many_loads_read_the_store_once() {
+        let c = Credentials::new("k1234", "s");
+        let s = cached(Counting {
+            store: MemoryStore::with(&c),
+            ..Counting::default()
+        });
+        assert_eq!(s.inner.loads(), 0, "wrapping doesn't read the store");
+        for _ in 0..5 {
+            assert_eq!(s.load().unwrap(), Some(c.clone()));
+        }
+        assert_eq!(s.inner.loads(), 1);
+    }
+
+    #[test]
+    fn fr_prv_40_an_empty_store_is_cached_too() {
+        let s = cached(Counting::default());
+        assert_eq!(s.load().unwrap(), None);
+        assert_eq!(s.load().unwrap(), None);
+        assert_eq!(s.inner.loads(), 1);
+    }
+
+    #[test]
+    fn fr_prv_40_save_then_load_returns_the_new_value_without_a_read() {
+        let s = cached(Counting::default());
+        let c = Credentials::new("new-key-9876", "s2");
+        s.save(&c).unwrap();
+        assert_eq!(s.load().unwrap(), Some(c.clone()));
+        assert_eq!(s.inner.loads(), 0);
+        assert_eq!(s.inner.store.load().unwrap(), Some(c), "written through");
+
+        // After an earlier read, a save replaces the cached value.
+        let s = cached(Counting {
+            store: MemoryStore::with(&Credentials::new("old-key-0001", "s")),
+            ..Counting::default()
+        });
+        s.load().unwrap();
+        let c = Credentials::new("new-key-0002", "s");
+        s.save(&c).unwrap();
+        assert_eq!(s.load().unwrap(), Some(c));
+        assert_eq!(s.inner.loads(), 1);
+    }
+
+    #[test]
+    fn fr_prv_40_clear_then_load_returns_none_without_a_read() {
+        let s = cached(Counting {
+            store: MemoryStore::with(&Credentials::new("k1234", "s")),
+            ..Counting::default()
+        });
+        s.load().unwrap();
+        s.clear().unwrap();
+        assert_eq!(s.load().unwrap(), None);
+        assert_eq!(s.inner.loads(), 1);
+        assert_eq!(s.inner.store.load().unwrap(), None, "deleted through");
+    }
+
+    #[test]
+    fn fr_prv_40_errors_are_not_cached() {
+        let c = Credentials::new("k1234", "s");
+        let s = cached(Counting {
+            store: MemoryStore::with(&c),
+            ..Counting::default()
+        });
+        s.inner.store.unavailable.store(true, Ordering::Relaxed);
+        assert!(s.load().is_err());
+        assert!(s.load().is_err(), "a Deny is asked again");
+        assert_eq!(s.inner.loads(), 2);
+
+        s.inner.store.unavailable.store(false, Ordering::Relaxed);
+        assert_eq!(s.load().unwrap(), Some(c.clone()));
+        assert_eq!(s.load().unwrap(), Some(c.clone()));
+        assert_eq!(s.inner.loads(), 3);
+
+        // A failed save or clear leaves the cache as it was.
+        s.inner.store.unavailable.store(true, Ordering::Relaxed);
+        assert!(s.save(&Credentials::new("other-key-1", "x")).is_err());
+        assert!(s.clear().is_err());
+        assert_eq!(s.load().unwrap(), Some(c));
+        assert_eq!(s.inner.loads(), 3);
     }
 
     /// The real OS store with a throwaway target (spec §13 integration; CI runs it on Windows
