@@ -1,0 +1,475 @@
+{
+  "format_version": 1,
+  "provider": "scenario",
+  "model": "model_ideogram-v4-6",
+  "case": "dry-run",
+  "recorded_on": "2026-12-14",
+  "source": "recorded",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/models/model_ideogram-v4-6"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "model": {
+            "accessRestrictions": 0,
+            "authorId": "<user-1>",
+            "capabilities": [
+              "txt2img",
+              "img2img"
+            ],
+            "collectionIds": [],
+            "complianceMetadata": {
+              "dataProcessingComment": "temporaryRetention",
+              "enterpriseStatus": "Ready",
+              "licenseTerms": "fake://asset/1",
+              "maintainer": "Scenario",
+              "modelProvider": "Ideogram",
+              "subProcessor": "Provider",
+              "subProcessors": [
+                "AWS",
+                "Modal",
+                "Ideogram"
+              ]
+            },
+            "createdAt": "2026-11-18T06:13:19.191Z",
+            "custom": true,
+            "exampleAssetIds": [
+              "asset_eieH4FJL97JBieXrhet7B5SP",
+              "asset_Qzag189rfWxmnBt4pGW5hJqa",
+              "asset_P9D26GWJKpWqKb5q98mf5cNB",
+              "asset_n8HDFJBpTSTicr2vJiNnkvbC",
+              "asset_UcByEoD9zfzRAQ9gnqrgBYi2",
+              "asset_p9PSFqWRZeegoN5B5xQEBhjs",
+              "asset_Y3mUMq74kq3dZ4AKGUVRt1hS",
+              "asset_uPcVWBMhy9xwZVCReTmQLR92",
+              "asset_1SQn5zv5mgU2pjyXHjGKYnJR",
+              "asset_jS9gUzr5wkgdkZZoDg5VTeo2",
+              "asset_bfkp5rxNws2Tct1Dq2PDUqbm",
+              "asset_WX546CUqbHA9CQwdqWnWeKQ1",
+              "asset_TcdzEyfetntkbhuoCVLSFUnP",
+              "asset_8xkyRT95iXbExc6KXmJxjced",
+              "asset_RLKB7QUqkxEAyYpfx5AYAFd5",
+              "asset_Pap5aEwCh9jLYmovjiUdrSJu",
+              "asset_NVqhBz1xiUJLCPWW6M78D2WV",
+              "asset_p8NH12NmTu6b6oh87dKEPSXd",
+              "asset_9rzXKq94ygvgGZpi167s7Bar",
+              "asset_73oLLEDQ9jibv14yeUyiWqpu",
+              "asset_6qPXaPczB2n9uoFetAogzkhu",
+              "asset_uyXJ8aMUJBW65v5kYxhZJpJr",
+              "asset_q45A3DbpStJdLEDq8JrVtmaX",
+              "asset_ohxVbyMStPaQ8TbjJiXuzfxX",
+              "asset_oocVEqebRCMtyvzg2ag5XV43",
+              "asset_bjiYuzyWttihadi1JWApWMPT",
+              "asset_X6gxFC5h9MMBaW33RXVydzYJ",
+              "asset_yuA2KMziLAaDLvug7XVDtoTP",
+              "asset_7GHeaKNwqX9PVXMSZeM2MexV",
+              "asset_FGwJp1EH7Rnjd9B6ZYFmWGBs",
+              "asset_TKnmDEqVMMMFSWcdVoqaiawb",
+              "asset_jpQyaAzjzerhC25obEeNWqz1",
+              "asset_hxawRYavtd5YX2ttHimEDiKZ",
+              "asset_5Ahb7wjQJfxPTcK8bhiaPB3v",
+              "asset_mc3jd465hasYovoazt4PeK8y",
+              "asset_LZttaHZE41RTtfWvx62cFZ9W",
+              "asset_tArTzcMPW6nNkr6A3DFYnKvR",
+              "asset_gagu2cR73haK5yihegptcfAx",
+              "asset_tR2ZB92oXfp4txKQhn6ymhkB",
+              "asset_RuDS3mBvgQUxy6HGVk9XaTaS",
+              "asset_tTNenbHBG6mRhRVeEXFSct4E",
+              "asset_zE4ZmB4aVnVQb7RVrDoay4WR",
+              "asset_H28UxsEJz5oMAUfykYuhfc2d",
+              "asset_oxvYCzQSZvQQu8P5ARt6jmuD",
+              "asset_1t5Vj4ZxT2N2618i79QT7G85",
+              "asset_zEUoVnqJjfrBkBAhz5pvBDwK",
+              "asset_Wg4tY7WLpjy6B1bsbx8jyNEb",
+              "asset_wERHK7UNETFax7sDHwCYCix8",
+              "asset_AfZTTB3MPtbhP1oq9UshLGhb",
+              "asset_P5vqEB3SZhjadvsbtNUNAxg8",
+              "asset_HTaWSo1QJS7mkP3DgWiu4z5U",
+              "asset_1qFrB5i6fZ1EoP5uyrE1HvEP",
+              "asset_sNSq4nMwqUvy2GQtpXWMysow",
+              "asset_3897BUsRE5Lha6m4967iJdFP",
+              "asset_tY1xJSnTyE5U82uLm2hwzgpE",
+              "asset_4huAJQ4oaR3LfCEXuPJPeeYJ",
+              "asset_YevYECGhkLikxP34a1q83t3C",
+              "asset_4usoejFSqXMsPWNChSJa1vdu",
+              "asset_Vc2rwXESnzwS23dXSLXZCTTX",
+              "asset_7MfFUPhdJAAAuWbS8ws4WHh1",
+              "asset_zxiYmhsBKgenQQ4cUEtKUX9k"
+            ],
+            "id": "model_ideogram-v4-6",
+            "inputs": [
+              {
+                "costImpact": false,
+                "description": "Describe the image you want to generate, or the edit to apply, including any text that should appear in it. Refer to input images by position: image 1 is the source, image 2 the first reference, and so on.",
+                "label": "Prompt",
+                "maxLength": 10000,
+                "name": "prompt",
+                "prompt": true,
+                "promptSpark": true,
+                "required": {
+                  "always": true
+                },
+                "type": "string"
+              },
+              {
+                "costImpact": true,
+                "description": "Optional images to edit (up to 5, or 4 with a mask). The first is the source image to edit, the others are references. Leave empty to create from your prompt alone.",
+                "kind": "image",
+                "label": "Reference Images",
+                "maxLength": 5,
+                "name": "referenceImages",
+                "parent": true,
+                "type": "file_array"
+              },
+              {
+                "costImpact": true,
+                "description": "Optional mask over the first reference image. White marks the region to edit, black the region to keep. Requires Aspect Ratio to stay on Auto.",
+                "kind": "image",
+                "label": "Mask",
+                "maskFrom": "referenceImages",
+                "name": "mask",
+                "parent": true,
+                "type": "file"
+              },
+              {
+                "allowedValues": [
+                  "auto",
+                  "source",
+                  "3:1",
+                  "8:3",
+                  "23:9",
+                  "22:9",
+                  "12:5",
+                  "2:1",
+                  "16:9",
+                  "8:5",
+                  "3:2",
+                  "4:3",
+                  "5:4",
+                  "1:1",
+                  "4:5",
+                  "3:4",
+                  "2:3",
+                  "5:8",
+                  "9:16",
+                  "1:2",
+                  "5:12",
+                  "9:22",
+                  "9:23",
+                  "3:8",
+                  "1:3"
+                ],
+                "costImpact": true,
+                "default": "auto",
+                "description": "The shape of the image. Auto lets the model choose from the prompt and images; Source keeps the first reference image's shape. Source, or a mask, keeps a first reference image over 2048×2048 pixels of area at its size, at the 4K price.",
+                "group": "Settings",
+                "label": "Aspect Ratio",
+                "name": "aspectRatio",
+                "type": "string"
+              },
+              {
+                "allowedValues": [
+                  "1K",
+                  "2K",
+                  "4K"
+                ],
+                "costImpact": true,
+                "default": "2K",
+                "description": "The output resolution when an explicit aspect ratio is set. 1K exists only for 1:1, 4:5, 3:4, 2:3, 5:8, 9:16, 1:2 and their landscape counterparts. 4K doubles the 2K size, costs more and is not available at Very Low quality.",
+                "group": "Settings",
+                "label": "Resolution",
+                "name": "resolution",
+                "type": "string"
+              },
+              {
+                "allowedValues": [
+                  "very_low",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "costImpact": true,
+                "default": "medium",
+                "description": "The quality-versus-speed tradeoff. Higher quality takes longer and costs more. Very Low stays at 2K.",
+                "group": "Settings",
+                "label": "Quality",
+                "name": "quality",
+                "type": "string"
+              },
+              {
+                "allowedValues": [
+                  "auto",
+                  "on",
+                  "off"
+                ],
+                "costImpact": false,
+                "default": "auto",
+                "description": "Whether the model enriches your prompt before generating. Applies to text-to-image only: edits are always turned into structured instructions.",
+                "group": "Settings",
+                "label": "Magic Prompt",
+                "name": "magicPrompt",
+                "type": "string"
+              },
+              {
+                "allowedValues": [
+                  "auto",
+                  "transparent",
+                  "opaque"
+                ],
+                "costImpact": false,
+                "default": "auto",
+                "description": "Transparent returns images with an alpha channel, Opaque a solid background, Auto lets the model decide.",
+                "group": "Settings",
+                "label": "Background",
+                "name": "background",
+                "type": "string"
+              },
+              {
+                "costImpact": true,
+                "default": 1,
+                "description": "How many images to generate (1-8). Each additional image adds to the cost.",
+                "group": "Settings",
+                "label": "Image Count",
+                "max": 8,
+                "min": 1,
+                "name": "numOutputs",
+                "step": 1,
+                "type": "number"
+              },
+              {
+                "costImpact": false,
+                "default": false,
+                "description": "Screens outputs for copyrighted content. Flagged images are withheld. Adds latency.",
+                "group": "Settings",
+                "label": "Copyright Detection",
+                "name": "enableCopyrightDetection",
+                "type": "boolean"
+              },
+              {
+                "costImpact": false,
+                "description": "A number that locks in the randomness of the generation. Leave blank for a new result each time.",
+                "group": "Settings",
+                "label": "Seed",
+                "max": 2147483647,
+                "min": 0,
+                "name": "seed",
+                "type": "number"
+              }
+            ],
+            "name": "Ideogram 4.6",
+            "ownerId": "<user-2>",
+            "parameters": {},
+            "privacy": "public",
+            "shortDescription": "Posters, ads and thumbnails with exact headline text, scenes built from up to 5 reference images, and edits by prompt or mask. Transparent PNG, up to 4K.",
+            "source": "other",
+            "status": "trained",
+            "tags": [
+              "4k",
+              "Ideogram",
+              "image-edit",
+              "masked-edit",
+              "reference-images",
+              "sc:featured",
+              "sc:third-party",
+              "text-in-image",
+              "transparent-png"
+            ],
+            "trainingImagePairs": [],
+            "trainingImagesNumber": 0,
+            "trainingProgress": {},
+            "type": "custom",
+            "uiConfig": {
+              "selects": {
+                "aspectRatio": {
+                  "auto": "Auto",
+                  "source": "Match Source"
+                },
+                "background": {
+                  "auto": "Auto",
+                  "opaque": "Opaque",
+                  "transparent": "Transparent"
+                },
+                "magicPrompt": {
+                  "auto": "Auto",
+                  "off": "Off",
+                  "on": "On"
+                },
+                "quality": {
+                  "high": "High",
+                  "low": "Low",
+                  "medium": "Medium",
+                  "very_low": "Very Low"
+                }
+              }
+            },
+            "updatedAt": "2026-12-11T01:25:25.249Z",
+            "userId": "<user-1>"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/assets",
+        "body": {
+          "hide": true,
+          "image": {
+            "fixture": "room-512.png"
+          },
+          "name": "pocket-forge-source.png"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "asset": {
+            "authorId": "<user-3>",
+            "collectionIds": [],
+            "createdAt": "2026-11-08T19:14:00.570Z",
+            "editCapabilities": [
+              "REMOVE_BACKGROUND",
+              "REFINE",
+              "PIXELATE",
+              "PROMPT_EDITING",
+              "UPSCALE",
+              "UPSCALE_360",
+              "DETECTION",
+              "VECTORIZATION",
+              "SEGMENTATION",
+              "REFRAME",
+              "GENERATIVE_FILL"
+            ],
+            "id": "<asset-1>",
+            "kind": "image",
+            "metadata": {
+              "height": 512,
+              "kind": "image",
+              "name": "pocket-forge-source.png",
+              "size": 3031,
+              "type": "uploaded",
+              "width": 512
+            },
+            "mimeType": "image/png",
+            "ownerId": "<user-4>",
+            "privacy": "private",
+            "properties": {
+              "height": 512,
+              "size": 3031,
+              "width": 512
+            },
+            "source": "uploaded",
+            "status": "success",
+            "tags": [],
+            "updatedAt": "2026-11-08T19:14:00.570Z",
+            "url": "fake://asset/2"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/assets",
+        "body": {
+          "hide": true,
+          "image": {
+            "fixture": "disc-512.png"
+          },
+          "name": "pocket-forge-mask.png"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "asset": {
+            "authorId": "<user-3>",
+            "collectionIds": [],
+            "createdAt": "2026-11-08T19:14:12.410Z",
+            "editCapabilities": [
+              "REMOVE_BACKGROUND",
+              "REFINE",
+              "PIXELATE",
+              "PROMPT_EDITING",
+              "UPSCALE",
+              "UPSCALE_360",
+              "DETECTION",
+              "VECTORIZATION",
+              "SEGMENTATION",
+              "REFRAME",
+              "GENERATIVE_FILL"
+            ],
+            "id": "<asset-2>",
+            "kind": "image",
+            "metadata": {
+              "height": 512,
+              "kind": "image",
+              "name": "pocket-forge-mask.png",
+              "size": 2150,
+              "type": "uploaded",
+              "width": 512
+            },
+            "mimeType": "image/png",
+            "ownerId": "<user-4>",
+            "privacy": "private",
+            "properties": {
+              "height": 512,
+              "size": 2150,
+              "width": 512
+            },
+            "source": "uploaded",
+            "status": "success",
+            "tags": [],
+            "updatedAt": "2026-11-08T19:14:12.410Z",
+            "url": "fake://asset/3"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/generate/custom/model_ideogram-v4-6",
+        "query": {
+          "dryRun": "true"
+        },
+        "body": {
+          "aspectRatio": "auto",
+          "mask": "<asset-2>",
+          "numOutputs": 1,
+          "prompt": "a mossy flagstone floor",
+          "referenceImages": [
+            "<asset-1>"
+          ],
+          "seed": 1
+        }
+      },
+      "response": {
+        "status": 269,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "costDetails": {
+            "custom-generation": 12
+          },
+          "creativeUnitsCost": 12,
+          "creativeUnitsDiscount": 0
+        }
+      }
+    }
+  ]
+}

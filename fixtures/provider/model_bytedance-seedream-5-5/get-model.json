@@ -1,0 +1,361 @@
+{
+  "format_version": 1,
+  "provider": "scenario",
+  "model": "model_bytedance-seedream-5-5",
+  "case": "get-model",
+  "recorded_on": "2026-12-14",
+  "source": "recorded",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/models/model_bytedance-seedream-5-5"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "model": {
+            "accessRestrictions": 0,
+            "authorId": "<user-1>",
+            "capabilities": [
+              "txt2img",
+              "img2img"
+            ],
+            "collectionIds": [],
+            "complianceMetadata": {
+              "dataProcessingComment": "temporaryRetention",
+              "enterpriseStatus": "Ready",
+              "licenseTerms": "fake://asset/1",
+              "maintainer": "Scenario",
+              "modelProvider": "Bytedance",
+              "subProcessor": "Provider",
+              "subProcessors": [
+                "AWS",
+                "Modal",
+                "Bytedance"
+              ]
+            },
+            "createdAt": "2026-11-09T16:35:00.740Z",
+            "custom": true,
+            "exampleAssetIds": [
+              "asset_RN3caqNFLtpEMbmdD3ASWZdx",
+              "asset_nVp4dGtStTjPYQHu1Z6eFctD",
+              "asset_nCT5Qcqj4sm867TdBY7J94Mx",
+              "asset_KBDARRyJw8cJ4bAPoP1TdhAm",
+              "asset_aDpjwW24z6g9fDGnUNxnXXsC",
+              "asset_6kD9P1g29QxkGXQQbrqLMA9g",
+              "asset_xrwqfA3d4WTy2dHi9YHQk5ow",
+              "asset_N9zdYuuwJYomqSXvYB8SRmYU",
+              "asset_pyvdXdQ9zxSSpyfbyuKfxm3D",
+              "asset_qcGLTB4EY8DRUdojpqUQ5VzP",
+              "asset_p6WTghZo9nnLoqNxPBPN9usV",
+              "asset_uJ8t8hDoJ5NtTVnjoBnrFnEc",
+              "asset_u93UC2vDPcR1zVGj7CAc2h4x",
+              "asset_7nga6r2EfRXJgTXk9sDQgSk3",
+              "asset_boqJ3qUTYKywJke8JBKR8F6C",
+              "asset_zLKfRKUenh8CEXXYhPSo9zye",
+              "asset_Ko76LfGXue6UgX4dDZzu9z2N",
+              "asset_V9QWabJvi8rSHMNZJ51uJmU3",
+              "asset_W2QzBjeBBRKxg6yjH2NnWhdf",
+              "asset_rbW484ffaJfC4xMEuuZcs6qg",
+              "asset_tGm65KJGSUGrLR751cxvA8Tf",
+              "asset_wT1pcpPNg7HmU7uqXifqL2Mp",
+              "asset_9ruG9Jq8sGm28ciWKLWKnpXr",
+              "asset_MPm5h6eqJhSVnwxTcs8WDdWW",
+              "asset_gA3p43GcyxPnu1YRN3jJNxTm",
+              "asset_sPW7sTTFtqQfGy54JkEpmb4o",
+              "asset_XDkfvD8Gn6YCUjv528CJtc4Q",
+              "asset_etTDWLdimhHngNYp7BZcmJK9",
+              "asset_MtxXkXNFj9ZAPmRXXRpE7QiJ",
+              "asset_mPFnZVGccXYEALWUXJKv3qfc",
+              "asset_M6zRgj8KniedS98cnu5BsG8o",
+              "asset_WULDPH8AnvB6g8SmYsHKo8x5",
+              "asset_doMSyUAyS3yp44WcvqRWxPb9",
+              "asset_KcJxcBfQPTfTDn4q8p8yFR5b",
+              "asset_UacQQ3Kxq4z1iQxXAyR3HSnQ",
+              "asset_eP61ta6BAF57LPgbp5BmzTwa",
+              "asset_cEWQwsUny3sjtaQZYK6fuVEk",
+              "asset_6WAjg6d8uxp7Jt6sEQPy3bAs",
+              "asset_KLExiEEABFEEhJuYuYSsGQij",
+              "asset_scbptM6oys2RFaVhenG9Sj6B"
+            ],
+            "id": "model_bytedance-seedream-5-5",
+            "inputs": [
+              {
+                "costImpact": false,
+                "description": "Describe the image you want to create, including any text that should appear in it.",
+                "label": "Prompt",
+                "maxLength": 3500,
+                "name": "prompt",
+                "prompt": true,
+                "promptSpark": true,
+                "required": {
+                  "always": true
+                },
+                "type": "string"
+              },
+              {
+                "costImpact": true,
+                "description": "Optional images to generate from or edit (up to 10). Leave empty to create from your prompt alone.",
+                "kind": "image",
+                "label": "Reference Images",
+                "maxLength": 10,
+                "maxSize": 31457280,
+                "name": "referenceImages",
+                "parent": true,
+                "type": "file_array"
+              },
+              {
+                "costImpact": true,
+                "default": 2048,
+                "description": "The exact width of the image in pixels (672-4368), up to about 8.3 million pixels in total. Used only when Resolution is set to Custom.",
+                "group": "Settings",
+                "label": "Width",
+                "max": 4368,
+                "min": 672,
+                "name": "width",
+                "step": 16,
+                "type": "number"
+              },
+              {
+                "costImpact": true,
+                "default": 2048,
+                "description": "The exact height of the image in pixels (672-4368), up to about 8.3 million pixels in total. Used only when Resolution is set to Custom.",
+                "group": "Settings",
+                "label": "Height",
+                "max": 4368,
+                "min": 672,
+                "name": "height",
+                "step": 16,
+                "type": "number"
+              },
+              {
+                "allowedValues": [
+                  "auto",
+                  "opaque",
+                  "transparent"
+                ],
+                "costImpact": false,
+                "default": "auto",
+                "description": "Whether the output has a transparent background. Auto lets the model decide from your prompt. Transparent requires the PNG output format.",
+                "group": "Settings",
+                "label": "Background",
+                "name": "background",
+                "type": "string"
+              }
+            ],
+            "name": "Seedream 5.5",
+            "ownerId": "<user-2>",
+            "parameters": {},
+            "privacy": "public",
+            "shortDescription": "Make images from text, or edit, restyle and combine up to 10 reference images. Renders exact text and can return a transparent PNG. Up to 4368 px per side.",
+            "source": "other",
+            "status": "trained",
+            "tags": [
+              "Bytedance",
+              "Seedream",
+              "compositing",
+              "image-edit",
+              "reference-images",
+              "restyle",
+              "sc:featured",
+              "sc:third-party",
+              "text-in-image",
+              "transparent-png"
+            ],
+            "trainingImagePairs": [],
+            "trainingImagesNumber": 0,
+            "trainingProgress": {},
+            "type": "custom",
+            "uiConfig": {
+              "resolutionComponent": {
+                "heightInput": "height",
+                "label": "Dimensions",
+                "presets": [
+                  {
+                    "height": 1872,
+                    "label": "3K 4368x1872 (21:9)",
+                    "width": 4368
+                  },
+                  {
+                    "height": 2160,
+                    "label": "3K 3840x2160 (16:9)",
+                    "width": 3840
+                  },
+                  {
+                    "height": 2336,
+                    "label": "3K 3504x2336 (3:2)",
+                    "width": 3504
+                  },
+                  {
+                    "height": 2448,
+                    "label": "3K 3264x2448 (4:3)",
+                    "width": 3264
+                  },
+                  {
+                    "height": 2880,
+                    "label": "3K 2880x2880 (1:1)",
+                    "width": 2880
+                  },
+                  {
+                    "height": 3264,
+                    "label": "3K 2448x3264 (3:4)",
+                    "width": 2448
+                  },
+                  {
+                    "height": 3504,
+                    "label": "3K 2336x3504 (2:3)",
+                    "width": 2336
+                  },
+                  {
+                    "height": 3840,
+                    "label": "3K 2160x3840 (9:16)",
+                    "width": 2160
+                  },
+                  {
+                    "height": 1152,
+                    "label": "2K 2688x1152 (21:9)",
+                    "width": 2688
+                  },
+                  {
+                    "height": 1152,
+                    "label": "2K 2048x1152 (16:9)",
+                    "width": 2048
+                  },
+                  {
+                    "height": 1664,
+                    "label": "2K 2496x1664 (3:2)",
+                    "width": 2496
+                  },
+                  {
+                    "height": 1728,
+                    "label": "2K 2304x1728 (4:3)",
+                    "width": 2304
+                  },
+                  {
+                    "height": 2048,
+                    "label": "2K 2048x2048 (1:1)",
+                    "width": 2048
+                  },
+                  {
+                    "height": 2304,
+                    "label": "2K 1728x2304 (3:4)",
+                    "width": 1728
+                  },
+                  {
+                    "height": 2496,
+                    "label": "2K 1664x2496 (2:3)",
+                    "width": 1664
+                  },
+                  {
+                    "height": 2048,
+                    "label": "2K 1152x2048 (9:16)",
+                    "width": 1152
+                  },
+                  {
+                    "height": 864,
+                    "label": "1.5K 2016x864 (21:9)",
+                    "width": 2016
+                  },
+                  {
+                    "height": 1024,
+                    "label": "1.5K 1824x1024 (16:9)",
+                    "width": 1824
+                  },
+                  {
+                    "height": 1248,
+                    "label": "1.5K 1872x1248 (3:2)",
+                    "width": 1872
+                  },
+                  {
+                    "height": 1296,
+                    "label": "1.5K 1728x1296 (4:3)",
+                    "width": 1728
+                  },
+                  {
+                    "height": 1536,
+                    "label": "1.5K 1536x1536 (1:1)",
+                    "width": 1536
+                  },
+                  {
+                    "height": 1728,
+                    "label": "1.5K 1296x1728 (3:4)",
+                    "width": 1296
+                  },
+                  {
+                    "height": 1872,
+                    "label": "1.5K 1248x1872 (2:3)",
+                    "width": 1248
+                  },
+                  {
+                    "height": 1824,
+                    "label": "1.5K 1024x1824 (9:16)",
+                    "width": 1024
+                  },
+                  {
+                    "height": 672,
+                    "label": "1K 1568x672 (21:9)",
+                    "width": 1568
+                  },
+                  {
+                    "height": 736,
+                    "label": "1K 1312x736 (16:9)",
+                    "width": 1312
+                  },
+                  {
+                    "height": 832,
+                    "label": "1K 1248x832 (3:2)",
+                    "width": 1248
+                  },
+                  {
+                    "height": 864,
+                    "label": "1K 1152x864 (4:3)",
+                    "width": 1152
+                  },
+                  {
+                    "height": 1024,
+                    "label": "1K 1024x1024 (1:1)",
+                    "width": 1024
+                  },
+                  {
+                    "height": 1152,
+                    "label": "1K 864x1152 (3:4)",
+                    "width": 864
+                  },
+                  {
+                    "height": 1248,
+                    "label": "1K 832x1248 (2:3)",
+                    "width": 832
+                  },
+                  {
+                    "height": 1312,
+                    "label": "1K 736x1312 (9:16)",
+                    "width": 736
+                  }
+                ],
+                "widthInput": "width"
+              },
+              "selects": {
+                "background": {
+                  "auto": "Auto",
+                  "opaque": "Opaque",
+                  "transparent": "Transparent"
+                },
+                "size": {
+                  "1.5K": "Low (1.5K)",
+                  "1K": "Lowest (1K)",
+                  "2K": "Medium (2K)"
+                }
+              }
+            },
+            "updatedAt": "2026-12-11T01:25:45.179Z",
+            "userId": "<user-1>"
+          }
+        }
+      }
+    }
+  ]
+}

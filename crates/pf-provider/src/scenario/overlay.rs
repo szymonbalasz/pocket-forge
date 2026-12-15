@@ -112,6 +112,9 @@ const THIRD_PARTY_DOC: &str =
 const CHECKED: &str = "2026-11-08";
 /// The rows added from the free `get-model` / dry-run recordings of 2026-11-11.
 const CHECKED_11: &str = "2026-11-11";
+/// The rows added from the free `get-model` / dry-run recordings of 2026-12-14 (Ideogram 4.6,
+/// FLUX 3.1, Seedream 5.5).
+const CHECKED_12: &str = "2026-12-14";
 
 /// GPT Image 2.6 inputs for outputs the app can't use (SVG, GIF frames) and its markup image
 /// (not a reference): never controls, never sent; the model's defaults (`png`) apply.
@@ -214,6 +217,23 @@ const IDEOGRAM_GEN_ROLES: &[(&str, ControlRole)] = &[
     ("prompt", ControlRole::Prompt),
     ("numOutputs", ControlRole::CandidateCount),
     ("seed", ControlRole::Seed),
+];
+
+/// Ideogram 4.6 generate: the 4.5 roles plus `background` (`auto`, `transparent`, `opaque`;
+/// FR-GEN-12).
+const IDEOGRAM_46_GEN_ROLES: &[(&str, ControlRole)] = &[
+    ("image", ControlRole::Source),
+    ("mask", ControlRole::Mask),
+    ("prompt", ControlRole::Prompt),
+    ("numOutputs", ControlRole::CandidateCount),
+    ("seed", ControlRole::Seed),
+    ("background", ControlRole::Background),
+];
+
+/// A generate-only model with no count input and a `background` input (Seedream 5.5).
+const PROMPT_BACKGROUND_ROLES: &[(&str, ControlRole)] = &[
+    ("prompt", ControlRole::Prompt),
+    ("background", ControlRole::Background),
 ];
 
 /// A generate-only model with no count input (1 per job, R72); `seed` is recognised by name.
@@ -381,7 +401,10 @@ const TILING_GENERATE: OverlayRow = OverlayRow {
 /// black, the 2.6 failure (`fixtures/provider/model_openai-gpt-image-2-5-flare/masked-edit-alpha.json`,
 /// `fixtures/provider/model_openai-gpt-image-2-6-flare/masked-edit-{alpha,white}.json`). Their
 /// generate rows stay; a saved edit model that names them falls back (FR-RGN-11).
-pub static SCENARIO_ROWS: [OverlayRow; 24] = [
+///
+/// Added 2026-12-14 from the free recordings (no paid masked edit yet): Ideogram 4.6 and 4.6
+/// Precise Edit (white = edit, like 4.5), FLUX 3.1 Image / Fast and Seedream 5.5 (generate only).
+pub static SCENARIO_ROWS: [OverlayRow; 30] = [
     // Generate (GEN §10). First, so the generate list (and its first model) keeps its order.
     gpt_generate("model_openai-gpt-image-2-5-flare"),
     gpt_generate("model_openai-gpt-image-2-5-sunburst"),
@@ -401,6 +424,26 @@ pub static SCENARIO_ROWS: [OverlayRow; 24] = [
             8192,
         )
     },
+    // 4.6 (2026-12-14): the 4.5 shape (`referenceImages[0]` + `mask`, `maskFrom:
+    // referenceImages`, `aspectRatio: "auto"` for a mask); its `background` is an ordinary
+    // control here.
+    OverlayRow {
+        roles: IDEOGRAM_45_ROLES,
+        slot_roles: &[],
+        fixed: &[("aspectRatio", "auto")],
+        checked: CHECKED_12,
+        ..ideogram("model_ideogram-v4-6", MaskConvention::WhiteEdit, 4096)
+    },
+    // 4.6 Precise Edit (2026-12-14): the 4.5 Precise Edit inputs.
+    OverlayRow {
+        slot_roles: PRECISE_SLOTS,
+        checked: CHECKED_12,
+        ..ideogram(
+            "model_ideogram-v4-6-precise-edit",
+            MaskConvention::WhiteEdit,
+            8192,
+        )
+    },
     ideogram(
         "model_ideogram-v3-balanced",
         MaskConvention::BlackEdit,
@@ -411,7 +454,8 @@ pub static SCENARIO_ROWS: [OverlayRow; 24] = [
     ideogram("model_ideogram-character", MaskConvention::BlackEdit, 4096),
     FLUX_FILL,
     // Generate (GEN §10, from the recorded get-model files of 2026-11-08 and 2026-11-11).
-    // Character, 4.5 Precise Edit and FLUX.1 Pro Fill list only `img2img`: no generate row.
+    // Character, 4.5 / 4.6 Precise Edit and FLUX.1 Pro Fill list only `img2img`: no generate
+    // row.
     // GPT Image 2.5 / 2.6 (paid checks), Ideogram V4 Tiling (edit dry run 32 CU) and the rest:
     // generate only.
     gpt26_generate("model_openai-gpt-image-2-6-flare"),
@@ -421,6 +465,15 @@ pub static SCENARIO_ROWS: [OverlayRow; 24] = [
         slot_roles: &[],
         ..ideogram("model_ideogram-v4-5", MaskConvention::WhiteEdit, 4096)
     }),
+    // 4.6 (2026-12-14): as 4.5, plus `background` (transparent tokens, FR-GEN-12).
+    OverlayRow {
+        roles: IDEOGRAM_46_GEN_ROLES,
+        checked: CHECKED_12,
+        ..ideogram_generate(OverlayRow {
+            slot_roles: &[],
+            ..ideogram("model_ideogram-v4-6", MaskConvention::WhiteEdit, 4096)
+        })
+    },
     ideogram_generate(ideogram(
         "model_ideogram-v3-balanced",
         MaskConvention::BlackEdit,
@@ -448,6 +501,18 @@ pub static SCENARIO_ROWS: [OverlayRow; 24] = [
         ..aspect_only("model_bfl-flux-2-max-editing", PROMPT_ROLES)
     },
     aspect_only("model_bfl-flux-3-image", PROMPT_ROLES),
+    // FLUX 3.1 Image / Fast (2026-12-14): txt2img only, no reference input. `boundingBoxes`
+    // (`inputs_array`) has no generic control.
+    OverlayRow {
+        ignored: &["boundingBoxes"],
+        checked: CHECKED_12,
+        ..aspect_only("model_bfl-flux-3-1-image", PROMPT_ROLES)
+    },
+    OverlayRow {
+        ignored: &["boundingBoxes"],
+        checked: CHECKED_12,
+        ..aspect_only("model_bfl-flux-3-1-image-fast", PROMPT_ROLES)
+    },
     // Nano Banana's `video` input is not a reference image.
     OverlayRow {
         ignored: &["video", "videoFps"],
@@ -466,6 +531,19 @@ pub static SCENARIO_ROWS: [OverlayRow; 24] = [
             multiple_of: 16,
         },
         ..generate_only("model_bytedance-seedream-5-0-lite", PROMPT_ROLES)
+    },
+    // Seedream 5.5 (2026-12-14): exact `width` × `height`, 672–4368 step 16, but Scenario's
+    // description caps the output at about 8.3 MP and the overlay has no max area, so the long
+    // side stays ≤ 2880 (2880² ≈ 8.29 MP). No minimum area until a paid call shows one.
+    OverlayRow {
+        size_inputs: Some(("width", "height")),
+        input_px: InputPx {
+            min: 672,
+            max: 2880,
+            multiple_of: 16,
+        },
+        checked: CHECKED_12,
+        ..generate_only("model_bytedance-seedream-5-5", PROMPT_BACKGROUND_ROLES)
     },
     named_size_only("model_krea-3", PROMPT_ROLES),
     // Recraft's `colors` palette (`inputs_array`) has no generic control.

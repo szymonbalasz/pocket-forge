@@ -1,0 +1,262 @@
+{
+  "format_version": 1,
+  "provider": "scenario",
+  "model": "model_bfl-flux-3-1-image",
+  "case": "get-model",
+  "recorded_on": "2026-12-14",
+  "source": "recorded",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/models/model_bfl-flux-3-1-image"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "model": {
+            "accessRestrictions": 0,
+            "authorId": "<user-1>",
+            "capabilities": [
+              "txt2img"
+            ],
+            "collectionIds": [],
+            "complianceMetadata": {
+              "dataProcessingComment": "temporaryRetention",
+              "enterpriseStatus": "Ready",
+              "licenseTerms": "fake://asset/1",
+              "maintainer": "Fal",
+              "modelProvider": "BFL",
+              "subProcessor": "Fal",
+              "subProcessors": [
+                "AWS",
+                "Fal",
+                "BFL"
+              ]
+            },
+            "createdAt": "2026-12-04T06:59:18.806Z",
+            "custom": true,
+            "exampleAssetIds": [
+              "asset_535mMNA2gDkcsNwMT6bTotwe",
+              "asset_T8JCe6EwmWjmuNKrSx4LNzce",
+              "asset_zM9Q9RNxpaXQEic5oPy7aLuT",
+              "asset_ZxdnzAZsZzN5KcnTKstS4uy2",
+              "asset_cDusJwwiqjrbnjeHMQ3RhjLq",
+              "asset_HDPqahekNJJvQH4QVqJhzqVU",
+              "asset_xDxjtuicLMG47WaBoXjFc4uR",
+              "asset_Gy7TSaGA5ZQDLmypeGmgLLdr",
+              "asset_S875PiGEB7Zc7TiwkvxabQC2",
+              "asset_Eyg5Wn4cCoEsy8JJGwtTeKuQ",
+              "asset_19QaDS3vZUxYN3mZFcyDUSsH",
+              "asset_KJU5yYA7jZNdmC4eZ8LYy8q6",
+              "asset_sPjPgBwsMRMpEGmxHsQVroki",
+              "asset_E9yAWVo5pVEg7FVHCroqkJUH",
+              "asset_sqeYnvYbnq96uiKrhC9kknbB",
+              "asset_HpFM1va795ifCTpcZK6yUSrR",
+              "asset_XriL12qzDQ4jcZXTFeeoEr72",
+              "asset_DE8zMW4uTyXpdCuuxB5pvbpf",
+              "asset_phGgoriRKTKDhVcjVfkBZ2VG",
+              "asset_PfhXwwL5xQC3VD8qpgCAHS4m",
+              "asset_E9cX3ESESL5Qt1e2kVJQsttR",
+              "asset_kdzyzf4jwopArwpKJfzfk77s",
+              "asset_qkPkC7KwSqMGumHBzN15oARY",
+              "asset_8HPPjAAAeg46uNcJKq215zpG",
+              "asset_4sJyr8JzMh73ty9wGvFJ5mgA",
+              "asset_QXUMezEFRZFVVQJTwzmzWB1u",
+              "asset_sag37zE19u3LtLgbGJzzT3sy",
+              "asset_wwW5bjCNcdCPYciW2UFQUgEe",
+              "asset_PAQ3bWRknBTXBHZBbwm8sEHo",
+              "asset_B9HpuLxKu4e4eAJzkVt9RmwN"
+            ],
+            "id": "model_bfl-flux-3-1-image",
+            "inputs": [
+              {
+                "costImpact": false,
+                "description": "Describe the image to generate. Refer to a bounding box by its label, written as <label>.",
+                "label": "Prompt",
+                "maxLength": 10000,
+                "name": "prompt",
+                "prompt": true,
+                "promptSpark": true,
+                "required": {
+                  "always": true
+                },
+                "type": "string"
+              },
+              {
+                "allowedValues": [
+                  "auto",
+                  "21:9",
+                  "2:1",
+                  "16:9",
+                  "3:2",
+                  "7:5",
+                  "4:3",
+                  "5:4",
+                  "1:1",
+                  "4:5",
+                  "3:4",
+                  "5:7",
+                  "2:3",
+                  "9:16",
+                  "1:2"
+                ],
+                "costImpact": false,
+                "default": "auto",
+                "description": "Aspect ratio of the generated image. Auto picks the ratio from the prompt.",
+                "group": "Settings",
+                "label": "Aspect Ratio",
+                "name": "aspectRatio",
+                "type": "string"
+              },
+              {
+                "allowedValues": [
+                  "1k",
+                  "2k",
+                  "4k"
+                ],
+                "costImpact": true,
+                "default": "1k",
+                "description": "Output resolution tier. Higher tiers cost more.",
+                "group": "Settings",
+                "label": "Resolution",
+                "name": "resolution",
+                "type": "string"
+              },
+              {
+                "costImpact": false,
+                "default": false,
+                "description": "Expand the prompt with more detail while keeping its intent.",
+                "group": "Settings",
+                "label": "Prompt Expansion",
+                "name": "enablePromptExpansion",
+                "type": "boolean"
+              },
+              {
+                "costImpact": false,
+                "description": "Place objects in the image. Each box describes one object and sets its position as fractions of the image width and height, from 0 to 1, with the origin at the top-left.",
+                "group": "Layout",
+                "inputs": [
+                  {
+                    "costImpact": false,
+                    "description": "Name the prompt uses for this box, written as <label>. Starts with a letter, then letters, digits or underscores. Defaults to obj_1, obj_2, and so on.",
+                    "label": "Label",
+                    "maxLength": 64,
+                    "name": "label",
+                    "type": "string"
+                  },
+                  {
+                    "costImpact": false,
+                    "description": "What the box contains.",
+                    "label": "Description",
+                    "maxLength": 500,
+                    "name": "description",
+                    "required": {
+                      "always": true
+                    },
+                    "type": "string"
+                  },
+                  {
+                    "costImpact": false,
+                    "description": "Left edge of the box, as a fraction of the image width from the left side.",
+                    "label": "X min",
+                    "max": 1,
+                    "min": 0,
+                    "name": "xMin",
+                    "required": {
+                      "always": true
+                    },
+                    "step": 0.01,
+                    "type": "number"
+                  },
+                  {
+                    "costImpact": false,
+                    "description": "Top edge of the box, as a fraction of the image height from the top.",
+                    "label": "Y min",
+                    "max": 1,
+                    "min": 0,
+                    "name": "yMin",
+                    "required": {
+                      "always": true
+                    },
+                    "step": 0.01,
+                    "type": "number"
+                  },
+                  {
+                    "costImpact": false,
+                    "description": "Right edge of the box, as a fraction of the image width from the left side.",
+                    "label": "X max",
+                    "max": 1,
+                    "min": 0,
+                    "name": "xMax",
+                    "required": {
+                      "always": true
+                    },
+                    "step": 0.01,
+                    "type": "number"
+                  },
+                  {
+                    "costImpact": false,
+                    "description": "Bottom edge of the box, as a fraction of the image height from the top.",
+                    "label": "Y max",
+                    "max": 1,
+                    "min": 0,
+                    "name": "yMax",
+                    "required": {
+                      "always": true
+                    },
+                    "step": 0.01,
+                    "type": "number"
+                  }
+                ],
+                "label": "Bounding Boxes",
+                "maxLength": 32,
+                "name": "boundingBoxes",
+                "type": "inputs_array"
+              }
+            ],
+            "name": "FLUX 3.1 Image",
+            "ownerId": "<user-2>",
+            "parameters": {},
+            "privacy": "public",
+            "shortDescription": "Make an image from a text prompt at up to 4K, and place up to 32 described objects where you want them with bounding boxes. To edit or combine references, use FLUX 3.1 Image Edit.",
+            "source": "other",
+            "status": "trained",
+            "tags": [
+              "4k",
+              "BFL",
+              "FLUX",
+              "layout-control",
+              "sc:third-party"
+            ],
+            "trainingImagePairs": [],
+            "trainingImagesNumber": 0,
+            "trainingProgress": {},
+            "type": "custom",
+            "uiConfig": {
+              "selects": {
+                "aspectRatio": {
+                  "auto": "Auto"
+                },
+                "outputFormat": {
+                  "jpeg": "JPEG",
+                  "png": "PNG"
+                },
+                "resolution": {
+                  "1k": "1K",
+                  "2k": "2K",
+                  "4k": "4K"
+                }
+              }
+            },
+            "updatedAt": "2026-12-11T01:25:17.996Z",
+            "userId": "<user-1>"
+          }
+        }
+      }
+    }
+  ]
+}
