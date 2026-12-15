@@ -496,5 +496,8 @@ fn fr_upd_19_the_sample_latest_json_is_a_plugin_manifest() {
     assert_eq!(r.version.to_string(), "0.1.7");
     assert!(r.download_url("darwin-aarch64").is_ok());
     assert!(r.signature("darwin-aarch64").is_ok());
-    assert!(r.download_url("windows-x86_64").is_err(), "no Windows releases (ADR 0006)");
+    assert!(
+        r.download_url("windows-x86_64").is_err(),
+        "no Windows releases (ADR 0006)"
+    );
 }

@@ -78,8 +78,12 @@ mod tests {
         assert!(!updates_on(true, false, url), "Windows");
         assert!(!updates_on(true, true, None), "a local release build");
         assert!(!updates_on(true, true, Some("")));
-        if cfg!(debug_assertions) {
-            assert!(!UPDATES, "a test build never checks");
-        }
+        // The constant follows the rule for this build (off in a debug test build).
+        let this_build = updates_on(
+            !cfg!(debug_assertions),
+            cfg!(target_os = "macos"),
+            UPDATE_ENDPOINT,
+        );
+        assert_eq!(UPDATES, this_build);
     }
 }
