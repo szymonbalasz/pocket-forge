@@ -1,0 +1,11 @@
+{
+  "version": "0.1.7",
+  "notes": "abc1234 Sample subject\n\nPersonal pre-1.0 build.",
+  "pub_date": "2026-12-15T12:00:00Z",
+  "platforms": {
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRRFVNTVlEVU1NWURVTU1ZRFVNTVlEVU1NWURVTU1ZRFVNTVlEVU1NWT0KdHJ1c3RlZCBjb21tZW50OiB0aW1lc3RhbXA6MTc5NzMwMDAwMAlmaWxlOlBvY2tldCBGb3JnZS5hcHAudGFyLmd6CXZlcnNpb246MC4xLjcKRFVNTVlEVU1NWURVTU1ZRFVNTVlEVU1NWURVTU1ZRFVNTVlEVU1NWT09Cg==",
+      "url": "https://github.com/<owner>/<repo>/releases/download/v0.1.7/Pocket-Forge_0.1.7_aarch64.app.tar.gz"
+    }
+  }
+}

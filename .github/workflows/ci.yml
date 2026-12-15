@@ -32,6 +32,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      # FR-UPD-14 (OQ-UPD-08): the release job or its script changed: dry-run it on the branch.
+      release: ${{ steps.diff.outputs.release }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,6 +55,11 @@ jobs:
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
           fi
+          if echo "$files" | grep -qE '^(\.github/workflows/ci\.yml|scripts/release-mac(\.test)?\.mjs)$'; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
 
   hygiene:
     name: Hygiene (public repo, rustfmt, crate direction)
@@ -68,6 +75,8 @@ jobs:
       - run: node scripts/check-crate-deps.mjs
       # FR-MCP-50: the mcp:call script against a stand-in bridge.
       - run: node --test scripts/mcp-call.test.mjs
+      # FR-UPD-14–19: the release job's logic (version, skip, checks, latest.json, publish guard).
+      - run: node --test scripts/release-mac.test.mjs
 
   rust:
     name: Rust ${{ matrix.crate }} (clippy + tests)
@@ -252,3 +261,110 @@ jobs:
         run: node scripts/tauri-smoke.mjs --no-build
       - name: Tests (app, pf-core, pf-provider incl. the Keychain round trip)
         run: cargo test -p pocket-forge -p pf-core -p pf-provider --locked
+
+  # FR-UPD-14–20 (ADR 0006): on a push to main, once every test job is green, publish the macOS
+  # app as a GitHub Release the in-app updater reads (releases/latest/download/latest.json).
+  # A branch push that changes this job or scripts/release-mac.mjs runs it as a dry run: build,
+  # sign and check, never publish (OQ-UPD-08). Docs-only pushes skip the test jobs, so this is
+  # skipped too (FR-UPD-15). The logic lives in scripts/release-mac.mjs (tested in hygiene).
+  release-mac:
+    name: macOS release (in-app updates)
+    needs: [changes, hygiene, rust, ui, e2e, windows-clippy, windows, macos-clippy, macos]
+    if: >-
+      github.event_name == 'push' && needs.changes.outputs.code == 'true' &&
+      (github.ref == 'refs/heads/main' || needs.changes.outputs.release == 'true')
+    runs-on: macos-latest # arm64
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    # One publish at a time, never cancelled; a dry run has its own group, so it never displaces
+    # a pending publish.
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && 'release-mac' || format('release-mac-dry-{0}', github.ref) }}
+      cancel-in-progress: false
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      PF_BUILD_COMMIT: ${{ github.sha }}
+      BUNDLE: target/release/bundle/macos
+    steps:
+      - uses: actions/checkout@v4
+      # FR-UPD-16: 0.1.<run number>, computed once; it is the bundle version and PF_BUILD_VERSION.
+      - name: Version
+        run: echo "PF_BUILD_VERSION=$(node scripts/release-mac.mjs version '${{ github.run_number }}')" >> "$GITHUB_ENV"
+      # FR-UPD-17: publish only a version greater than the latest release; a dry run always builds.
+      - name: Newer than the latest release?
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          newer=$(node scripts/release-mac.mjs newer "$PF_BUILD_VERSION" "$latest")
+          if [ "$PUBLISH" = "true" ] && [ "$newer" != "true" ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Rust toolchain (rust-toolchain.toml)
+        if: steps.head.outputs.build == 'true'
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        if: steps.head.outputs.build == 'true'
+        with:
+          key: release-mac
+      - uses: pnpm/action-setup@v4
+        if: steps.head.outputs.build == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.head.outputs.build == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      - if: steps.head.outputs.build == 'true'
+        run: pnpm install --frozen-lockfile
+      # Release build. The bundler seals the .app ad hoc ("-") before it packs the .app.tar.gz and
+      # minisigns the archive (the version goes into the trusted comment). The endpoint comes from
+      # this repository (#73); nothing below is committed (FR-UPD-13). The signing key is set only
+      # here (FR-UPD-20).
+      - name: Tauri build (release, app bundle + updater archive)
+        if: steps.head.outputs.build == 'true'
+        working-directory: app
+        env:
+          PF_UPDATE_ENDPOINT: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          pnpm exec tauri build --bundles app --config "{\"version\":\"$PF_BUILD_VERSION\",\"bundle\":{\"active\":true,\"createUpdaterArtifacts\":true,\"macOS\":{\"signingIdentity\":\"-\"}}}"
+      # FR-UPD-18: nothing is published unless the archived app is sealed, the signature carries
+      # the version, and the binary isn't a walk build.
+      - name: Checks before publishing
+        if: steps.head.outputs.build == 'true'
+        run: |
+          x="$RUNNER_TEMP/extract"
+          rm -rf "$x" && mkdir -p "$x"
+          tar -xzf "$BUNDLE/Pocket Forge.app.tar.gz" -C "$x"
+          codesign --verify --deep --strict -v "$x/Pocket Forge.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$x/Pocket Forge.app/Contents/Info.plist")" = "$PF_BUILD_VERSION"
+          node scripts/release-mac.mjs check-sig "$BUNDLE/Pocket Forge.app.tar.gz.sig" "$PF_BUILD_VERSION"
+          node scripts/release-mac.mjs check-marker "$x/Pocket Forge.app/Contents/MacOS/"*
+      # FR-UPD-19: a draft first, all three assets checked, then published and marked latest; a
+      # leftover draft with this tag (a rerun) is deleted first.
+      - name: Publish release (archive, signature, latest.json)
+        if: steps.head.outputs.build == 'true' && env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/release-mac.mjs guard-publish
+          tag="v$PF_BUILD_VERSION"
+          asset="Pocket-Forge_${PF_BUILD_VERSION}_aarch64.app.tar.gz"
+          cp "$BUNDLE/Pocket Forge.app.tar.gz" "$asset"
+          cp "$BUNDLE/Pocket Forge.app.tar.gz.sig" "$asset.sig"
+          notes=$(node scripts/release-mac.mjs notes "$(git log -1 --format=%h)" "$(git log -1 --format=%s)")
+          node scripts/release-mac.mjs latest-json "$PF_BUILD_VERSION" "$asset.sig" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset" "$notes" > latest.json
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)" = "true" ]; then
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" "$asset" "$asset.sig" latest.json --draft \
+            --target "$GITHUB_SHA" --title "Pocket Forge $PF_BUILD_VERSION" --notes "$notes"
+          gh release view "$tag" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets.txt"
+          node scripts/release-mac.mjs check-assets "$PF_BUILD_VERSION" "$RUNNER_TEMP/assets.txt"
+          gh release edit "$tag" --draft=false --latest
