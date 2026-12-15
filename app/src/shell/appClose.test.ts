@@ -1,10 +1,11 @@
 // R101: the window X is a project close: the same guards, then exit; a refused close stays open.
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { prjMock, samplePrjSeed, type PrjMockProject } from '../api/mocks/prj';
 import { installTestCore } from '../api/mocks/testCore';
 import { projectStore } from '../store/project';
-import { installAppClose, quit } from './appClose';
+import { closeThen } from '../shared/appClose';
+import { closingDown, installAppClose, quit } from './appClose';
 
 const core = installTestCore();
 const LIB = 'C:/pf-mock/library';
@@ -232,4 +233,127 @@ test('R110 a close that just runs (a held flush, no question) never pauses the d
   await flush();
   expect(asking()).toEqual([]);
   expect(names()).toEqual(['project_close', 'app_exit']);
+});
+
+// FR-UPD-08, 09: the same guard run with the update's install as its final action.
+describe('Install & restart (FR-UPD-08, 09)', () => {
+  let installs = 0;
+  const install = async () => {
+    installs++;
+  };
+  beforeEach(() => {
+    installs = 0;
+  });
+
+  test('FR-UPD-08 the guards run first, then the install; no exit', async () => {
+    await start({});
+    await closeThen(install);
+    expect(names()).toEqual(['project_close']);
+    expect(installs).toBe(1);
+  });
+
+  test('FR-UPD-08 with no project open the install runs at once', async () => {
+    await start(null);
+    await closeThen(install);
+    expect(installs).toBe(1);
+    expect(names()).toEqual([]);
+  });
+
+  test('FR-UPD-08 a cancelled guard means no install and the project stays open', async () => {
+    await start({});
+    offs.push(projectStore.addCloseGuard((_, cancel) => (cancel(), false)));
+    await closeThen(install);
+    expect(installs).toBe(0);
+    expect(projectStore.get().project).not.toBeNull();
+    expect(names()).not.toContain('app_exit');
+  });
+
+  test('FR-UPD-08 on unsaved: Cancel (dismiss) installs nothing; Close anyway installs', async () => {
+    await start({ pendingSave: true });
+    await closeThen(install);
+    expect(projectStore.get().error?.code).toBe('unsaved');
+    projectStore.clearError();
+    await flush();
+    expect(installs).toBe(0);
+    expect(names()).toEqual(['project_close']);
+    // Asked again, and Close anyway this time.
+    await closeThen(install);
+    await projectStore.close(true);
+    await flush();
+    expect(installs).toBe(1);
+    expect(names()).not.toContain('app_exit');
+  });
+
+  test('FR-UPD-09 a quit during the guard run joins it and ends in app_exit', async () => {
+    await start({});
+    let answer!: { proceed: () => void };
+    let asked = 0;
+    offs.push(
+      projectStore.addCloseGuard((proceed) => {
+        asked++;
+        answer = { proceed };
+        return false;
+      }),
+    );
+    const run = closeThen(install);
+    await flush();
+    await pressX();
+    expect(asked).toBe(1);
+    answer.proceed();
+    await run;
+    await flush();
+    expect(asked).toBe(1);
+    expect(installs).toBe(0);
+    expect(names()).toEqual(['project_close', 'app_exit']);
+  });
+
+  test('FR-UPD-09 a quit while the unsaved question shows joins: Close anyway exits, no install', async () => {
+    await start({ pendingSave: true });
+    await closeThen(install);
+    await pressX();
+    // No second close, no second question.
+    expect(names()).toEqual(['project_close']);
+    await projectStore.close(true);
+    await flush();
+    expect(installs).toBe(0);
+    expect(names()).toEqual(['project_close', 'project_close', 'app_exit']);
+  });
+
+  test('FR-UPD-09 a quit during the download abandons it and exits', async () => {
+    await start(null);
+    let finished!: () => void;
+    const run = closeThen(
+      () =>
+        new Promise<void>((r) => {
+          installs++;
+          finished = r;
+        }),
+    );
+    await flush();
+    expect(installs).toBe(1);
+    expect(closingDown()).toBe(true);
+    await pressX();
+    expect(names()).toEqual(['app_exit']);
+    finished();
+    await run;
+    expect(closingDown()).toBe(false);
+  });
+
+  test('FR-UPD-08 an update joining a quit is dropped', async () => {
+    await start({});
+    let answer!: { proceed: () => void };
+    offs.push(
+      projectStore.addCloseGuard((proceed) => {
+        answer = { proceed };
+        return false;
+      }),
+    );
+    const q = quit();
+    await flush();
+    const u = closeThen(install);
+    answer.proceed();
+    await Promise.all([q, u]);
+    expect(installs).toBe(0);
+    expect(names()).toEqual(['project_close', 'app_exit']);
+  });
 });

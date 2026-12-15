@@ -5,6 +5,7 @@
 //! attributes, faults, events) come from the [`context::Context`]. No Tauri dependency.
 
 mod b64;
+pub mod build_info;
 pub mod commands;
 pub mod context;
 mod core;

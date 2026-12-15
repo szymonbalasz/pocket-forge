@@ -23,6 +23,7 @@ import type {
   MaskBytes,
   ProjectFolder,
   PromptHelperInput,
+  UpdateCheck,
   RectPx,
   RefRole,
   Section,
@@ -242,6 +243,27 @@ export async function appExit(): Promise<void> {
     await invoke('app_exit');
   } catch {
     // Outside the app there is nothing to exit.
+  }
+}
+
+/** FR-UPD-04: checks the endpoint once (15 s). Rejects with an `ApiError` (`disabled`,
+ *  `offline`, `no_release`, `bad_release`). */
+export async function appUpdateCheck(): Promise<UpdateCheck> {
+  try {
+    return await invoke<UpdateCheck>('app_update_check');
+  } catch (e) {
+    throw toApiError(e);
+  }
+}
+
+/** FR-UPD-07: downloads, verifies and installs the found update, then the app restarts (it never
+ *  resolves then). Call it only after the close guards passed (FR-UPD-08). Rejects with an
+ *  `ApiError` (`disabled`, `not_available`, `offline`, `bad_signature`, `install_failed`). */
+export async function appUpdateInstall(): Promise<void> {
+  try {
+    await invoke('app_update_install');
+  } catch (e) {
+    throw toApiError(e);
   }
 }
 

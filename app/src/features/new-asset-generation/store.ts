@@ -25,6 +25,7 @@ import {
   type Spend,
 } from '../../api';
 import { isFolderMovedError, projectStore, type CloseGuard } from '../../store/project';
+import { reportJobRequested } from '../../shared/jobsRequested';
 import {
   referencesBlocker,
   referencesCostKey,
@@ -155,6 +156,8 @@ const listeners = new Set<() => void>();
 function set(patch: Partial<GenState> | ((s: GenState) => Partial<GenState>)): void {
   const p = typeof patch === 'function' ? patch(state) : patch;
   state = { ...state, ...p };
+  // FR-UPD-09: Install & restart waits while a submit is under way.
+  reportJobRequested('gen', state.submitting);
   for (const l of listeners) l();
 }
 
@@ -636,6 +639,7 @@ export const gen = {
     draftTimer = null;
     for (const k of Object.keys(tokens)) nextToken(k);
     state = initial;
+    reportJobRequested('gen', false);
     for (const l of listeners) l();
   },
 

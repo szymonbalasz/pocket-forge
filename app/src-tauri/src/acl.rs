@@ -11,7 +11,7 @@ use serde_json::Value;
 include!("../app_commands.rs");
 
 /// The Tauri-layer commands next to the core ones (`commands::handler`).
-const APP_LEVEL: [&str; 7] = [
+const APP_LEVEL: [&str; 9] = [
     "app_ready",
     "prm_chat_login",
     "app_close_guard",
@@ -19,6 +19,8 @@ const APP_LEVEL: [&str; 7] = [
     "app_close_unguard",
     "app_close_ack",
     "app_close_asking",
+    "app_update_check",
+    "app_update_install",
 ];
 
 fn capability(file: &str) -> Value {
@@ -58,6 +60,24 @@ fn r96_every_registered_command_is_declared() {
         APP_COMMANDS,
         want.as_slice(),
         "app_commands.rs must list the commands of src/commands.rs, in order"
+    );
+}
+
+/// FR-UPD-12: the window may call the two update commands, but not the plugin's own JS API.
+#[test]
+fn fr_upd_12_the_update_commands_are_granted_but_not_the_plugin() {
+    let perms = capability("default.json")["permissions"].clone();
+    let perms: Vec<&str> = perms
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(perms.contains(&"allow-app-update-check"));
+    assert!(perms.contains(&"allow-app-update-install"));
+    assert!(
+        !perms.iter().any(|p| p.starts_with("updater:")),
+        "{perms:?}"
     );
 }
 

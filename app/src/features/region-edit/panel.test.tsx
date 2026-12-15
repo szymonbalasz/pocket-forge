@@ -5,6 +5,7 @@ import { Tooltip } from 'radix-ui';
 import { api, type Capabilities } from '../../api';
 import type { FakeTauri } from '../../api/mocks/tauri';
 import type { RgnMockSeed } from '../../api/mocks/rgn';
+import { jobRequested } from '../../shared/jobsRequested';
 import { projectStore } from '../../store/project';
 import { editorFeature } from '../editor';
 import { GeneratePanel } from './GeneratePanel';
@@ -655,6 +656,16 @@ describe('job strip, iteration tracker and picker (FR-RGN-18..21, 40)', { timeou
     expect(screen.queryByTestId('rgn-job-long')).toBeNull();
     act(() => mockControls().run(0.6, { long_running: true }));
     await waitFor(() => expect(screen.getByTestId('rgn-job-long')).toBeTruthy());
+  });
+
+  test('FR-UPD-09 a job in requested (mid-submit) is reported to the shared selector', async () => {
+    await submitted();
+    expect(jobRequested()).toBe(false);
+    const job = { job_id: '01JUPDWALKJOB0000000000000', progress: null, cost: null };
+    act(() => fake.emit('rgn:job-state', { ...job, state: 'requested' }));
+    expect(jobRequested()).toBe(true);
+    act(() => fake.emit('rgn:job-state', { ...job, state: 'submitted' }));
+    expect(jobRequested()).toBe(false);
   });
 
   test('FR-RGN-19 cancel: acked → canceled; not cancellable → the panel says so', async () => {

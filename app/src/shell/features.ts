@@ -11,6 +11,7 @@ import { referencesFeature } from '../features/references';
 import { newAssetGenerationFeature } from '../features/new-asset-generation';
 import { promptHelperFeature } from '../features/prompt-helper';
 import { mcpFeature } from '../features/mcp';
+import { appUpdateFeature } from '../features/app-update';
 
 export const features: readonly Feature[] = [
   libraryFeature,
@@ -23,4 +24,5 @@ export const features: readonly Feature[] = [
   newAssetGenerationFeature,
   promptHelperFeature,
   mcpFeature,
+  appUpdateFeature,
 ];

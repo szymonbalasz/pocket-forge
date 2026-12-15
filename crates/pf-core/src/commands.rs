@@ -81,7 +81,12 @@ pub struct AppInfo;
 
 #[derive(Debug, Serialize)]
 pub struct AppInfoOutput {
+    /// FR-UPD-01: the build's version (`PF_BUILD_VERSION`, else the crate version).
     pub version: &'static str,
+    /// FR-UPD-01: the build's short commit (`PF_BUILD_COMMIT`), null in a local build.
+    pub commit: Option<&'static str>,
+    /// FR-UPD-02: this build checks for updates (release, macOS, an endpoint).
+    pub updates: bool,
     pub provider_mode: pf_provider::ProviderMode,
     pub data_dir: PathBuf,
     pub library_overridden: bool,
@@ -96,7 +101,9 @@ impl Command for AppInfo {
 
     fn run(core: &Core, _: NoInput) -> CoreResult<AppInfoOutput> {
         Ok(AppInfoOutput {
-            version: env!("CARGO_PKG_VERSION"),
+            version: crate::build_info::VERSION,
+            commit: crate::build_info::COMMIT,
+            updates: crate::build_info::UPDATES,
             provider_mode: core.ctx.provider.mode(),
             data_dir: core.ctx.data_dir.clone(),
             library_overridden: core.ctx.library_override.is_some(),
@@ -1796,6 +1803,24 @@ mod tests {
         assert_eq!(e.code, ErrorCode::NoProject);
         let e = core.dispatch("app_info", json!({"extra": 1})).unwrap_err();
         assert_eq!(e.code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn fr_upd_01_02_app_info_adds_commit_and_updates() {
+        let (_dir, core) = core();
+        let info = core.dispatch("app_info", json!({})).unwrap();
+        assert_eq!(info["version"], json!(crate::build_info::VERSION));
+        assert_eq!(info["commit"], json!(crate::build_info::COMMIT));
+        assert_eq!(info["updates"], json!(crate::build_info::UPDATES));
+        // The fields existing readers use are still there (fields are only added).
+        for f in [
+            "provider_mode",
+            "data_dir",
+            "library_overridden",
+            "warnings",
+        ] {
+            assert!(info.get(f).is_some(), "{f}");
+        }
     }
 
     #[test]

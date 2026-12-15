@@ -89,12 +89,19 @@ export async function mockCore(page: Page, seed: MockSeed = defaultSeed): Promis
     const handlers: Record<string, (input: Rec) => unknown> = {
       app_info: () => ({
         version: '0.1.0',
+        // FR-UPD-01, 02: a local build (no commit), which doesn't update.
+        commit: null,
+        updates: false,
         provider_mode: 'fake',
         data_dir: 'C:/pf-e2e/data',
         library_overridden: true,
         warnings: [],
       }),
       app_ready: () => null,
+      // FR-UPD-21: the update commands refuse, as in a build without updates. The app-updates
+      // spec overrides them (and app_info) and emits `app:update-progress` itself.
+      app_update_check: () => fail('disabled', 'updates are off in this build'),
+      app_update_install: () => fail('disabled', 'updates are off in this build'),
       // MCP slice 1: Settings → Agent connections, off.
       mcp_settings_get: () => ({
         enabled: false,

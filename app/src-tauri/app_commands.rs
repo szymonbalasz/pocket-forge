@@ -131,4 +131,6 @@ pub const APP_COMMANDS: &[&str] = &[
     "app_close_unguard",
     "app_close_ack",
     "app_close_asking",
+    "app_update_check",
+    "app_update_install",
 ];
