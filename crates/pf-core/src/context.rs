@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use pf_provider::{AnyProvider, CredentialStore, KeyringStore, MemoryStore, ProviderMode};
+use pf_provider::{
+    AnyProvider, CachedStore, CredentialStore, KeyringStore, MemoryStore, ProviderMode,
+};
 use serde_json::Value;
 use ulid::Ulid;
 
@@ -614,7 +616,10 @@ impl Context {
             faults: Faults::none(),
             events: Arc::new(NoEvents),
             provider: AnyProvider::fake(),
-            credentials: std::sync::Arc::new(KeyringStore::for_provider("scenario")),
+            // Read at most once per launch (FR-PRV-40): each Keychain read can prompt (#70).
+            credentials: std::sync::Arc::new(CachedStore::new(KeyringStore::for_provider(
+                "scenario",
+            ))),
             data_dir,
             library_override: None,
             tiles_base_url: default_tiles_base_url(),
