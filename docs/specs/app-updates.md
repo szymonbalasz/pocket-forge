@@ -2,23 +2,23 @@
 feature: app-updates
 prefix: UPD
 owner: spec-app-updates
-status: draft   # unclaimed → claimed → draft → in-review → complete (owner only)
-depends_on: [asset-project, provider, mcp-endpoint, prompt-helper]
+status: in-review   # unclaimed → claimed → draft → in-review → complete (owner only)
+depends_on: [asset-project, region-edit, new-asset-generation, provider, mcp-endpoint, prompt-helper]
 ---
 
 # App updates
 
 ## 1. Summary
-The installed app updates itself from a Settings row: **Check for updates**, then **Install & restart**. CI publishes a public GitHub Release on every green `main`. The app reads `latest.json`, downloads the signed archive, runs the close guards, replaces its bundle and relaunches. The design is settled: [ADR 0006](../architecture/adr/0006-app-updates.md) (accepted, #71) and #70. This spec only makes it testable. Release builds on macOS only.
+The installed app updates itself from a Settings row: **Check for updates**, then **Install & restart**. CI publishes a public GitHub Release on every green `main`. Install runs the close guards, then downloads the signed archive, checks it, replaces the app bundle and relaunches. The design is settled by [ADR 0006](../architecture/adr/0006-app-updates.md) (accepted, #71), #70 and the owner gate (#72). This spec makes it testable. Updates run only in release builds on macOS.
 
 ## 2. Scope
-Not in [feature-tiers](../feature-tiers.md) yet. #70 is the owner's OK that AGENTS §3.3 asks for (tiers row: OQ-UPD-12).
+The feature is a new owner row in tier **A**, post-MVP (#70, #72), in [feature-tiers](../feature-tiers.md). The orchestrator adds that row.
 
 ## 3. Goals
-- The owner's app stays current without the out-of-repo reinstall script. The script is kept only for the first install (ADR 0006).
-- Updates are minisign-checked, and nothing is built on the owner's Mac.
-- Updates never lose work: the close guards run before the install.
-- No test reaches GitHub, and no test touches the owner's app or Keychain items (§3.7, §9).
+- The owner's app stays current without the out-of-repo reinstall script. The script remains only for the first install (ADR 0006).
+- Updates are minisign-checked, with the version bound into the signature. Nothing is built on the owner's Mac.
+- Updates never lose work. The close guards run before anything is downloaded, and Install waits while a job is mid-submit.
+- No test reaches GitHub. No test touches the owner's app or Keychain items (§3.7, §9).
 
 ## 4. Non-goals
 - Windows updates (deferred, ADR 0006), and any update in dev or test builds.
@@ -27,54 +27,62 @@ Not in [feature-tiers](../feature-tiers.md) yet. #70 is the owner's OK that AGEN
 - MCP tools for updates (ADR 0006).
 
 ## 5. User stories
-- As a DM, I open Settings, see "Update available 0.1.41 → 0.1.47", click **Install & restart**, and am back in the app a few seconds later on 0.1.47.
-- As a DM with unsaved changes, I'm asked first, and a Cancel means nothing is installed.
+- As a DM, I see "Update available" in the status bar. I open Settings and click **Install & restart**. A few seconds later I'm back on Home, running the new version.
+- As a DM with unsaved changes, I'm asked first. If I cancel, nothing is downloaded or installed.
 
 ## 6. Functional requirements
 | ID | Requirement (testable) |
 |---|---|
-| FR-UPD-01 | **`app_info`** gains `commit` (string or null; fields are added only). `version` is the compile-time `PF_BUILD_VERSION` (`option_env!`), else `CARGO_PKG_VERSION`. `commit` is the first 7 characters of the compile-time `PF_BUILD_COMMIT`, else null. Neither is read at run time. |
-| FR-UPD-02 | **Gate.** One compile-time constant in `pf-core`, true only for a release build (`not(debug_assertions)`) on macOS, decides whether updates are on. `app_info` reports it as `updates` (OQ-UPD-03). When it is false, the Tauri layer doesn't register the updater plugin, and both update commands refuse `disabled` without any network call. |
-| FR-UPD-03 | **Settings row.** A Settings section **App** (`upd-row`) shows "Version 0.1.N (abc1234)" (`upd-row-version`). With no commit it shows "Version 0.1.0 (local build)" (OQ-UPD-04). When updates are off, that is all it shows. |
-| FR-UPD-04 | **Check.** **Check for updates** (`upd-row-check`) calls `app_update_check`. It reads the configured endpoint once and returns `up_to_date{current}` or `available{current, version, notes}`. Newer means a semver greater than `package_info().version`. A check while one is running gets that check's result. The row shows "Checking…", then "Up to date", or "Update available 0.1.N → 0.1.M" with **Install & restart** (`upd-row-install`). |
-| FR-UPD-05 | **Launch check** (OQ-UPD-01). One silent check runs 10 s after the window is ready. It never installs and never opens a dialog. If an update is found, the status-bar segment `upd-status-available` ("Update available") appears, and clicking it opens Settings. A failed launch check shows only in the row. |
-| FR-UPD-06 | **Errors.** Each failure shows in the row (`upd-row-error`) with **Retry**, and changes nothing on disk.<br>- `offline`: no connection, or no answer within 15 s.<br>- `no_release`: the endpoint answered with an error status (no release yet, or GitHub refused, e.g. a rate limit; the plugin can't tell these apart, OQ-UPD-05), or there is no `darwin-aarch64` entry.<br>- `bad_release`: `latest.json` doesn't parse.<br>- `bad_signature`: the archive fails the minisign check, which also covers a corrupt or truncated download.<br>- `install_failed{message}`.<br>Errors from the launch check are kept quiet (FR-UPD-05). |
-| FR-UPD-07 | **Download** (OQ-UPD-02). **Install & restart** first downloads the archive while the app stays usable. The row shows "Downloading 0.1.M… 45 %", driven by `app:update-progress{downloaded, total?}`. The archive is checked against the `pubkey` in `tauri.conf.json`. A failure is `bad_signature` and the bytes are dropped. Verified bytes are held in memory for the session, so a later Install skips the download. |
-| FR-UPD-08 | **Guards.** After a verified download, the UI runs the close guards that a quit runs (R101, FR-PRJ-21): pending draft and mask saves are flushed, "Close anyway?" is asked on `unsaved`, and the export question is asked. The run ends in `app_update_install`, not `app_exit`, reusing the guards the way FR-PRJ-62 does. If a guard is refused, cancelled or dismissed, nothing is installed and the project stays open. A running chat turn stops as on a quit ("Stopped.", R103). A running job follows OQ-UPD-06. |
-| FR-UPD-09 | **`app_update_install`** (Tauri layer, off the main thread) refuses `disabled`, and `not_ready` when there are no verified bytes. Otherwise it installs the bundle in place. Only after the install succeeds does it run the teardown that `app_exit` runs (the chat; the project close in FR-UPD-08 has already stopped any turn) and call `request_restart()`, never `restart()`. `RunEvent::Exit` then stops MCP and removes the endpoint file (FR-MCP-03). The relaunch keeps the process environment (spike: `PF_DATA_DIR` survived). |
-| FR-UPD-10 | **Install failure.** The install returns `install_failed{message}`, and the previous app is in place, either untouched or restored. If the plugin reports `PreviousAppNotRestored`, the message names the folder that holds the old app. The app stays open on Home, because the guards closed and saved the project. The row shows the error with Retry. |
-| FR-UPD-11 | **Boundaries.** The commands are app-level Tauri commands next to `app_exit` (ADR 0006). The UI calls them only through `api/` (`appUpdateCheck`, `appUpdateInstall`). The capabilities file gains `allow-app-update-check` and `allow-app-update-install`, but not `updater:default`. MCP exposes neither command. |
-| FR-UPD-12 | **Config.** `tauri.conf.json` holds only the public `pubkey` and the endpoint `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`. `createUpdaterArtifacts`, the version, the signing identity and `dangerousInsecureTransportProtocol` are never committed; they go in `--config` overlays only. Local builds need no key. |
-| FR-UPD-13 | **Release job.** `release-mac` in `ci.yml` publishes only on a push to `main`, after every test job is green (`needs:`). It runs on `macos-latest` (arm64), in concurrency group `release-mac` with no cancel-in-progress. Branches and PRs never publish (a branch dry run publishes nothing, OQ-UPD-08). A push with no code change doesn't release (`changes.outputs.code`, OQ-UPD-07, which needs an ADR 0006 amendment). |
-| FR-UPD-14 | **Version.** The job computes `0.1.<run number>` once, taking major.minor from `tauri.conf.json`. That one value is the bundle version (`--config`) and `PF_BUILD_VERSION`. `PF_BUILD_COMMIT` = the commit SHA. Nothing is committed. Local builds stay `0.1.0`. |
-| FR-UPD-15 | **Skip if not newer.** The job publishes only when its version is strictly greater than the latest release tag (`v0.0.0` when there are none). Otherwise it ends green, logs "skipping", and builds nothing. |
-| FR-UPD-16 | **Sealed archive.** The job extracts `.app.tar.gz` and runs `codesign --verify --deep --strict` on the `.app` before it publishes. A failure turns the job red and publishes nothing. |
-| FR-UPD-17 | **Publish.** `gh release create v<version>` is marked latest and is not a pre-release. Its title is "Pocket Forge <version>", and its notes are "`<short sha> <subject>`" plus "Personal pre-1.0 build." Its assets are `Pocket-Forge_<version>_aarch64.app.tar.gz`, its `.sig` and `latest.json`. `latest.json` = `{version, notes, pub_date (RFC 3339 UTC), platforms: {"darwin-aarch64": {signature: <.sig text>, url: <the tagged asset URL>}}}`. |
-| FR-UPD-18 | **Secrets.** `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` come only from repo secrets (#71). They appear only in the build step's env and are never echoed. |
-| FR-UPD-19 | **No GitHub in tests.** Rust tests drive the commands through an injected updater seam (a trait with a fake; real plugin underneath in the app). UI e2e mocks `app_info`, `app_update_check`, `app_update_install` and `app:update-progress` in `app/e2e/mock-core.ts` (KQ-33). No private key, real or test, is committed; only the release `pubkey` is (FR-UPD-12). |
+| FR-UPD-01 | **`app_info`** gains `commit` (string or null; fields are only added).<br>- `version` is the compile-time `PF_BUILD_VERSION` (`option_env!`), else `CARGO_PKG_VERSION`.<br>- `commit` is the first 7 characters of the compile-time `PF_BUILD_COMMIT`, else null.<br>Neither value is read at run time. |
+| FR-UPD-02 | **Gate.** One compile-time constant in `pf-core` decides whether updates are on. It is true only for a release build (`not(debug_assertions)`) on macOS. `app_info` reports it as `updates` (OQ-UPD-03). When it is false:<br>- the Tauri layer doesn't register the updater plugin;<br>- `app_update_check` and `app_update_install` refuse with `disabled` and make no network call. |
+| FR-UPD-03 | **Settings row.** A Settings section **App** (`upd-row`) shows "Version 0.1.N (abc1234)" (`upd-row-version`). With no commit it shows "Version 0.1.0 (local build)" (OQ-UPD-04). When updates are off, the row shows only the version. |
+| FR-UPD-04 | **Check.** **Check for updates** (`upd-row-check`) calls `app_update_check`.<br>- The command reads the configured endpoint once, with a 15 s timeout.<br>- It returns `up_to_date{current}` or `available{current, version, notes}`. "Newer" means a semver greater than `package_info().version`.<br>- A check while another check runs gets that check's result.<br>- The command keeps the found update for `app_update_install`.<br>The row shows "Checking…", then either "Up to date" or "Update available 0.1.N → 0.1.M" with **Install & restart** (`upd-row-install`). |
+| FR-UPD-05 | **Launch check** (OQ-UPD-01 = A, #72). One silent check runs 10 s after the window is ready. It never downloads, never installs and never opens a dialog.<br>- If it finds an update, the status-bar segment `upd-status-available` ("Update available") appears. Clicking the segment opens Settings.<br>- If the launch check fails, the failure shows only in the row. |
+| FR-UPD-06 | **Errors.** Each error shows in the row (`upd-row-error`) with **Retry**, and leaves the installed app unchanged.<br>- `offline`: a transport error, a timeout, or a download cut short.<br>- `no_release`: the endpoint answered with an error status, or there is no `darwin-aarch64` entry. An error status covers both "no release yet" and "GitHub refused", e.g. a rate limit. The plugin reports both as `ReleaseNotFound`, so there is one message: "No update found on GitHub right now. Try again later." (OQ-UPD-05).<br>- `bad_release`: `latest.json` isn't JSON (the plugin's reqwest decode error) or doesn't match the manifest shape.<br>- `bad_signature`: the minisign check failed, or the signed version is missing or doesn't match (`MissingSignedVersion`, `SignedVersionMismatch`). This also covers corrupted bytes.<br>- `not_available`: Install was pressed with no update found in this session.<br>- `install_failed{message}`. |
+| FR-UPD-07 | **Install & restart** (OQ-UPD-02 = B, #72). The UI first runs the close guards (FR-UPD-08). Only after they pass does it call `app_update_install`, which then:<br>1. downloads the archive with a 5 min timeout, separate from the check timeout, emitting `app:update-progress{downloaded, total?}`;<br>2. verifies the archive against the `pubkey`;<br>3. installs the bundle in place;<br>4. calls `request_restart()`.<br>The download is never cached, and there are exactly two commands (ADR 0006). While the command runs, a modal "Updating to 0.1.M… 45 %" (`upd-progress`) covers the window. It has no Cancel: quitting the app abandons the download (FR-UPD-09). |
+| FR-UPD-08 | **Guards.** `shell/appClose.ts` is refactored to take its final action as a parameter: `app_exit` for a quit, `app_update_install` for an update. Both share one guard run.<br>- The guards are the same as a quit's (R101, FR-PRJ-21): pending draft and mask saves are flushed, "Close anyway?" is asked on `unsaved`, and the export question is asked.<br>- A refused, cancelled or dismissed guard means nothing is downloaded or installed, and the project stays open.<br>- A running chat turn stops ("Stopped.", R103).<br>- A running job pauses as on a quit and resumes when its project is next opened (FR-RGN-35, FR-RGN-22; the relaunch lands on Home). |
+| FR-UPD-09 | **Concurrent requests** (OQ-UPD-06 = A, corrected, #72).<br>- **A job in `requested` (mid-submit).** While any job in any project is in `requested`, **Install & restart** is disabled. Its tooltip reads "Wait until the job is submitted." The row learns this from a selector in `shared/`, which RGN and GEN feed; it imports no other feature's internals.<br>- **A window X or Cmd+Q during the guard run.** It joins that run and ends in `app_exit`; the update is dropped and no second question is asked.<br>- **The same during the download.** The download is abandoned and the app exits (no project is open).<br>- **From the bundle swap onwards.** `app_update_install` marks the quit as exiting (`QUIT.exiting()`), so a close request neither runs the guards nor exits a second time, and the restart goes ahead.<br>- **An MCP `project_show_request` after the guards have passed.** It is answered `refused{reason: owner_cancelled}`. Other MCP calls run as usual until the restart ends them with `app_not_running` (MCP §11). |
+| FR-UPD-10 | **`app_update_install`** (Tauri layer, off the main thread).<br>- It refuses `disabled` and `not_available`.<br>- On a download or verify error, it returns `offline`, `bad_signature` or `install_failed`. The installed app is unchanged and the app stays open on Home, because the guards closed and saved the project.<br>- After a successful install, it runs the teardown that `app_exit` runs (the chat) and calls `request_restart()`, never `restart()`. `RunEvent::Exit` then stops MCP and removes the endpoint file (FR-MCP-03).<br>- The relaunch keeps the process environment (spike: `PF_DATA_DIR` survived). |
+| FR-UPD-11 | **Install failure.** `install_failed{message}` leaves the previous app in place, either untouched or restored. If the plugin reports `PreviousAppNotRestored`, the message names the folder that holds the old app. The row shows the error with Retry. |
+| FR-UPD-12 | **Boundaries.** The commands are app-level Tauri commands next to `app_exit` (ADR 0006). The UI calls them only through `api/` (`appUpdateCheck`, `appUpdateInstall`). The capabilities file gains `allow-app-update-check` and `allow-app-update-install`, but not `updater:default`. MCP exposes neither command. |
+| FR-UPD-13 | **Config.** `tauri.conf.json` holds:<br>- the public `pubkey`;<br>- the endpoint `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`;<br>- `requireSignedVersion: true`, so the signed version must equal the version in `latest.json` (plugin 2.14.1).<br>`createUpdaterArtifacts`, the version, the signing identity and `dangerousInsecureTransportProtocol` go in `--config` overlays only, never in the committed file. Local builds need no key. |
+| FR-UPD-14 | **Release job.** `release-mac` in `ci.yml` publishes only on a push to `main`, and only once every test job is green (`needs:`). It runs on `macos-latest` (arm64), in the concurrency group `release-mac` with no cancel-in-progress. Branches and PRs never publish; a branch dry run publishes nothing (OQ-UPD-08). |
+| FR-UPD-15 | **Docs-only push** (integrator ruling at #72). A push with no code change skips the test jobs (`needs.changes.outputs.code`), so `release-mac`, which `needs:` them, is skipped and publishes nothing. FR-UPD-17 ships that code later with the next code push. |
+| FR-UPD-16 | **Version.** The job computes `0.1.<run number>` once, taking major.minor from `tauri.conf.json`. That one value is the bundle version (`--config`) and `PF_BUILD_VERSION`. `PF_BUILD_COMMIT` is the commit SHA. Nothing is committed. Local builds stay at `0.1.0`. |
+| FR-UPD-17 | **Skip if not newer.** The job publishes only when its version is strictly greater than the latest published release tag (`v0.0.0` when there is none). Otherwise it ends green, logs "skipping" and builds nothing. |
+| FR-UPD-18 | **Checks before publishing.** The job turns red and publishes nothing unless all of these hold:<br>- `codesign --verify --deep --strict` passes on the `.app` extracted from `.app.tar.gz`;<br>- the `.sig` trusted comment carries the version (needed by FR-UPD-13);<br>- the built binary doesn't contain the `upd-walk` marker string (FR-UPD-22). |
+| FR-UPD-19 | **Publish.** The release is tagged `v<version>`, titled "Pocket Forge <version>", and is not a pre-release. Its notes are "`<short sha> <subject>`" plus "Personal pre-1.0 build."<br>- Assets: `Pocket-Forge_<version>_aarch64.app.tar.gz`, its `.sig`, and `latest.json`.<br>- `latest.json` = `{version, notes, pub_date (RFC 3339 UTC), platforms: {"darwin-aarch64": {signature: <.sig text>, url: <the tagged asset URL>}}}`.<br>**Partial-publish recovery:** the job creates the release as a draft, uploads all three assets, checks that all three are listed, and only then publishes it and marks it latest. A draft is never "latest", so the app never sees a half-made release. Before creating, the job deletes any leftover draft with its own tag, so a rerun of the same run succeeds. |
+| FR-UPD-20 | **Secrets.** `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` come only from repo secrets (#71). They are set only in the build step's env and are never echoed. |
+| FR-UPD-21 | **No GitHub in tests.** Rust tests drive the commands through an injected updater seam: a trait with a fake, and the real plugin underneath in the app. The UI e2e mocks `app_info`, `app_update_check`, `app_update_install` and `app:update-progress` in `app/e2e/mock-core.ts` (KQ-33). No private key, real or test, is committed; only the release `pubkey` is (FR-UPD-13). |
+| FR-UPD-22 | **Walk feature** (OQ-UPD-10). The Cargo feature `upd-walk` on `app/src-tauri` is off by default and never enabled in CI. It does three things:<br>- swaps the credential store for an in-memory store, so the owner's Keychain item is never read;<br>- runs check → install at startup through the same command functions, and logs each state to `<data-dir>/upd-walk.log`;<br>- embeds a marker string that FR-UPD-18 checks for.<br>PRV is unchanged. |
 
 ## 7. UI/UX notes
-- Row states: off (version only) · idle (Check) · checking · up to date (Check again) · available (Install & restart) · downloading (%, buttons disabled) · installing ("Restarting…") · error (message + Retry).
-- While a job runs (OQ-UPD-06 A), the Install button shows the hint "A running job resumes after the restart."
-- The status-bar segment is low priority and drops first. It is never a toast or dialog.
-- Offline: the `offline` error. Provider unavailable: not relevant, because updates never call Scenario.
+- **Row states:**
+  - off: the version only
+  - idle: Check
+  - checking
+  - up to date: Check again
+  - available: Install & restart. It is disabled, with a tooltip, while a job is in `requested`.
+  - updating: the modal with %
+  - error: the message and Retry
+- **Hint** under Install: "Running jobs pause and resume when you open their project again."
+- The status-bar segment has low priority and drops first. It is never a toast or a dialog.
+- **Offline** shows as the `offline` error. **Provider unavailable** doesn't apply, because updates never call Scenario.
 
 ## 8. Data and file effects
-- Nothing is written to the library, projects or `settings.json`. The launch check keeps nothing.
-- Verified bytes live in memory only. The install swaps the `.app` bundle at its own path. On APFS this is one atomic `renamex_np` swap, so the path always holds the old or the new app. Leftover `tauri_current_app*` and `tauri_updated_app*` folders in the temp dir are harmless.
+- Nothing is written to the library, the projects or `settings.json`. The launch check keeps only the found update, in memory.
+- The download lives in memory. The install swaps the `.app` bundle at its own path. On APFS this is one atomic `renamex_np` swap, so the path always holds either the old or the new app. Leftover `tauri_current_app*` and `tauri_updated_app*` folders in the temp dir are harmless.
 - MCP's endpoint file is removed on exit, and the new process writes it again (FR-MCP-03).
-- Keychain: the item is untouched. After the update, macOS asks once before the new build reads it (#70, accepted).
+- Keychain: the item is untouched. After the update, macOS asks once before the new build reads the item (#70, accepted).
 
 ## 9. Commands and events
 | Command | In → out | Errors |
 |---|---|---|
 | `app_info` (pf-core) | — → adds `commit`, `updates` | — |
 | `app_update_check` (Tauri) | — → `up_to_date{current}` \| `available{current, version, notes}` | `disabled`, `offline`, `no_release`, `bad_release` |
-| `app_update_download` (Tauri, OQ-UPD-02) | — → `ready{version}` | `disabled`, `not_available` (no check found one), `offline`, `bad_signature` |
-| `app_update_install` (Tauri) | — → does not return (restart) | `disabled`, `not_ready`, `install_failed{message}` |
+| `app_update_install` (Tauri) | — → does not return (restart) | `disabled`, `not_available`, `offline`, `bad_signature`, `install_failed{message}` |
 
-- Event: `app:update-progress{downloaded, total?}`, at most every 100 ms.
-- `app_update_download` is a third command, beyond ADR 0006's two names, because download and install are separated (OQ-UPD-02). It needs an ADR amendment. With B it merges into check.
+- Event: `app:update-progress{downloaded, total?}`, at most once every 100 ms.
 
 ## 10. Provider interaction
 N/A. Updates never call Scenario. The only provider effect is the Keychain prompt after an update (§11).
@@ -82,53 +90,98 @@ N/A. Updates never call Scenario. The only provider effect is the Keychain promp
 ## 11. Edge cases
 | Case | Behaviour |
 |---|---|
-| Crash or kill mid-install | On APFS the swap is atomic, so the next launch runs the old or the new app. On a non-APFS volume the plugin uses two renames with a restore on error. A kill between the renames can leave no app at the path, and the old one sits in the temp dir; recovery is the bootstrap script. Projects are already closed and saved. |
+| Crash or kill mid-install | On APFS the swap is atomic, so the next launch runs either the old or the new app. On a non-APFS volume the plugin uses two renames and restores on error. A kill between the two renames can leave no app at the path, with the old app in the temp dir; recovery is the bootstrap script. The projects were already closed and saved. |
 | Killed after the install, before the relaunch | The new app is in place and runs at the next manual launch. |
-| Corrupt or truncated download | `bad_signature`; nothing is installed. |
-| `/Applications` not writable | The plugin asks for an admin password (macOS dialog). Cancel → `install_failed`. |
-| Keychain prompt after the update (#70) | Allow → the key is read as before. Deny → the read fails, and `KeyringStore::load` maps any error other than "no entry" to `StoreUnavailable`. `provider_status` reports `store_unavailable`, Settings shows "The credential store is unavailable.", the provider counts as not configured, and generating asks for a key. The stored key is untouched. **Unverified:** the spike never saw a Deny; the owner check (§13) confirms this and whether a later read asks again. |
-| MCP bridge running | It keeps working and reconnects to the new app (ADR 0006). In-flight calls end `app_not_running` (MCP §11). |
-| Offline / GitHub down / rate limit | `offline` or `no_release` (FR-UPD-06). |
-| A cloud sync conflict or a locked file | N/A: only the app bundle is written, not the library. |
+| Corrupt download | `bad_signature`; nothing is installed. |
+| Truncated download | `offline` (a transport error); nothing is installed. |
+| Quit or MCP request during the update | FR-UPD-09. |
+| `/Applications` not writable | The plugin asks for an admin password in a macOS dialog. Cancel → `install_failed`. |
+| Keychain prompt after the update (#70) | **Allow:** the key is read as before.<br>**Deny:** `KeyringStore::load` maps the error to `StoreUnavailable`. `provider_status` reports `store_unavailable` and `configured: false`. Settings shows "The credential store is unavailable.", and submit stays disabled (not configured, PRV §7). The stored key is untouched. Failures aren't cached, so each later status refresh may prompt again. This is unverified until the owner check (§13). |
+| MCP bridge running | It keeps working and reconnects to the new app (ADR 0006). |
+| Offline, GitHub down, or rate limited | `offline` or `no_release` (FR-UPD-06). |
+| Cloud sync conflict or locked file | N/A: only the app bundle is written, not the library. |
 
 ## 12. Performance budget
-- The check answers or fails within 15 s.
-- Install to relaunch takes < 5 s on Apple Silicon (spike: install 105 ms).
-- The progress event fires at most every 100 ms.
-- CI: the `release-mac` job takes about 6–9 min warm and has a 30 min timeout (ADR 0006).
+- **Check:** answers or fails within 15 s.
+- **Download:** fails after 5 min.
+- **Install to relaunch:** < 5 s on Apple Silicon (spike: the install took 105 ms).
+- **Progress events:** at most one every 100 ms.
+- **CI:** `release-mac` takes about 6–9 min warm and has a 30 min timeout (ADR 0006).
 
 ## 13. Test plan
-- **Rust (fake updater seam):** each FR-UPD-06 code maps to its row state; `disabled` makes zero calls; a second check shares the first; `not_ready`; install calls the chat teardown and `request_restart` only after a successful install, and a failed install leaves both untouched; `app_info` with and without the build env (01).
-- **Vitest:** the row state machine; guard refusal → no install call; verified bytes are reused after a refusal; the launch check is silent on error.
-- **Thin e2e (Playwright, mocked, KQ-33):** check → available → Install → progress → guards (`unsaved` → Cancel → no `app_update_install`; Close anyway → install called); each error with Retry; updates off → version only.
-- **CI job:** the version, skip and `latest.json` logic lives in a script with unit tests (OQ-UPD-08). The orchestrator watches the first real publish.
-- **Walkthrough** (test agent, macOS; method in OQ-UPD-10, Keychain isolation in OQ-UPD-09):
-  1. Build 0.1.1 and 0.1.2 with a walk overlay: its own identifier (`dev.pocketforge.updwalk`) and name, a throwaway updater key generated outside the repo, an endpoint at `http://127.0.0.1:<port>/latest.json`, and `dangerousInsecureTransportProtocol` in the overlay only.
-  2. Install 0.1.1 under `<worktree>/.pf-dev/upd-walk/`, never `/Applications`. Set `PF_DATA_DIR` and `PF_LIBRARY_DIR` under `.pf-dev/`, `PF_PROVIDER=fake`, and `mcp.enabled` in the walk data dir.
-  3. No server → `offline`. Serve a 404 → `no_release`. Serve a tampered `.sig` → `bad_signature`, and the app is unchanged.
-  4. Serve 0.1.2 → install → relaunch. Check that `CFBundleShortVersionString` is 0.1.2, `codesign --verify --deep --strict` passes, there is no quarantine xattr, the endpoint file is gone and then rewritten by a new pid, and the env is kept.
-  5. Check again → `up_to_date`.
-  6. Clean up the walk app, its data, WebKit and Caches residue for the walk identifier, and the server.
-- **Owner check (manual, once, on the first real update):** note which Keychain dialog appears (Allow, or the login password), and whether Deny asks again later.
+- **Rust, with the fake updater seam:**
+  - each plugin error maps to its FR-UPD-06 code (decode → `bad_release`, transport → `offline`, signed-version errors → `bad_signature`);
+  - `disabled` makes zero calls;
+  - a second check shares the first;
+  - `not_available`;
+  - the check and download timeouts are separate;
+  - the teardown and `request_restart` run only after a successful install;
+  - `QUIT.exiting()` is set at the swap;
+  - `app_info` with and without the build env (01).
+- **Vitest:**
+  - the row state machine;
+  - the parameterised guard run: a refusal means no install call, and a quit during the run ends in `app_exit`;
+  - Install is disabled while a job is `requested`;
+  - the launch check stays silent on error.
+- **Thin e2e (Playwright, mocked, KQ-33):**
+  - check → available → Install → guards;
+  - on `unsaved`, Cancel → no `app_update_install`; Close anyway → install is called;
+  - the progress modal;
+  - each error with Retry;
+  - updates off → the version only.
+- **CI job:** the version, skip and `latest.json` logic sits in `scripts/release-mac.mjs`, with Vitest tests (OQ-UPD-08). The orchestrator watches the first real publish.
+- **Fixtures:**
+  - Committed: `fixtures/updater/latest.sample.json`, a public-safe `latest.json` with a dummy signature and the URL `https://github.com/<owner>/<repo>/…`. It is the expected output of the script tests and the fake seam's input.
+  - Generated by the walk script under `.pf-dev/` and never committed:
+    - the `no_release` case: the local server answers 404;
+    - `tampered.sig`: one byte of a good `.sig` flipped;
+    - `not-gzip.app.tar.gz`: random bytes signed with the walk key;
+    - the two walk builds and their `latest.json`.
+- **Walkthrough** (test agent, macOS; method OQ-UPD-10, FR-UPD-22):
+  1. **Build.** Build 0.1.1 and 0.1.2 with `--features upd-walk` and a walk overlay. The overlay sets its own identifier (`dev.pocketforge.updwalk`) and name, a throwaway updater key generated outside the repo, an endpoint at `http://127.0.0.1:<port>/latest.json`, `dangerousInsecureTransportProtocol` and `requireSignedVersion: true`.
+  2. **Install the old version.** Install 0.1.1 under `<worktree>/.pf-dev/upd-walk/`, never `/Applications`. Set `PF_DATA_DIR` and `PF_LIBRARY_DIR` under `.pf-dev/`, `PF_PROVIDER=fake`, and `mcp.enabled` in the walk data dir.
+  3. **Error cases.** No server → `offline`. A 404 → `no_release`. `tampered.sig` → `bad_signature`, and the app is unchanged.
+  4. **Failed install (FR-UPD-11).** Serve `not-gzip.app.tar.gz` with its valid signature. Expect `install_failed`, with the 0.1.1 bundle unchanged (same cdhash) and still launching. `PreviousAppNotRestored` can't be walked; the seam test covers its message.
+  5. **Update.** Serve 0.1.2, which installs and relaunches. Check that:
+     - `CFBundleShortVersionString` is 0.1.2;
+     - `codesign --verify --deep --strict` passes;
+     - there is no quarantine xattr;
+     - the endpoint file is gone, then rewritten with a new pid;
+     - the environment was kept.
+  6. **Up to date.** Check again → `up_to_date`.
+  7. **Clean up.** Remove the walk app, its data, the WebKit and Caches residue for the walk identifier, and stop the server.
+- **Owner check** (manual, once, on the first real update in `/Applications`):
+  - Note which Keychain dialog appears: Allow, or the login password.
+  - After a **Deny**, Settings shows "The credential store is unavailable." and submit stays disabled.
+  - Note whether later refreshes prompt again.
 
 ## 14. Build split
-1. **Orchestrator:** the `tauri-plugin-updater` dependency in the root `Cargo.toml` (#70), `plugins.updater` in `tauri.conf.json`, and the `release-mac` job in `ci.yml`, with its script and tests (FR-UPD-12–18).
-2. **Builder, core and Tauri:** the `AppInfo` fields and the gate constant (01, 02); the updater seam, the commands and progress event, the capabilities, and `api/` (04, 06, 07, 09–11, 19). Append-only: `commands.rs`, `acl.rs`, `capabilities/default.json`.
-3. **Builder, UI:** `features/app-update/` (the settings section, the status segment, the guard run that ends in install) and the e2e (03, 05, 08). A shared guard run with `shell/appClose.ts` goes through `shell/`, not another feature.
-4. **Test agent:** the walkthrough once 1–3 are merged. It needs no real release. The owner check follows the first real release.
+1. **Orchestrator:** `plugins.updater` in `tauri.conf.json` (FR-UPD-13), and the `release-mac` job in `ci.yml` with `scripts/release-mac.mjs` and its tests (FR-UPD-14–20).
+2. **Builder, core and Tauri:**
+   - the `tauri-plugin-updater` dependency in `app/src-tauri/Cargo.toml` (approved in #70);
+   - the `AppInfo` fields and the gate constant (01, 02);
+   - the updater seam, the two commands, the progress event, the capabilities and `api/` (04, 06, 07, 10–12, 21);
+   - the `upd-walk` feature (22).
+   Append-only files: `commands.rs`, `acl.rs`, `capabilities/default.json`.
+3. **Builder, UI:**
+   - the `shell/appClose.ts` refactor to a parameterised final action (08, 09);
+   - the `shared/` selector for jobs in `requested`, fed by RGN and GEN;
+   - `features/app-update/`: the settings section, the status segment and the progress modal (03, 05, 07);
+   - the e2e tests.
+4. **Test agent:** the walkthrough, once slices 1–3 are merged. It needs no real release. The owner check follows the first real release.
 
 ## 15. Open questions
 | ID | Question | Options (pick in **bold**) | Blocking? | Affects |
 |---|---|---|---|---|
-| OQ-UPD-01 | Check automatically at launch? | **A. One silent check per launch, shown in the row and a status segment**: the owner needn't remember, at the cost of one GitHub request per launch / B. Button only: no network unless asked, but the app falls behind again | yes | 05 |
-| OQ-UPD-02 | When is the archive downloaded? | **A. On Install, before the guards (app usable meanwhile)**: no unused downloads, needs a third command / B. In the background after a check finds one (spike): Install is instant, but every launch check downloads it again. A adds a third command beyond ADR 0006's two names, so it needs an ADR amendment | yes | 07, §9, ADR 0006 |
-| OQ-UPD-03 | How does the UI know updates are off? | **A. `app_info.updates` (an added field, one constant)**: synchronous / B. Call `app_update_check` and get `disabled`: no new field, but an extra round trip | no | 02 |
-| OQ-UPD-04 | Label with no commit | **A. "0.1.0 (local build)"**: says why there's no hash / B. "0.1.0" only | no | 03 |
-| OQ-UPD-05 | "No release yet" vs "rate limited" | **A. One message: "No update found on GitHub right now. Try again later."**: the plugin reports both as `ReleaseNotFound` / B. A separate pre-request to read the status: more code, another request | no | 06 |
-| OQ-UPD-06 | A job is running when Install is pressed | **A. Same as a quit: the job stops and resumes after the restart (FR-RGN-35, 22), with a hint**: no new guard / B. Refuse until jobs finish: safer-feeling, but adds a guard that a quit doesn't have | yes | 08 |
-| OQ-UPD-07 | Docs-only push to `main` | **A. No release (the draft's `changes.outputs.code`)**: no empty releases, and skip-if-not-newer ships the code later / B. Release every green push, as ADR 0006 words it. A differs from the ADR's wording, so it needs an ADR amendment | yes (ADR) | 13, ADR 0006 |
-| OQ-UPD-08 | Testing the release job without publishing | **A. Logic in `scripts/release-mac.mjs` with Vitest tests; build and seal run as a dry run on a branch only when the job or script changes**: catches most of it / B. Watch the first publish on `main` only | no | 13–17 |
-| OQ-UPD-09 | Walk build vs the owner's Keychain item: `provider_status` reads `pocket-forge/scenario` even with the fake provider | **A. A compile-time `PF_KEYRING_SERVICE` override (`option_env!`), set only by the walk build; the release job fails if it's set** (touches PRV FR-PRV-06) / B. Run the walk under another macOS user: heavy | yes (walk) | §13, provider |
-| OQ-UPD-10 | Who presses Install on macOS (BL-61: no CDP, no OS input) | **A. A compile-time walk hook (Cargo feature `upd-walk`, off in CI) that runs check → download → install through the same functions and logs states; UI and guards are proven in Playwright** / B. The owner clicks a short manual walk / C. Wait for BL-61 | yes (walk) | §13 |
-| OQ-UPD-11 | New glossary terms | **A. Add *Update* (a newer app version installed from Settings) and *Release* (a CI-published, signed build on GitHub)** / B. Use plain words, no terms | no | glossary |
-| OQ-UPD-12 | Tiers row | **A. Add "In-app updates (macOS)" as tier S, post-MVP (#70)** / B. Leave it unlisted | no | feature-tiers |
+| OQ-UPD-01 | Check automatically at launch? | **A. One silent check per launch, shown in the row and a status segment** / B. Button only | resolved: A (owner, #72) | 05 |
+| OQ-UPD-02 | When is the archive downloaded? | A. On Install, in a separate command / **B. Inside `app_update_install`, after the guards; exactly two commands** | resolved: B (owner, #72) | 07, §9 |
+| OQ-UPD-03 | How does the UI know updates are off? | **A. `app_info.updates`, an added field from one constant**: synchronous / B. Call `app_update_check` and get `disabled`: no new field, but an extra round trip | no | 02 |
+| OQ-UPD-04 | Label when there is no commit | **A. "0.1.0 (local build)"**: says why there's no hash / B. "0.1.0" only | no | 03 |
+| OQ-UPD-05 | "No release yet" vs "rate limited" | **A. One message**, because the plugin reports both as `ReleaseNotFound` / B. A separate pre-request to read the status: more code and another request | no | 06 |
+| OQ-UPD-06 | A job is running when Install is pressed | **A. As on a quit: running jobs pause and resume when their project is next opened. Install is disabled while any job is `requested`** / B. Refuse until all jobs finish | resolved: A, corrected (owner, #72) | 08, 09 |
+| OQ-UPD-07 | Docs-only push to `main` | **No release.** The test jobs are skipped, so `release-mac` is skipped too, with no ADR change | resolved: integrator ruling (#72) | 15 |
+| OQ-UPD-08 | Testing the release job without publishing | **A. The logic goes in `scripts/release-mac.mjs`, with Vitest tests. Build and seal run as a branch dry run only when the job or the script changes**: catches most failures / B. Watch the first publish on `main` only | no | 14–19 |
+| OQ-UPD-09 | Keeping walk builds off the owner's Keychain item | Folded into OQ-UPD-10: `upd-walk` swaps in an in-memory store, and PRV is unchanged | resolved: integrator ruling (#72) | 22 |
+| OQ-UPD-10 | Who presses Install on macOS (BL-61: no CDP, no OS input injection) | **A. The `upd-walk` Cargo feature (FR-UPD-22) runs check → install through the same functions. Playwright proves the UI and the guards** / B. The owner clicks through a manual walk / C. Wait for BL-61 | resolved: A (integrator ruling, #72) | 22, §13 |
+| OQ-UPD-11 | New glossary terms | **A. *Update* (a newer app version installed from Settings) and *Published version* (a signed build CI put on GitHub Releases; it avoids a clash with "release build")** / B. Plain words, no new terms | no | glossary |
+| OQ-UPD-12 | Tiers row | **A new owner row in tier A, post-MVP** | resolved (#72) | feature-tiers |
