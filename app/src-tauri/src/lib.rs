@@ -9,6 +9,9 @@ mod chat;
 mod commands;
 #[cfg(debug_assertions)]
 mod smoke_export;
+#[cfg(feature = "upd-walk")]
+mod upd_walk;
+mod update;
 
 use pf_core::context::EventSink;
 use pf_core::{Context, Core};
@@ -116,7 +119,7 @@ fn app_ready(app: AppHandle, ok: bool, detail: String) -> Option<String> {
 /// R110: an acked close exits within `DECIDE_WITHIN` anyway (a UI that acks and then hangs),
 /// unless the UI says a close question is on screen (`app_close_asking`): that pauses the
 /// deadline until it's answered (the deadline starts over) or dismissed (the quit is off).
-mod quit {
+pub(crate) mod quit {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
     use std::time::{Duration, Instant};
@@ -156,6 +159,9 @@ mod quit {
         /// (React's dev double mount) still nets out.
         guards: AtomicI64,
         exiting: AtomicBool,
+        /// FR-UPD-09: an update is swapping the bundle and restarts the app: a close request
+        /// neither runs the guards nor exits.
+        updating: AtomicBool,
         /// Close requests sent to the UI, and the latest one it acked.
         asked: AtomicU64,
         acked: AtomicU64,
@@ -169,6 +175,7 @@ mod quit {
             Self {
                 guards: AtomicI64::new(0),
                 exiting: AtomicBool::new(false),
+                updating: AtomicBool::new(false),
                 asked: AtomicU64::new(0),
                 acked: AtomicU64::new(0),
                 deadline: Mutex::new(Deadline {
@@ -247,6 +254,28 @@ mod quit {
         /// caller only (it runs the teardown and exits).
         pub fn exiting(&self) -> bool {
             !self.exiting.swap(true, Ordering::SeqCst)
+        }
+
+        /// FR-UPD-09: the update's bundle swap starts. The app is exiting from here on (a later
+        /// `app_exit` leaves it to the restart), and a close request is ignored. False if a quit
+        /// already exits the app: the update installs nothing.
+        pub fn begin_update(&self) -> bool {
+            if !self.exiting() {
+                return false;
+            }
+            self.updating.store(true, Ordering::SeqCst);
+            true
+        }
+
+        /// FR-UPD-10, 11: the swap failed; the app stays open and quits as usual.
+        pub fn end_update(&self) {
+            self.updating.store(false, Ordering::SeqCst);
+            self.exiting.store(false, Ordering::SeqCst);
+        }
+
+        /// FR-UPD-09: a close request now is dropped (the restart goes ahead).
+        pub fn updating(&self) -> bool {
+            self.updating.load(Ordering::SeqCst)
         }
 
         /// True if a close request must wait for the UI.
@@ -350,6 +379,25 @@ mod quit {
             assert!(q.exiting(), "the first exit runs the teardown");
             assert!(!q.hold(), "the UI said exit");
             assert!(!q.exiting(), "a second exit leaves it to the first");
+        }
+
+        #[test]
+        fn fr_upd_09_the_update_swap_marks_the_quit_exiting_and_a_failure_unmarks_it() {
+            let q = Quit::new();
+            q.guard();
+            assert!(q.begin_update(), "the swap starts");
+            assert!(q.updating(), "a close request is dropped");
+            assert!(!q.hold(), "no guards run from here");
+            assert!(!q.exiting(), "app_exit leaves it to the restart");
+            q.end_update();
+            assert!(!q.updating());
+            assert!(q.hold(), "the app stays open: X runs the guards again");
+            assert!(q.exiting(), "and a quit exits as usual");
+            assert!(
+                !q.begin_update(),
+                "a quit got there first: nothing is installed"
+            );
+            assert!(!q.updating());
         }
 
         #[test]
@@ -517,8 +565,15 @@ pub fn run() {
         });
     }
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    #[cfg(feature = "upd-walk")]
+    upd_walk::guard();
+
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // FR-UPD-02: the updater only in builds that check for updates.
+    if pf_core::build_info::UPDATES {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    builder
         .register_asynchronous_uri_scheme_protocol("pf-tiles", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
             let path = req.uri().path().to_owned();
@@ -530,6 +585,8 @@ pub fn run() {
         .invoke_handler(commands::handler())
         .setup(|app| {
             let mut ctx = Context::from_env()?;
+            #[cfg(feature = "upd-walk")]
+            upd_walk::isolate(&mut ctx);
             // Every core event goes to the window and to the MCP endpoint's sink (OQ-MCP-23).
             let hub = std::sync::Arc::new(pf_mcp::EventHub::default());
             ctx.events = std::sync::Arc::new(pf_mcp::Tee(vec![
@@ -540,6 +597,7 @@ pub fn run() {
             let data_dir = ctx.data_dir.clone();
             let core = Core::new(ctx).map_err(|e| e.to_string())?;
             app.manage(core);
+            app.manage(update::state_for(app.handle()));
             // The MCP endpoint on the same core (FR-MCP-01, 02): off unless Agent connections are
             // on. Started off the main thread: it may probe another instance's endpoint first.
             let mcp = pf_mcp::Server::new(std::sync::Arc::new(AppCore(app.handle().clone())), hub);
@@ -566,6 +624,10 @@ pub fn run() {
             if let Some(main) = app.get_webview_window("main") {
                 let handle = app.handle().clone();
                 main.on_window_event(move |ev| match ev {
+                    // FR-UPD-09: the update restarts the app; a close now would exit it instead.
+                    tauri::WindowEvent::CloseRequested { api, .. } if quit::QUIT.updating() => {
+                        api.prevent_close();
+                    }
                     tauri::WindowEvent::CloseRequested { api, .. } if quit::QUIT.hold() => {
                         api.prevent_close();
                         let seq = quit::QUIT.ask();
@@ -585,6 +647,8 @@ pub fn run() {
                     pf_core::project::commands::retry_pending_saves(&handle.state::<Core>());
                 }
             });
+            #[cfg(feature = "upd-walk")]
+            upd_walk::start(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())

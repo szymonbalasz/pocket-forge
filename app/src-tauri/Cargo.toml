@@ -23,8 +23,15 @@ serde_json.workspace = true
 tauri.workspace = true
 # Native open dialogs for + New, Add… and the library root (#53).
 tauri-plugin-dialog = "2.8.3"
+# In-app updates from GitHub Releases (#70, ADR 0006). Registered only in builds that check.
+tauri-plugin-updater = "2.14.1"
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[features]
+# FR-UPD-22: the app-updates walkthrough build. Off by default and never enabled in CI: an
+# in-memory credential store, check → install at startup, and a marker CI refuses to publish.
+upd-walk = []
 
 [lints]
 workspace = true

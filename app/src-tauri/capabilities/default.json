@@ -132,6 +132,8 @@
     "allow-mcp-image-get",
     "allow-mcp-settings-get",
     "allow-mcp-settings-set",
+    "allow-app-update-check",
+    "allow-app-update-install",
     "core:window:allow-request-user-attention"
   ]
 }

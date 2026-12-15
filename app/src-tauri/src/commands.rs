@@ -31,6 +31,8 @@ macro_rules! tauri_commands {
                 crate::app_close_unguard,
                 crate::app_close_ack,
                 crate::app_close_asking,
+                crate::update::app_update_check,
+                crate::update::app_update_install,
             ]
         }
 
