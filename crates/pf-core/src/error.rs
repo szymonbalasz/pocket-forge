@@ -152,6 +152,8 @@ pub enum ErrorCode {
     BackendCrashed,
     StreamMalformed,
     BackendError,
+    /// FR-PRM-45: Log in… couldn't open a console; run the shown command.
+    ConsoleUnavailable,
 }
 
 impl ErrorCode {
@@ -240,6 +242,7 @@ impl ErrorCode {
             ErrorCode::BackendCrashed => "backend_crashed",
             ErrorCode::StreamMalformed => "stream_malformed",
             ErrorCode::BackendError => "backend_error",
+            ErrorCode::ConsoleUnavailable => "console_unavailable",
         }
     }
 }

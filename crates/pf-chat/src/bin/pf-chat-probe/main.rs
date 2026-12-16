@@ -257,6 +257,7 @@ fn exe_text(e: &Executable) -> &'static str {
         (ExeSource::Path, _) => "claude.exe on PATH",
         (ExeSource::NativeInstaller, _) => "<home>/.local/bin (native installer)",
         (ExeSource::NpmShim, _) => "claude.cmd on PATH (npm, via cmd /d /c)",
+        (ExeSource::KnownFolder, _) => "a known install folder (Homebrew, or <home>/.claude/local)",
     }
 }
 

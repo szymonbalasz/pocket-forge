@@ -91,8 +91,8 @@ pub fn login_copy_text(config_dir: &str, windows: bool) -> String {
         let dir = config_dir.replace('\'', "''");
         format!("$env:CLAUDE_CONFIG_DIR = '{dir}'; claude auth login")
     } else {
-        let dir = config_dir.replace('\'', r"'\''");
-        format!("CLAUDE_CONFIG_DIR='{dir}' claude auth login")
+        let dir = invocation::sh_quote(config_dir);
+        format!("CLAUDE_CONFIG_DIR={dir} claude auth login")
     }
 }
 
@@ -295,9 +295,9 @@ impl ChatBackend for ClaudeCodeBackend {
         let Some(cmd) = self.login_command()? else {
             return Ok(());
         };
-        self.spawner
-            .open_console(&cmd.spec)
-            .map_err(|e| ChatError::backend_error(format!("open the login console: {e}")))
+        self.spawner.open_console(&cmd.spec).map_err(|e| {
+            ChatError::new(ChatErrorKind::ConsoleUnavailable).with_detail(e.to_string())
+        })
     }
 
     fn logout(&self) -> Result<(), ChatError> {

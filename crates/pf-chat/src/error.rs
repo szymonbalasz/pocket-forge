@@ -18,6 +18,7 @@ pub enum ChatErrorKind {
     BackendCrashed { exit_code: Option<i32> },
     StreamMalformed,
     BackendError,
+    ConsoleUnavailable,
 }
 
 impl ChatErrorKind {
@@ -34,6 +35,7 @@ impl ChatErrorKind {
             Self::BackendCrashed { .. } => "backend_crashed",
             Self::StreamMalformed => "stream_malformed",
             Self::BackendError => "backend_error",
+            Self::ConsoleUnavailable => "console_unavailable",
         }
     }
 }
@@ -94,6 +96,12 @@ impl ChatError {
             ChatErrorKind::StreamMalformed | ChatErrorKind::BackendError => (
                 "Unexpected output from Claude Code.".to_owned(),
                 "Retry; details show the message.".to_owned(),
+            ),
+            // Log in… couldn't open a console (no console on this system, or `open`
+            // failed): the user runs the shown command instead (FR-PRM-45).
+            ChatErrorKind::ConsoleUnavailable => (
+                "Couldn't open a login window. Run the shown command in a terminal, then Recheck.".to_owned(),
+                "Run the shown command in a terminal, then Recheck.".to_owned(),
             ),
         };
         Self {

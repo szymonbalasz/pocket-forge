@@ -292,15 +292,112 @@ impl Spawner for OsSpawner {
         Ok(Box::new(OsChild::spawn(spec)?))
     }
 
+    /// Windows: a new console. macOS: Terminal running [`login_script`]. Elsewhere
+    /// `Unsupported` (the UI shows the command to copy, FR-PRM-45).
     fn open_console(&self, spec: &CommandSpec) -> io::Result<()> {
-        if !cfg!(windows) {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "a login console can only be opened on Windows; run the shown command",
-            ));
+        if cfg!(windows) {
+            // Detached: dropping a std `Child` neither waits for nor kills it.
+            return os_command(spec, CREATE_NEW_CONSOLE).spawn().map(drop);
         }
-        // Detached: dropping a std `Child` neither waits for nor kills it.
-        os_command(spec, CREATE_NEW_CONSOLE).spawn().map(drop)
+        if cfg!(target_os = "macos") {
+            let file = write_login_script(spec)?;
+            return open_in_terminal(&file);
+        }
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "no login console on this system; run the shown command",
+        ))
+    }
+}
+
+/// The macOS login script's file name, inside the login's working folder (`<data-dir>`,
+/// FR-PRM-45). Rewritten on every Log in…; holds no secret.
+pub const LOGIN_SCRIPT_NAME: &str = "login.command";
+
+/// The only variables the macOS login script sets: the isolated folder and §10's extras,
+/// with the values from `spec.env` (the login's [`crate::invocation::child_env`]).
+/// Nothing else is written to disk: Terminal runs a `.command` file in the user's own login
+/// shell, which already has their `PATH` and real `HOME` (what detection and login use,
+/// FR-PRM-45), while the app's Finder `PATH` is the minimal one; the program path is
+/// absolute; and API keys or other user variables must never land in a file.
+pub fn login_script_vars() -> Vec<&'static str> {
+    std::iter::once(crate::invocation::ENV_CONFIG_DIR)
+        .chain(crate::invocation::EXTRA_ENV.iter().map(|(k, _)| *k))
+        .collect()
+}
+
+fn utf8<'a>(what: &str, s: &'a std::ffi::OsStr) -> io::Result<&'a str> {
+    s.to_str().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("the login script's {what} isn't valid UTF-8"),
+        )
+    })
+}
+
+/// The macOS login script for `spec` (FR-PRM-45): `#!/bin/sh`, [`login_script_vars`]
+/// exported, `cd` to the working folder, then `exec` the program with its arguments. Every
+/// value is single-quoted ([`crate::invocation::sh_quote`]); a non-UTF-8 value is an error,
+/// never a lossy path.
+pub fn login_script(spec: &CommandSpec) -> io::Result<String> {
+    use crate::invocation::sh_quote;
+    let mut out = String::from(
+        "#!/bin/sh\n# Pocket Forge: logs the prompt chat in to Claude (FR-PRM-45). Safe to delete.\n",
+    );
+    for name in login_script_vars() {
+        if let Some(v) = spec.env_var(name) {
+            out.push_str(&format!("export {name}={}\n", sh_quote(utf8(name, v)?)));
+        }
+    }
+    let cwd = utf8("folder", spec.cwd.as_os_str())?;
+    out.push_str(&format!("cd {} || exit 1\n", sh_quote(cwd)));
+    let mut line = format!(
+        "exec {}",
+        sh_quote(utf8("program", spec.program.as_os_str())?)
+    );
+    for a in &spec.args {
+        line.push(' ');
+        line.push_str(&sh_quote(a));
+    }
+    out.push_str(&line);
+    out.push('\n');
+    Ok(out)
+}
+
+/// Writes [`login_script`] to `<spec.cwd>/login.command`, owner-only and executable (0700).
+pub fn write_login_script(spec: &CommandSpec) -> io::Result<PathBuf> {
+    let text = login_script(spec)?;
+    std::fs::create_dir_all(&spec.cwd)?;
+    let path = spec.cwd.join(LOGIN_SCRIPT_NAME);
+    std::fs::write(&path, text)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(path)
+}
+
+/// `/usr/bin/open -a Terminal <file>` (absolute: the app's `PATH` isn't trusted). A failed
+/// or non-zero `open` is an error.
+fn open_in_terminal(file: &Path) -> io::Result<()> {
+    let status = Command::new("/usr/bin/open")
+        .arg("-a")
+        .arg("Terminal")
+        .arg(file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "`open -a Terminal` failed (exit {})",
+            status
+                .code()
+                .map_or_else(|| "none".to_owned(), |c| c.to_string())
+        )))
     }
 }
 
@@ -610,6 +707,117 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(5));
         child.killer().kill();
         assert!(child.wait(Duration::from_secs(5)).is_some());
+    }
+
+    fn login_spec(cwd: &Path) -> CommandSpec {
+        let exe = Executable {
+            path: PathBuf::from("/opt/home brew/bin/claude"),
+            kind: ExeKind::Native,
+            source: crate::invocation::ExeSource::KnownFolder,
+        };
+        let env = [
+            ("PATH", "/usr/bin:/bin"),
+            ("HOME", "/u/someone"),
+            ("ANTHROPIC_API_KEY", "dummy-not-a-key"),
+            (
+                "CLAUDE_CONFIG_DIR",
+                "/d/Application Support/it's $HOME/claude-config",
+            ),
+            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
+            ("DISABLE_AUTOUPDATER", "1"),
+        ]
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+        .to_vec();
+        CommandSpec::new(&exe, vec!["auth".into(), "login".into()], env, cwd, false)
+    }
+
+    /// FR-PRM-45 (macOS Log in…): the `.command` script sets only the isolated folder and
+    /// §10's extras, single-quoted so spaces, `'` and `$` survive, then execs the login.
+    #[test]
+    fn fr_prm_45_macos_login_script_quotes_and_sets_only_the_login_vars() {
+        let spec = login_spec(Path::new("/d/Application Support/it's"));
+        let text = login_script(&spec).unwrap_or_default();
+        let want = [
+            "#!/bin/sh",
+            "# Pocket Forge: logs the prompt chat in to Claude (FR-PRM-45). Safe to delete.",
+            r"export CLAUDE_CONFIG_DIR='/d/Application Support/it'\''s $HOME/claude-config'",
+            "export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1'",
+            "export DISABLE_AUTOUPDATER='1'",
+            r"cd '/d/Application Support/it'\''s' || exit 1",
+            "exec '/opt/home brew/bin/claude' 'auth' 'login'",
+        ];
+        assert_eq!(text.lines().collect::<Vec<_>>(), want);
+        // No PATH, HOME or API key in the file.
+        for leaked in [
+            "PATH",
+            "HOME=",
+            "ANTHROPIC",
+            "dummy-not-a-key",
+            "/u/someone",
+        ] {
+            assert!(!text.contains(leaked), "{leaked}");
+        }
+    }
+
+    /// FR-PRM-45: the written script really runs: the quoted folder and variable come back
+    /// unchanged through `sh` (a folder with a space, `'` and `$HOME`).
+    #[cfg(unix)]
+    #[test]
+    fn fr_prm_45_macos_login_script_round_trips_through_sh() {
+        let tmp = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let data = tmp.path().join("Application Support").join("it's $HOME");
+        let mut spec = login_spec(&data);
+        spec.program = PathBuf::from("/bin/sh");
+        spec.args = vec![
+            "-c".into(),
+            r#"printf '%s|%s' "$CLAUDE_CONFIG_DIR" "$(pwd -P)""#.into(),
+        ];
+        let path = write_login_script(&spec).unwrap_or_else(|e| panic!("{e}"));
+        // Read by `sh` rather than executed: exec'ing a file just written can hit
+        // ETXTBSY while another test thread forks (Linux).
+        let out = Command::new("/bin/sh")
+            .arg(&path)
+            .env_clear()
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        let real = data.canonicalize().unwrap_or_default();
+        assert_eq!(
+            out,
+            format!(
+                "/d/Application Support/it's $HOME/claude-config|{}",
+                real.display()
+            )
+        );
+    }
+
+    /// FR-PRM-45: written to `<data-dir>/login.command`, 0700 off Windows.
+    #[test]
+    fn fr_prm_45_macos_login_script_is_written_owner_only() {
+        let tmp = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let data = tmp.path().join("Application Support").join("it's");
+        let spec = login_spec(&data);
+        let path = write_login_script(&spec).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(path, data.join(LOGIN_SCRIPT_NAME));
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(text.starts_with("#!/bin/sh\n") && text.ends_with("'auth' 'login'\n"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).map(|m| m.permissions().mode() & 0o777);
+            assert_eq!(mode.ok(), Some(0o700));
+        }
+    }
+
+    /// FR-PRM-45: a non-UTF-8 path is refused, never written lossily.
+    #[cfg(unix)]
+    #[test]
+    fn fr_prm_45_macos_login_script_refuses_a_non_utf8_path() {
+        use std::os::unix::ffi::OsStrExt;
+        let mut spec = login_spec(Path::new("/d"));
+        spec.program = PathBuf::from(std::ffi::OsStr::from_bytes(b"/d/\xff/claude"));
+        let e = login_script(&spec).err().map(|e| e.kind());
+        assert_eq!(e, Some(io::ErrorKind::InvalidData));
     }
 
     #[cfg(windows)]

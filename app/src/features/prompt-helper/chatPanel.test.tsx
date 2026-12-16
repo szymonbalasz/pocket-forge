@@ -602,6 +602,26 @@ test('FR-PRM-45 L2 Settings Log in… / Log out / Recheck work on the fake and t
   await waitFor(() => expect(id('prm-settings-chat-status').textContent).toContain('Off.'));
 });
 
+test('FR-PRM-45 Log in… without a console says to run the shown command', async () => {
+  setup({ chat: { consent: true } });
+  const w = window as unknown as { __pfMockHandlers: Record<string, () => unknown> };
+  // The core's console_unavailable (Linux, or `open -a Terminal` failed): message as sent.
+  w.__pfMockHandlers.prm_chat_login = () =>
+    Promise.reject({
+      code: 'console_unavailable',
+      message: "Couldn't open a login window. Run the shown command in a terminal, then Recheck.",
+    });
+  render(<ChatSettings />);
+  await waitFor(() => expect(id('prm-settings-chat-status').textContent).toContain('Fake backend'));
+  fireEvent.click(id('prm-settings-chat-login'));
+  await waitFor(() =>
+    expect(screen.getByText(/Run the shown command in a terminal/).className).toContain(
+      'prv-error',
+    ),
+  );
+  expect(screen.queryByText(/Unexpected output/)).toBeNull();
+});
+
 test('FR-PRM-20 Settings before consent says so and offers no login', async () => {
   setup({});
   render(<ChatSettings />);
