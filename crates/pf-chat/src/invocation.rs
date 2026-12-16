@@ -180,7 +180,15 @@ pub enum ExeSource {
     NativeInstaller,
     /// `claude.cmd` on `PATH` (npm).
     NpmShim,
+    /// Off Windows only: a known install folder that an app started from Finder or a
+    /// desktop launcher doesn't have on `PATH` ([`FALLBACK_DIRS`], `<home>/.claude/local`).
+    KnownFolder,
 }
+
+/// Off Windows: folders searched after `<home>/.local/bin` (§10). An app started from
+/// Finder gets `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, which misses Homebrew's `claude`
+/// (Apple silicon `/opt/homebrew/bin`, Intel `/usr/local/bin`).
+pub const FALLBACK_DIRS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 /// A resolved Claude Code executable.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,8 +209,9 @@ impl Executable {
 
 /// Resolves the executable in §10's order: the override, else `claude.exe` on `PATH`, else
 /// `<home>/.local/bin/claude.exe`, else `claude.cmd` on `PATH`. Off Windows the names are
-/// `claude` and `<home>/.local/bin/claude`, and there is no shim step. `is_file` is the
-/// file-system seam.
+/// `claude` and `<home>/.local/bin/claude`, there is no shim step, and the last steps are
+/// [`FALLBACK_DIRS`] then `<home>/.claude/local/claude` ([`ExeSource::KnownFolder`]).
+/// `is_file` is the file-system seam.
 pub fn resolve_executable(
     override_path: Option<&Path>,
     path_var: Option<&OsStr>,
@@ -254,14 +263,23 @@ pub fn resolve_executable(
             });
         }
     }
-    if windows && let Some(path) = on_path("claude.cmd") {
-        return Some(Executable {
+    if windows {
+        return on_path("claude.cmd").map(|path| Executable {
             path,
             kind: ExeKind::CmdShim,
             source: ExeSource::NpmShim,
         });
     }
-    None
+    FALLBACK_DIRS
+        .iter()
+        .map(|d| Path::new(d).join(native_name))
+        .chain(home.map(|h| h.join(".claude").join("local").join(native_name)))
+        .find(|p| is_file(p))
+        .map(|path| Executable {
+            path,
+            kind: ExeKind::Native,
+            source: ExeSource::KnownFolder,
+        })
 }
 
 #[cfg(test)]
@@ -441,5 +459,57 @@ mod tests {
         let unix = fs(&["/b/claude"]);
         let r = resolve_executable(None, path, home, false, &unix).map(|e| e.kind);
         assert_eq!(r, Some(ExeKind::Native));
+    }
+
+    /// A Finder-started app has `PATH=/usr/bin:/bin:/usr/sbin:/sbin`: off Windows the known
+    /// install folders come after `PATH` and `<home>/.local/bin`, in §10's order.
+    #[test]
+    fn fr_prm_33_known_folders_after_path_off_windows() {
+        let path = std::env::join_paths(["/usr/bin", "/bin"]).ok();
+        let path = path.as_deref();
+        let home = Some(Path::new("/h"));
+        let found = |files: &'static [&'static str], home: Option<&Path>| {
+            resolve_executable(None, path, home, false, &fs(files)).map(|e| {
+                (
+                    e.path.to_string_lossy().replace('\\', "/"),
+                    e.kind,
+                    e.source,
+                )
+            })
+        };
+        let known = |p: &str| Some((p.to_owned(), ExeKind::Native, ExeSource::KnownFolder));
+
+        let all: &'static [&'static str] = &[
+            "/opt/homebrew/bin/claude",
+            "/usr/local/bin/claude",
+            "/h/.claude/local/claude",
+        ];
+        // PATH and the native installer still win.
+        let r = found(&["/bin/claude", "/opt/homebrew/bin/claude"], home);
+        assert_eq!(r.map(|r| r.2), Some(ExeSource::Path));
+        let r = found(&["/h/.local/bin/claude", "/opt/homebrew/bin/claude"], home);
+        assert_eq!(r.map(|r| r.2), Some(ExeSource::NativeInstaller));
+        // Then Homebrew (Apple silicon), Homebrew (Intel), the old local install.
+        assert_eq!(found(all, home), known("/opt/homebrew/bin/claude"));
+        assert_eq!(found(&all[1..], home), known("/usr/local/bin/claude"));
+        assert_eq!(found(&all[2..], home), known("/h/.claude/local/claude"));
+        // No home: the home-relative folder is skipped, nothing else changes.
+        assert_eq!(found(&all[2..], None), None);
+        assert_eq!(found(&all[1..], None), known("/usr/local/bin/claude"));
+        assert_eq!(found(&[], home), None);
+    }
+
+    /// Windows' order is unchanged: the known folders are never searched there.
+    #[test]
+    fn fr_prm_33_known_folders_not_on_windows() {
+        let home = Some(Path::new("/h"));
+        let files = fs(&[
+            "/opt/homebrew/bin/claude",
+            "/opt/homebrew/bin/claude.exe",
+            "/usr/local/bin/claude.exe",
+            "/h/.claude/local/claude.exe",
+            "/h/.claude/local/claude",
+        ]);
+        assert_eq!(resolve_executable(None, None, home, true, &files), None);
     }
 }
