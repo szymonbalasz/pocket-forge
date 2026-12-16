@@ -444,6 +444,7 @@ fn backend(core: &Core, chat: &PromptChatSettings) -> Arc<dyn ChatBackend> {
                     claude_path: usable_claude_path(chat),
                     parent_env: seams.parent_env.clone(),
                     windows: cfg!(windows),
+                    macos: cfg!(target_os = "macos"),
                 },
                 seams.spawner.clone(),
                 seams.clock.clone(),

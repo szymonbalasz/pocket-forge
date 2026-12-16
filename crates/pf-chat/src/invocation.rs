@@ -14,8 +14,14 @@ pub const CONFIG_DIR_NAME: &str = "claude-config";
 
 /// The folder name of the chat child's empty home inside `<data-dir>` (FR-PRM-45, defence
 /// in depth: `<home>/.claude/CLAUDE.md` is read from the home folder even with
-/// `CLAUDE_CONFIG_DIR` set, probe C08 on 2.1.319).
+/// `CLAUDE_CONFIG_DIR` set, probe C08 on 2.1.319). On macOS it holds one symlink,
+/// [`KEYCHAINS_REL`] (see [`keychains_link`]).
 pub const CHAT_HOME_DIR_NAME: &str = "chat-home";
+
+/// macOS: where the user's Keychains folder sits under a home folder. Claude Code keeps the
+/// plan login in the login Keychain and finds it through `$HOME/Library/Keychains`
+/// (observed on 2.1.345), so the chat home links this one path to the real one.
+pub const KEYCHAINS_REL: [&str; 2] = ["Library", "Keychains"];
 
 /// The home variables a chat child gets pointed at [`chat_home_dir`] (Windows reads
 /// `USERPROFILE`, else `HOMEDRIVE` + `HOMEPATH`; elsewhere `HOME`).
@@ -41,9 +47,25 @@ pub fn config_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(CONFIG_DIR_NAME)
 }
 
-/// `<data-dir>/chat-home/`: an empty folder the chat child sees as its home (FR-PRM-45).
+/// `<data-dir>/chat-home/`: the folder the chat child sees as its home (FR-PRM-45). Empty,
+/// except the Keychains link on macOS ([`keychains_link`]).
 pub fn chat_home_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(CHAT_HOME_DIR_NAME)
+}
+
+/// The one entry the chat home gets (FR-PRM-45): on macOS, `(link, target)` =
+/// `(<chat-home>/Library/Keychains, <real home>/Library/Keychains)`, so the plan login in
+/// the Keychain still works under the stand-in home. `None` off macOS, and with no real
+/// home (the turn then fails closed as `not_logged_in`). `real_home` is the one detection
+/// uses (the parent's `HOME`).
+pub fn keychains_link(
+    real_home: Option<&Path>,
+    chat_home: &Path,
+    macos: bool,
+) -> Option<(PathBuf, PathBuf)> {
+    let real_home = real_home.filter(|_| macos)?;
+    let rel: PathBuf = KEYCHAINS_REL.iter().collect();
+    Some((chat_home.join(&rel), real_home.join(rel)))
 }
 
 /// The chat child's arguments, exactly §10's list (snapshot-tested). `--safe-mode` keeps
@@ -144,9 +166,10 @@ where
 }
 
 /// A chat child's environment: [`child_env`], plus every [`HOME_VARS`] entry replaced by
-/// `USERPROFILE` and `HOME` = `chat_home` (FR-PRM-45). The credentials live in
+/// `USERPROFILE` and `HOME` = `chat_home` (FR-PRM-45). On Windows the credentials live in
 /// `CLAUDE_CONFIG_DIR`, so the login still works (probe C08 ran a logged-in turn with a
-/// stand-in home). Detection and login commands keep [`child_env`].
+/// stand-in home, 2.1.319); on macOS they live in the Keychain, reached through the chat
+/// home's [`keychains_link`] (2.1.345). Detection and login commands keep [`child_env`].
 pub fn chat_child_env<I>(
     parent: I,
     config_dir: &Path,
@@ -347,6 +370,21 @@ mod tests {
             env.iter()
                 .all(|(k, _)| !k.to_string_lossy().to_uppercase().starts_with("PF_"))
         );
+    }
+
+    #[test]
+    fn fr_prm_45_chat_home_links_keychains_on_macos_only() {
+        let home = Path::new("/h");
+        let chat = Path::new("/data/chat-home");
+        let rel: PathBuf = ["Library", "Keychains"].iter().collect();
+        assert_eq!(
+            keychains_link(Some(home), chat, true),
+            Some((chat.join(&rel), home.join(&rel)))
+        );
+        // Not on Windows or Linux.
+        assert_eq!(keychains_link(Some(home), chat, false), None);
+        // No real home: no link (fails closed as not_logged_in).
+        assert_eq!(keychains_link(None, chat, true), None);
     }
 
     #[test]
