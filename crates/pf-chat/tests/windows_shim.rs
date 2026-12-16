@@ -165,6 +165,7 @@ fn rig() -> Rig {
         claude_path: None,
         parent_env,
         windows: true,
+        macos: false,
     };
     let backend = ClaudeCodeBackend::new(cfg, Arc::new(OsSpawner), Arc::new(SystemClock::new()));
     Rig {

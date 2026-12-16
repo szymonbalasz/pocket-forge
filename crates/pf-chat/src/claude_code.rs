@@ -1,5 +1,5 @@
 //! The Claude Code adapter (§10): executable resolution, the isolated config and the empty
-//! chat home (FR-PRM-45, R87), detection with the allowed `auth status` fields only
+//! chat home (FR-PRM-45, R87; on macOS it holds only the Keychains link), detection with the allowed `auth status` fields only
 //! (FR-PRM-33), the login console and logout, §10's invocation (FR-PRM-34), turns over the
 //! stream-json parser with FR-PRM-36's budgets, cancel, and the `projects/` backstop.
 
@@ -40,6 +40,8 @@ pub struct ClaudeCodeConfig {
     pub claude_path: Option<PathBuf>,
     pub parent_env: Vec<(OsString, OsString)>,
     pub windows: bool,
+    /// macOS: the chat home links the real Keychains folder (FR-PRM-45).
+    pub macos: bool,
 }
 
 impl ClaudeCodeConfig {
@@ -50,6 +52,7 @@ impl ClaudeCodeConfig {
             claude_path,
             parent_env: std::env::vars_os().collect(),
             windows: cfg!(windows),
+            macos: cfg!(target_os = "macos"),
         }
     }
 
@@ -219,17 +222,54 @@ impl ClaudeCodeBackend {
         Ok(CommandSpec::new(exe, args, env, &options.cwd, true))
     }
 
-    /// The chat home must exist and be empty (R87): anything in it is removed.
+    /// The chat home must exist and be empty (R87): anything in it is removed. On macOS it
+    /// then gets the one Keychains link ([`invocation::keychains_link`], FR-PRM-45).
     fn prepare_chat_home(&self) -> Result<(), ChatError> {
         let home = self.cfg.chat_home();
-        if home.exists() {
-            fs::remove_dir_all(&home)
-                .map_err(|e| ChatError::backend_error(format!("empty the chat home: {e}")))?;
-        }
-        fs::create_dir_all(&home)
-            .and_then(|()| fs::create_dir_all(self.cfg.config_dir()))
-            .map_err(|e| ChatError::backend_error(format!("create the chat folders: {e}")))
+        let real_home = self.cfg.home();
+        let link = invocation::keychains_link(real_home.as_deref(), &home, self.cfg.macos);
+        prepare_chat_home(&home, &self.cfg.config_dir(), link.as_ref())
     }
+}
+
+/// Empties and recreates `chat_home`, creates `config_dir`, then creates `link`
+/// (`(link, target)`) if given. `fs::remove_dir_all` removes a symlink itself and never
+/// follows it, so emptying the chat home never touches the link's target (the user's real
+/// Keychains folder); keep it that way.
+fn prepare_chat_home(
+    chat_home: &Path,
+    config_dir: &Path,
+    link: Option<&(PathBuf, PathBuf)>,
+) -> Result<(), ChatError> {
+    if fs::symlink_metadata(chat_home).is_ok() {
+        fs::remove_dir_all(chat_home)
+            .map_err(|e| ChatError::backend_error(format!("empty the chat home: {e}")))?;
+    }
+    fs::create_dir_all(chat_home)
+        .and_then(|()| fs::create_dir_all(config_dir))
+        .map_err(|e| ChatError::backend_error(format!("create the chat folders: {e}")))?;
+    if let Some((link, target)) = link {
+        link.parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| symlink_dir(target, link))
+            .map_err(|e| ChatError::backend_error(format!("link the Keychains folder: {e}")))?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn symlink_dir(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+/// Only macOS gets a link ([`invocation::keychains_link`]).
+#[cfg(not(unix))]
+fn symlink_dir(target: &Path, link: &Path) -> std::io::Result<()> {
+    let _ = (target, link);
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "the chat home links the Keychains folder on macOS only",
+    ))
 }
 
 impl ChatBackend for ClaudeCodeBackend {
@@ -413,5 +453,109 @@ impl ChatSession for ClaudeCodeSession {
 impl Drop for ClaudeCodeSession {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::clock::FakeClock;
+    use crate::replay::ReplaySpawner;
+
+    /// A macOS-style backend whose real home is `real_home` (a temp folder, never the
+    /// user's).
+    fn backend(data: &Path, real_home: &Path, macos: bool) -> ClaudeCodeBackend {
+        let clock = FakeClock::new();
+        let cfg = ClaudeCodeConfig {
+            data_dir: data.to_path_buf(),
+            claude_path: None,
+            parent_env: vec![("HOME".into(), real_home.as_os_str().to_owned())],
+            windows: false,
+            macos,
+        };
+        ClaudeCodeBackend::new(
+            cfg,
+            Arc::new(ReplaySpawner::new(Arc::new(clock.clone()))),
+            Arc::new(clock),
+        )
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut n: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        n.sort();
+        n
+    }
+
+    /// A stand-in real home with `Library/Keychains/login.keychain-db`.
+    fn real_home(tmp: &Path) -> (PathBuf, PathBuf) {
+        let home = tmp.join("real-home");
+        let keychains = home.join("Library").join("Keychains");
+        fs::create_dir_all(&keychains).unwrap();
+        let file = keychains.join("login.keychain-db");
+        fs::write(&file, "stand-in").unwrap();
+        (home, file)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fr_prm_45_macos_chat_home_links_keychains() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, _) = real_home(tmp.path());
+        let data = tmp.path().join("data");
+        backend(&data, &home, true).prepare_chat_home().unwrap();
+
+        let chat_home = invocation::chat_home_dir(&data);
+        assert_eq!(names(&chat_home), ["Library"]);
+        assert_eq!(names(&chat_home.join("Library")), ["Keychains"]);
+        let link = chat_home.join("Library").join("Keychains");
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            home.join("Library").join("Keychains")
+        );
+        assert!(invocation::config_dir(&data).is_dir());
+    }
+
+    #[test]
+    fn fr_prm_45_chat_home_has_no_keychains_link_on_windows_or_linux() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, _) = real_home(tmp.path());
+        let data = tmp.path().join("data");
+        backend(&data, &home, false).prepare_chat_home().unwrap();
+        assert!(names(&invocation::chat_home_dir(&data)).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fr_prm_45_emptying_chat_home_never_follows_the_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, file) = real_home(tmp.path());
+        let data = tmp.path().join("data");
+        let mac = backend(&data, &home, true);
+        let chat_home = invocation::chat_home_dir(&data);
+        // Something the child left next to the link is removed.
+        mac.prepare_chat_home().unwrap();
+        fs::write(chat_home.join("Library").join("junk"), "x").unwrap();
+        mac.prepare_chat_home().unwrap();
+        assert_eq!(names(&chat_home.join("Library")), ["Keychains"]);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "stand-in");
+        // A leftover link emptied without a new one (e.g. no real home any more).
+        backend(&data, &home, false).prepare_chat_home().unwrap();
+        assert!(names(&chat_home).is_empty());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "stand-in");
+        assert_eq!(
+            names(&home.join("Library").join("Keychains")),
+            ["login.keychain-db"]
+        );
     }
 }

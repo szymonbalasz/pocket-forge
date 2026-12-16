@@ -70,6 +70,7 @@ fn rig_with(exe: &str, setup: impl FnOnce(ReplaySpawner) -> ReplaySpawner) -> Ri
         claude_path: None,
         parent_env: parent_env(),
         windows: true,
+        macos: false,
     };
     let backend = ClaudeCodeBackend::new(cfg, spawner.clone(), Arc::new(clock.clone()));
     Rig {
@@ -274,6 +275,7 @@ fn fr_prm_33_detection_ok_and_its_environment() {
         claude_path: None,
         parent_env: parent_env(),
         windows: true,
+        macos: false,
     };
     let backend = ClaudeCodeBackend::new(cfg, spawner.clone(), Arc::new(clock));
     let ok = backend.detect().unwrap();
