@@ -91,8 +91,8 @@ pub fn login_copy_text(config_dir: &str, windows: bool) -> String {
         let dir = config_dir.replace('\'', "''");
         format!("$env:CLAUDE_CONFIG_DIR = '{dir}'; claude auth login")
     } else {
-        let dir = config_dir.replace('\'', r"'\''");
-        format!("CLAUDE_CONFIG_DIR='{dir}' claude auth login")
+        let dir = invocation::sh_quote(config_dir);
+        format!("CLAUDE_CONFIG_DIR={dir} claude auth login")
     }
 }
 

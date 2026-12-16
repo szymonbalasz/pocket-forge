@@ -30,6 +30,12 @@ pub const EXTRA_ENV: [(&str, &str); 2] = [
 /// Windows `CREATE_NO_WINDOW`: chat children run without a console window (§10).
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// POSIX sh single-quoting (`'` → `'\''`): nothing inside expands, including `$`,
+/// backticks, `"` and spaces (review-sec 5).
+pub fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
 /// `<data-dir>/claude-config/` (FR-PRM-45).
 pub fn config_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(CONFIG_DIR_NAME)
