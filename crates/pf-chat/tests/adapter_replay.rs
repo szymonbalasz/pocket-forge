@@ -362,6 +362,22 @@ fn fr_prm_45_login_console_and_logout() {
     assert_eq!(r.backend.logout().unwrap_err().code(), "backend_error");
 }
 
+/// FR-PRM-45: where no console opens (Linux, or `open` failed) Log in… says to run the
+/// shown command, not "Unexpected output from Claude Code".
+#[test]
+fn fr_prm_45_login_without_a_console_says_to_run_the_command() {
+    let r = rig_with("/bin/claude.exe", ReplaySpawner::failing_console);
+    let e = r.backend.open_login_console().unwrap_err();
+    assert_eq!(e.code(), "console_unavailable");
+    assert!(
+        e.message.contains("Run the shown command in a terminal"),
+        "{}",
+        e.message
+    );
+    assert_eq!(e.detail.as_deref(), Some("no login console on this system"));
+    assert_eq!(r.spawner.log().consoles.len(), 1);
+}
+
 // ---------------------------------------------------------------- turns
 
 fn result_of(recording: &str) -> Value {

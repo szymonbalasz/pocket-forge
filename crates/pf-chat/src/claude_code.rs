@@ -295,9 +295,9 @@ impl ChatBackend for ClaudeCodeBackend {
         let Some(cmd) = self.login_command()? else {
             return Ok(());
         };
-        self.spawner
-            .open_console(&cmd.spec)
-            .map_err(|e| ChatError::backend_error(format!("open the login console: {e}")))
+        self.spawner.open_console(&cmd.spec).map_err(|e| {
+            ChatError::new(ChatErrorKind::ConsoleUnavailable).with_detail(e.to_string())
+        })
     }
 
     fn logout(&self) -> Result<(), ChatError> {

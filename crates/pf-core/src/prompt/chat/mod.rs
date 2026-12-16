@@ -94,6 +94,7 @@ pub fn core_error(e: &ChatError) -> CoreError {
         ChatErrorKind::BackendCrashed { .. } => ErrorCode::BackendCrashed,
         ChatErrorKind::StreamMalformed => ErrorCode::StreamMalformed,
         ChatErrorKind::BackendError => ErrorCode::BackendError,
+        ChatErrorKind::ConsoleUnavailable => ErrorCode::ConsoleUnavailable,
     };
     CoreError::new(code, e.message.clone())
         .with_detail(serde_json::to_value(e).unwrap_or(Value::Null))

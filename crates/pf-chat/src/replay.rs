@@ -254,6 +254,7 @@ pub struct ReplaySpawner {
     runs: Mutex<Vec<(Vec<String>, Captured)>>,
     scripts: Mutex<VecDeque<Script>>,
     log: Mutex<SpawnLog>,
+    console_fails: bool,
 }
 
 fn norm(p: &Path) -> String {
@@ -268,12 +269,19 @@ impl ReplaySpawner {
             runs: Mutex::default(),
             scripts: Mutex::default(),
             log: Mutex::default(),
+            console_fails: false,
         }
     }
 
     /// Makes `path` exist for executable resolution.
     pub fn with_file(mut self, path: impl AsRef<Path>) -> Self {
         self.files.insert(norm(path.as_ref()));
+        self
+    }
+
+    /// Makes [`Spawner::open_console`] fail as it does off Windows and macOS.
+    pub fn failing_console(mut self) -> Self {
+        self.console_fails = true;
         self
     }
 
@@ -339,6 +347,12 @@ impl Spawner for ReplaySpawner {
     fn open_console(&self, spec: &CommandSpec) -> io::Result<()> {
         if let Ok(mut l) = self.log.lock() {
             l.consoles.push(spec.clone());
+        }
+        if self.console_fails {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "no login console on this system",
+            ));
         }
         Ok(())
     }
