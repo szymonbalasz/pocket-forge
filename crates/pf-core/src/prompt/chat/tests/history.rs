@@ -289,6 +289,15 @@ fn fr_prm_59_continue_copies_the_chosen_thread_into_a_new_one() {
     assert_eq!(rows[0]["thread_id"], json!(n.id));
     assert_eq!(rows[0]["continued_from"], json!(a.id));
     assert_eq!(rows[0]["title"], "make this a kitchen");
+    // Replace works on a copied card: the copy is marked, the chosen file isn't (R144).
+    lab.core
+        .dispatch(
+            "prm_chat_insert",
+            json!({"project_id": pid(&lab), "proposal_id": n.turns[1].proposals[0].id}),
+        )
+        .unwrap();
+    assert!(shown(&lab).turns[1].proposals[0].inserted_at.is_some());
+    assert_eq!(file_of(&lab, a.id), a_bytes);
 
     // Errors: the shown thread, an unknown id, a running turn.
     assert_eq!(code(continue_(&lab, n.id)), ErrorCode::InvalidInput);
