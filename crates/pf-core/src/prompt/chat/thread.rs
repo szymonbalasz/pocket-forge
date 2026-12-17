@@ -79,6 +79,9 @@ pub struct TurnContext {
     pub model_id: String,
     #[serde(default)]
     pub controls: BTreeMap<String, Value>,
+    /// #77 (FR-PRM-54): the `updated_at` of the brief the turn sent; absent: no brief.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief_updated_at: Option<Timestamp>,
 }
 
 /// What a proposal card offers (#77): a prompt (Replace, FR-PRM-28/29) or the whole brief

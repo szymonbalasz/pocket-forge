@@ -366,8 +366,17 @@ fn fr_prm_55_save_to_brief_and_undo() {
 
 /// A replay lab running the Claude Code adapter (the recording, a stopped reply).
 fn replay_lab(inline: bool) -> (Lab, Arc<ReplaySpawner>) {
+    replay_lab_with(inline, |_| {})
+}
+
+/// [`replay_lab`] with more context set up (faults).
+fn replay_lab_with(
+    inline: bool,
+    more: impl FnOnce(&mut crate::context::Context),
+) -> (Lab, Arc<ReplaySpawner>) {
     let mut spawner = None;
     let lab = Lab::with_context(|ctx| {
+        more(ctx);
         let clock: Arc<dyn pf_chat::clock::Clock> = Arc::new(pf_chat::clock::SystemClock::new());
         let sp = Arc::new(
             ReplaySpawner::new(clock.clone())
@@ -467,4 +476,90 @@ fn fr_prm_53_brief_open_is_remembered_with_the_dock() {
     .unwrap();
     assert_eq!(saved["prompt_chat"]["dock"]["brief_open"], true);
     assert_eq!(dock(json!({"open": false}))["brief_open"], true);
+}
+
+/// The text of the user message the adapter wrote to the child's stdin for turn `n`.
+fn sent_text(sp: &ReplaySpawner, n: usize) -> String {
+    let line: Value = serde_json::from_str(&sp.log().stdin(0)[n]).unwrap();
+    let content = line["message"]["content"].as_array().unwrap();
+    content.last().unwrap()["text"].as_str().unwrap().to_owned()
+}
+
+fn user_contexts(lab: &Lab) -> Vec<Value> {
+    thread_view(lab)["thread"]["turns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["role"] == "user")
+        .map(|t| t["context"].clone())
+        .collect()
+}
+
+/// FR-PRM-54: every turn sends the brief as saved at send time in the `[Project]` block
+/// (FR-PRM-48: `Brief:` on its own line, then the text) and records its `updated_at`; with no
+/// brief the line reads `(none yet)` and nothing is recorded.
+#[test]
+fn fr_prm_54_each_turn_sends_the_saved_brief_and_records_it() {
+    let (lab, sp) = replay_lab(true);
+    sp.push_script(Script::recordings(&[
+        BRIEF_PROPOSAL,
+        BRIEF_PROPOSAL,
+        BRIEF_PROPOSAL,
+    ]));
+    send(&lab, "first").unwrap();
+    let first = sent_text(&sp, 0);
+    assert!(first.contains("[Project]\nBrief: (none yet)\n"), "{first}");
+    assert!(user_contexts(&lab)[0].get("brief_updated_at").is_none());
+
+    let saved = put(&lab, "A dwarven mine.\nNext: the forge.").unwrap();
+    send(&lab, "second").unwrap();
+    let second = sent_text(&sp, 1);
+    assert!(
+        second.contains("[Project]\nBrief:\nA dwarven mine.\nNext: the forge.\nMap: "),
+        "{second}"
+    );
+    assert!(second.find("[Project]") < second.find("[Context]"));
+    assert_eq!(
+        user_contexts(&lab)[1]["brief_updated_at"],
+        saved["updated_at"]
+    );
+
+    // A brief saved between turns reaches the next turn (§11).
+    let again = put(&lab, "Changed plan.").unwrap();
+    send(&lab, "third").unwrap();
+    assert!(sent_text(&sp, 2).contains("Brief:\nChanged plan.\n"));
+    assert_eq!(
+        user_contexts(&lab)[2]["brief_updated_at"],
+        again["updated_at"]
+    );
+}
+
+/// FR-PRM-48/54: a brief that can't be read leaves its line out with a note; the turn runs.
+#[test]
+fn fr_prm_54_an_unreadable_brief_leaves_the_line_out_with_a_note() {
+    let (lab, sp) = replay_lab_with(true, |ctx| {
+        ctx.faults = crate::context::Faults::parse(
+            &format!("on_read:{BRIEF_FILE}"),
+            crate::context::FaultAction::Error,
+        )
+        .unwrap();
+    });
+    std::fs::create_dir_all(thread::chat_dir(&lab.project_dir)).unwrap();
+    std::fs::write(
+        brief_file(&lab),
+        serde_json::to_vec(&json!({"schema_version": 1, "text": "Secret plan.",
+                                   "updated_at": 5}))
+        .unwrap(),
+    )
+    .unwrap();
+    sp.push_script(Script::recordings(&[BRIEF_PROPOSAL]));
+    send(&lab, "go").unwrap();
+    let text = sent_text(&sp, 0);
+    assert!(!text.contains("Brief:"), "{text}");
+    assert!(
+        text.contains("Note: the brief couldn't be read\n[/Project]"),
+        "{text}"
+    );
+    assert!(user_contexts(&lab)[0].get("brief_updated_at").is_none());
+    assert_eq!(thread_view(&lab)["thread"]["turns"][1]["state"], "done");
 }

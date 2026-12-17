@@ -1190,6 +1190,8 @@ export interface ChatTurn {
     final_prompt: string;
     model_id: string;
     controls: Record<string, unknown>;
+    /** #77 (FR-PRM-54): the `updated_at` of the brief the turn sent; absent: no brief. */
+    brief_updated_at?: string;
   };
   proposals?: ChatProposal[];
   usage?: ChatUsage;

@@ -3,8 +3,8 @@
 //!
 //! - **Reads** only the open project's manifest head (`layers[]`), its job records, the image
 //!   cache (the overview, [`super::overview`]) and, on Region edit, the published draft's
-//!   region (FR-PRM-23). The brief (FR-PRM-52) is filled in by slice 8; until then it renders
-//!   `Brief: (none yet)`.
+//!   region (FR-PRM-23), and the brief as saved now (FR-PRM-52/54; an unsaved edit in the
+//!   panel is never sent).
 //! - **Lines**, in order, each left out when it has nothing: `Brief:`, `Map:`, `Overview:`,
 //!   `Current region:`, then `Edits on the map now, oldest first:` and its lines. A part that
 //!   can't be built is left out and named in a `Note:` line; the turn still runs.
@@ -77,8 +77,12 @@ pub struct EditLog {
 /// FR-PRM-48: everything the `[Project]` block says.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectContext {
-    /// FR-PRM-54 (slice 8). `None` → `Brief: (none yet)`.
+    /// FR-PRM-54: the saved brief. `None` → `Brief: (none yet)`.
     pub brief: Option<String>,
+    /// FR-PRM-54: the brief's `updated_at`, recorded on the turn (`context.brief_updated_at`).
+    pub brief_updated_at: Option<crate::time::Timestamp>,
+    /// The brief couldn't be read: its line is left out (a note says why, FR-PRM-48).
+    pub brief_unreadable: bool,
     /// `layers[0]`'s size; `None` → `Map: no image yet`.
     pub map_size: Option<(u32, u32)>,
     /// FR-PRM-49: `None` with no bottom image (the line is left out); `Err(reason)` when it
@@ -149,6 +153,7 @@ pub fn project_block(p: &ProjectContext, overview: Option<&OverviewState>) -> St
             s.push_str(b);
             s.push('\n');
         }
+        None if p.brief_unreadable => {}
         None => s.push_str("Brief: (none yet)\n"),
     }
     match p.map_size {
@@ -382,6 +387,8 @@ pub fn build(core: &Core, project_id: Ulid, host: ChatHost, published: &Value) -
     let Some(snap) = snapshot(core, project_id) else {
         return ProjectContext {
             brief: None,
+            brief_updated_at: None,
+            brief_unreadable: false,
             map_size: None,
             overview: None,
             region: RegionLine::Omitted,
@@ -390,6 +397,18 @@ pub fn build(core: &Core, project_id: Ulid, host: ChatHost, published: &Value) -
         };
     };
     let mut notes = Vec::new();
+    // FR-PRM-54: the brief as saved at send time, read once for the block and the turn record.
+    // A read failure (a lock past the retry) leaves the line out with a note (FR-PRM-48).
+    let (brief, brief_updated_at, brief_unreadable) =
+        match super::brief::load(&core.ctx, &snap.dir, false) {
+            Ok(l) => l.brief.map_or((None, None, false), |b| {
+                (Some(b.text), Some(b.updated_at), false)
+            }),
+            Err(_) => {
+                notes.push("the brief couldn't be read".into());
+                (None, None, true)
+            }
+        };
     let region = match host {
         ChatHost::Gen => RegionLine::Omitted,
         ChatHost::Rgn => {
@@ -443,7 +462,9 @@ pub fn build(core: &Core, project_id: Ulid, host: ChatHost, published: &Value) -
         .map_size
         .map(|_| super::overview::overview(core, project_id));
     ProjectContext {
-        brief: None,
+        brief,
+        brief_updated_at,
+        brief_unreadable,
         map_size: snap.map_size,
         overview,
         region,
@@ -500,6 +521,8 @@ mod tests {
     fn full() -> ProjectContext {
         ProjectContext {
             brief: Some("A sunken temple.\nNext: the crypt.".into()),
+            brief_updated_at: None,
+            brief_unreadable: false,
             map_size: Some((1200, 900)),
             overview: Some(Ok(img("map:overview", ChatImageRole::Overview))),
             region: RegionLine::At(PxRect {
@@ -559,6 +582,8 @@ mod tests {
         // No image, New image, no brief: only the brief and the map lines.
         let empty = ProjectContext {
             brief: None,
+            brief_updated_at: None,
+            brief_unreadable: false,
             map_size: None,
             overview: None,
             region: RegionLine::Omitted,
@@ -742,6 +767,8 @@ mod tests {
         assert_eq!(log.edits.last().unwrap().n, 52);
         let p = ProjectContext {
             brief: None,
+            brief_updated_at: None,
+            brief_unreadable: false,
             map_size: Some((100, 100)),
             overview: None,
             region: RegionLine::Omitted,

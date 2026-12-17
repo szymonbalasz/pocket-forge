@@ -1542,6 +1542,7 @@ impl Command for PrmChatSend {
                     .iter()
                     .map(|c| (c.name.clone(), c.value.clone()))
                     .collect::<BTreeMap<_, _>>(),
+                brief_updated_at: project.brief_updated_at,
             }),
             proposals: Vec::new(),
             usage: None,
