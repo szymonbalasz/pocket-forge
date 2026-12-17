@@ -47,6 +47,8 @@ pub enum FakeCase {
     Slow(u32),
     NoProposal,
     TwoProposals,
+    /// #77 (FR-PRM-56): the reply ends with one ` ```brief ` block.
+    BriefProposal,
     NotInstalled,
     NotLoggedIn,
     VersionOld,
@@ -77,6 +79,7 @@ impl FromStr for FakeCase {
             "slow" => Self::Slow(SLOW_DEFAULT),
             "no_proposal" => Self::NoProposal,
             "two_proposals" => Self::TwoProposals,
+            "brief_proposal" => Self::BriefProposal,
             "not_installed" => Self::NotInstalled,
             "not_logged_in" => Self::NotLoggedIn,
             "version_old" => Self::VersionOld,
@@ -98,6 +101,7 @@ impl fmt::Display for FakeCase {
             Self::Slow(n) => return write!(f, "slow({n})"),
             Self::NoProposal => "no_proposal",
             Self::TwoProposals => "two_proposals",
+            Self::BriefProposal => "brief_proposal",
             Self::NotInstalled => "not_installed",
             Self::NotLoggedIn => "not_logged_in",
             Self::VersionOld => "version_old",
@@ -320,6 +324,16 @@ fn assistant_line(text: &str) -> String {
     .to_string()
 }
 
+/// FR-PRM-56: the fake's brief proposal, derived from the user text.
+pub fn fake_brief(input: &TurnInput) -> String {
+    let said = input
+        .user_text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!("Plan: {said}\nDone: nothing yet.\nNext: follow the plan.")
+}
+
 /// Deterministic usage: about four characters per token, Sonnet-like prices.
 fn result_line(input: &TurnInput, reply: &str, is_error: bool) -> String {
     let image_bytes: usize = input.images.iter().map(|i| i.bytes.len()).sum();
@@ -353,6 +367,18 @@ pub fn script(case: FakeCase, input: &TurnInput) -> Script {
         | FakeCase::IsolationUnavailable => reply_turn(1),
         FakeCase::TwoProposals => reply_turn(2),
         FakeCase::NoProposal => reply_turn(0),
+        FakeCase::BriefProposal => {
+            let reply = format!(
+                "{}\n```brief\n{}\n```\n",
+                fake_reply(input, 1),
+                fake_brief(input)
+            );
+            vec![
+                Step::Line(init_line()),
+                Step::Line(assistant_line(&reply)),
+                Step::Line(result_line(input, &reply, false)),
+            ]
+        }
         FakeCase::Slow(n) => {
             let reply = fake_reply(input, 1);
             let chars: Vec<char> = reply.chars().collect();
@@ -430,6 +456,7 @@ mod tests {
             "slow(3)",
             "no_proposal",
             "two_proposals",
+            "brief_proposal",
             "not_installed",
             "not_logged_in",
             "version_old",
