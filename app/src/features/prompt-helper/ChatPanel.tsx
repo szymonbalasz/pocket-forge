@@ -31,6 +31,9 @@ import {
 import { onContextPublished } from './chatSink';
 import { ChatHistory, useContinuedFromAt } from './ChatHistory';
 import { threadDivider } from './historyLogic';
+import { useBrief } from './brief';
+import { BriefProposalCard } from './BriefProposalCard';
+import { BriefSection } from './BriefSection';
 import { chatContext } from '../../shared/chatContext';
 import './chat.css';
 
@@ -111,6 +114,8 @@ export function ChatPanel({
     [],
   );
   const pid = project?.project_id ?? null;
+  /** #77 (FR-PRM-52..55): the project brief. */
+  const brief = useBrief(pid);
   const pidRef = useRef(pid);
   pidRef.current = pid;
   /** The visible tab as last heard or loaded, so a `prm:chat-context` that changes neither the
@@ -320,6 +325,22 @@ export function ChatPanel({
     } catch (e) {
       setProblem(problemOf(e));
     }
+  };
+
+  /** #77 (FR-PRM-53): expanded or collapsed, remembered with the dock. Only the dock is taken
+   *  from the put's answer (a dock-only put returns the status without detection). */
+  const setBriefOpen = (open: boolean) => {
+    const withOpen = (s: ChatStatus | null) => s && { ...s, dock: { ...s.dock, brief_open: open } };
+    setStatus(withOpen);
+    void api.chat.settingsPut({ dock: { brief_open: open } }).then(
+      (s) => setStatus((old) => old && { ...old, dock: s.dock }),
+      () => undefined,
+    );
+  };
+
+  /** #77 (FR-PRM-55): Save to brief; the card then reads "Saved". */
+  const saveToBrief = async (p: ChatProposal) => {
+    if (pid && (await brief.accept(p))) await loadThread(pid);
   };
 
   const replace = async (p: ChatProposal) => {
@@ -553,6 +574,12 @@ export function ChatPanel({
           {newChatButton}
         </>,
       )}
+      <BriefSection
+        key={pid}
+        state={brief}
+        open={!!status.dock.brief_open}
+        onOpenChange={setBriefOpen}
+      />
       <ol
         className="prm-chat-transcript"
         aria-label="Chat"
@@ -582,6 +609,7 @@ export function ChatPanel({
             detail={details[t.id]}
             readOnly={readOnly}
             onReplace={replace}
+            onSaveBrief={saveToBrief}
             retryBlocked={offline || sending || !!running || busyElsewhere}
             onRetry={() => {
               const q = questionOf(turns, t.id);
@@ -773,6 +801,8 @@ function TurnView(props: {
   detail?: string;
   readOnly: boolean;
   onReplace(p: ChatProposal): Promise<void>;
+  /** #77 (FR-PRM-55): Save to brief on the reply's brief proposal. */
+  onSaveBrief(p: ChatProposal): Promise<void>;
   onRetry(): void;
 }) {
   const t = props.turn;
@@ -799,10 +829,12 @@ function TurnView(props: {
       </li>
     );
   const text = props.liveText ?? t.text;
+  const prompts = (t.proposals ?? []).filter((p) => p.kind !== 'brief');
+  const briefCard = props.running ? undefined : t.proposals?.find((p) => p.kind === 'brief');
   return (
     <li className="prm-chat-turn is-reply" data-record-id={t.id} aria-busy={props.running}>
       {notSaved}
-      {replySegments(text, props.running ? 0 : (t.proposals ?? []).length).map((s, i) =>
+      {replySegments(text, props.running ? 0 : prompts.length, !!briefCard).map((s, i) =>
         s.kind === 'code' ? (
           <pre key={i} className="prm-chat-code" data-lang={s.lang || undefined}>
             <code>{s.text}</code>
@@ -814,7 +846,7 @@ function TurnView(props: {
         ),
       )}
       {props.running && <span className="prm-chat-caret" aria-label="Replying" />}
-      {(t.proposals ?? []).map((p) => (
+      {prompts.map((p) => (
         <ProposalCard
           key={p.id}
           proposal={p}
@@ -822,6 +854,13 @@ function TurnView(props: {
           onReplace={props.onReplace}
         />
       ))}
+      {briefCard && (
+        <BriefProposalCard
+          proposal={briefCard}
+          readOnly={props.readOnly}
+          onSave={props.onSaveBrief}
+        />
+      )}
       {t.state === 'canceled' && <p className="muted small">Stopped.</p>}
       {t.state === 'interrupted' && (
         <p className="muted small">

@@ -167,7 +167,7 @@ pub(crate) fn settle_job_copies(ctx: &Context, p: &mut OpenProject) {
     }
 }
 
-/// PRM amendment to FR-PRJ-34: chat thread conflict copies (`.pforge/chat/`). The later
+/// PRM amendment to FR-PRJ-34: chat thread and project brief conflict copies (`.pforge/chat/`). The later
 /// `updated_at` stays the thread (settled like `job.json` copies); the other file goes to the
 /// trash with the next commit, and a notice says so. Nothing is merged.
 pub(crate) fn settle_chat_copies(ctx: &Context, p: &mut OpenProject) {
@@ -181,6 +181,16 @@ pub(crate) fn settle_chat_copies(ctx: &Context, p: &mut OpenProject) {
         p.warnings.push(Warning::new(
             "chat_conflict_copy",
             "A copy of the chat from another machine was moved to the project trash.",
+        ));
+    }
+    // #77 (FR-PRM-52): the project brief's copies, the same way.
+    crate::prompt::chat::brief::settle_copies(ctx, &p.dir);
+    if !crate::prompt::chat::brief::stray_files(&p.dir).is_empty()
+        && !p.warnings.iter().any(|w| w.code == "brief_conflict_copy")
+    {
+        p.warnings.push(Warning::new(
+            "brief_conflict_copy",
+            "A copy of the project brief from another machine was moved to the project trash.",
         ));
     }
 }
@@ -210,6 +220,7 @@ pub(crate) fn side_copies(p: &OpenProject) -> Vec<String> {
         }
     }
     out.extend(crate::prompt::chat::thread::stray_files(&p.dir));
+    out.extend(crate::prompt::chat::brief::stray_files(&p.dir));
     out.retain(|f| !in_trash.contains(f.as_str()));
     out
 }

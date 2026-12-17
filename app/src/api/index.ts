@@ -535,6 +535,14 @@ export const api = {
       call('prm_chat_thread_read', { project_id: projectId, thread_id: threadId }),
     threadContinue: (projectId: string, threadId: string) =>
       call('prm_chat_thread_continue', { project_id: projectId, thread_id: threadId }),
+    /** #77 (FR-PRM-52): the project brief. */
+    briefGet: (projectId: string) => call('prm_brief_get', { project_id: projectId }),
+    /** FR-PRM-52/53: Save; Undo is a put of `previous_text`. */
+    briefPut: (projectId: string, text: string) =>
+      call('prm_brief_put', { project_id: projectId, text }),
+    /** FR-PRM-55: Save to brief. */
+    briefAccept: (projectId: string, proposalId: string) =>
+      call('prm_chat_brief_accept', { project_id: projectId, proposal_id: proposalId }),
   },
   /** mcp-endpoint §9 (slice 1): Agent connections. */
   mcp: {

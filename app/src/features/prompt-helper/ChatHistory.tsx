@@ -11,6 +11,7 @@ import {
   type ChatThreadEntry,
   type ChatTurn,
 } from '../../api';
+import { BriefProposalCard } from './BriefProposalCard';
 import { fixWorthShowing, HOST_LABEL, replySegments } from './chatLogic';
 import { entryDivider, formatWhen, messagesLabel, threadDivider } from './historyLogic';
 import './history.css';
@@ -202,10 +203,12 @@ function ReadOnlyTurn({ turn: t }: { turn: ChatTurn }) {
         {t.context && <span className="prm-chat-summary small muted">{t.context.summary}</span>}
       </li>
     );
-  const proposals = t.proposals ?? [];
+  // #77 (FR-PRM-55): prompt cards and the brief card are counted apart, as in the live panel.
+  const prompts = (t.proposals ?? []).filter((p) => p.kind !== 'brief');
+  const briefCard = t.proposals?.find((p) => p.kind === 'brief');
   return (
     <li className="prm-chat-turn is-reply" data-record-id={t.id}>
-      {replySegments(t.text, proposals.length).map((s, i) =>
+      {replySegments(t.text, prompts.length, !!briefCard).map((s, i) =>
         s.kind === 'code' ? (
           <pre key={i} className="prm-chat-code" data-lang={s.lang || undefined}>
             <code>{s.text}</code>
@@ -216,9 +219,10 @@ function ReadOnlyTurn({ turn: t }: { turn: ChatTurn }) {
           </p>
         ),
       )}
-      {proposals.map((p) => (
+      {prompts.map((p) => (
         <CopyCard key={p.id} proposal={p} />
       ))}
+      {briefCard && <BriefProposalCard proposal={briefCard} />}
       {t.state === 'canceled' && <p className="muted small">Stopped.</p>}
       {t.state === 'interrupted' && <p className="muted small">Interrupted.</p>}
       {t.state === 'failed' && t.error && (

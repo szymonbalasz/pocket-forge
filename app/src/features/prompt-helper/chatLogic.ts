@@ -105,12 +105,20 @@ export function backendChip(status: ChatStatus, short = false): string {
 }
 
 /** L6: the reply's segments to show. Once a reply's prompt blocks became proposal cards, those
- *  fences aren't shown again in the text (the first `proposals` non-empty `prompt` blocks). */
-export function replySegments(text: string, proposals: number): Segment[] {
+ *  fences aren't shown again in the text (the first `proposals` non-empty `prompt` blocks). With
+ *  a brief card (#77, FR-PRM-55) the first non-empty `brief` block isn't shown either. */
+export function replySegments(text: string, proposals: number, briefCard = false): Segment[] {
   let left = proposals;
+  let brief = briefCard;
   return segments(text).filter((s) => {
-    if (left > 0 && s.kind === 'code' && s.lang.toLowerCase() === 'prompt' && s.text.trim()) {
+    if (s.kind !== 'code' || !s.text.trim()) return true;
+    const lang = s.lang.toLowerCase();
+    if (left > 0 && lang === 'prompt') {
       left -= 1;
+      return false;
+    }
+    if (brief && lang === 'brief') {
+      brief = false;
       return false;
     }
     return true;

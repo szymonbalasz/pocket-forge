@@ -179,3 +179,32 @@ test('FR-PRM-58 FR-PRM-59 the divider texts', () => {
     'New chat',
   );
 });
+
+test('FR-PRM-58 FR-PRM-55 an old chat shows its brief card with Copy only; the brief block is not repeated as text', async () => {
+  setup({ chat: { consent: true, case: 'brief_proposal' } });
+  const writeText = vi.fn(() => Promise.resolve());
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  await twoChats();
+  fireEvent.click(id('prm-chat-history'));
+  await waitFor(() => expect(items()).toHaveLength(2));
+  fireEvent.click(items()[1]!);
+  await waitFor(() => expect(id('prm-chat-history-view')).toBeTruthy());
+  const view = id('prm-chat-history-view');
+  // One prompt card and one brief card, counted apart: the prompt fence is the card, not text.
+  expect(within(view).getAllByTestId('prm-chat-proposal')).toHaveLength(1);
+  const card = within(view).getByTestId('prm-chat-brief-proposal');
+  expect(within(view).queryAllByTestId('prm-chat-brief-proposal')).toHaveLength(1);
+  // The brief fence is hidden (only the card shows it); no prompt fence is left as code.
+  expect(view.querySelector('pre[data-lang="brief"]')).toBeNull();
+  expect(view.querySelector('pre[data-lang="prompt"]')).toBeNull();
+  expect(view.textContent!.split('Plan: first ideas')).toHaveLength(2);
+  // Copy only: no Save to brief in a read-only chat.
+  expect(within(card).queryByTestId('prm-chat-brief-proposal-save')).toBeNull();
+  fireEvent.click(within(card).getByTestId('prm-chat-brief-proposal-copy'));
+  await waitFor(() =>
+    expect(writeText).toHaveBeenCalledWith(
+      'Plan: first ideas\nDone: nothing yet.\nNext: follow the plan.',
+    ),
+  );
+  expect(fake.callsOf('prm_chat_brief_accept')).toHaveLength(0);
+});

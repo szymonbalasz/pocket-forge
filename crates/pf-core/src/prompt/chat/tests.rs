@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 use ulid::Ulid;
 
 use super::thread::{self, Thread, TurnState};
+
+/// #77 slice 8: the project brief (FR-PRM-52..56).
+mod brief;
 use crate::error::{CoreError, ErrorCode};
 use crate::region_edit::job_tests::{INNER, Lab};
 

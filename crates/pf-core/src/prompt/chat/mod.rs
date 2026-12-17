@@ -10,6 +10,7 @@
 //! thread and never takes the core's state lock. Nothing waits for `session` while holding `rt`:
 //! ending a session cancels the running turn first, so the wait is short.
 
+pub mod brief;
 pub mod history;
 pub mod message;
 pub mod overview;
@@ -762,6 +763,9 @@ pub struct DockInput {
     pub open: Option<bool>,
     #[serde(default)]
     pub width: Option<u32>,
+    /// #77 (FR-PRM-53): the brief section is expanded.
+    #[serde(default)]
+    pub brief_open: Option<bool>,
 }
 
 /// R96: the file names `prompt_chat.claude_path` may end in (any case).
@@ -847,6 +851,9 @@ impl Command for PrmChatSettingsPut {
                 }
                 if let Some(width) = d.width {
                     dock.width = width;
+                }
+                if let Some(b) = d.brief_open {
+                    dock.brief_open = Some(b);
                 }
                 c.dock = Some(dock);
             }
@@ -1535,6 +1542,7 @@ impl Command for PrmChatSend {
                     .iter()
                     .map(|c| (c.name.clone(), c.value.clone()))
                     .collect::<BTreeMap<_, _>>(),
+                brief_updated_at: project.brief_updated_at,
             }),
             proposals: Vec::new(),
             usage: None,
@@ -1837,8 +1845,11 @@ impl TurnJob {
                     .map(|t| Proposal {
                         id: self.ctx.new_id(),
                         text: t,
+                        kind: Default::default(),
                         inserted_at: None,
+                        saved_at: None,
                     })
+                    .chain(brief::proposal_card(&self.ctx, text))
                     .collect::<Vec<_>>(),
             ),
             TurnOutcome::Failed { error, partial } => (
@@ -2017,16 +2028,23 @@ impl Command for PrmChatInsert {
             None => thread::load(&core.ctx, &dir, true, &live).thread,
         }
         .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "no such proposal"))?;
-        let (host, text) = thread
+        let (host, text, kind) = thread
             .turns
             .iter()
             .find_map(|t| {
                 t.proposals
                     .iter()
                     .find(|p| p.id == input.proposal_id)
-                    .map(|p| (t.host, p.text.clone()))
+                    .map(|p| (t.host, p.text.clone(), p.kind))
             })
             .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "no such proposal"))?;
+        // #77: a brief proposal is saved to the brief, never put in the prompt (FR-PRM-55).
+        if !kind.is_prompt() {
+            return Err(CoreError::invalid(
+                "proposal_id",
+                "that proposal is a brief",
+            ));
+        }
         if !lock(&core.chat.rt)
             .contexts
             .contains_key(&(input.project_id, host))

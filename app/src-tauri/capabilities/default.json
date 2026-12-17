@@ -135,6 +135,9 @@
     "allow-prm-chat-threads-list",
     "allow-prm-chat-thread-read",
     "allow-prm-chat-thread-continue",
+    "allow-prm-brief-get",
+    "allow-prm-brief-put",
+    "allow-prm-chat-brief-accept",
     "allow-app-update-check",
     "allow-app-update-install",
     "core:window:allow-request-user-attention"

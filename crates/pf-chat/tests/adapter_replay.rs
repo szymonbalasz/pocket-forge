@@ -23,6 +23,9 @@ use serde_json::Value;
 
 const SUCCESS_IMAGE: &str = include_str!("../../../fixtures/chat/claude-code/success-image.jsonl");
 const TWO_PROPOSALS: &str = include_str!("../../../fixtures/chat/claude-code/two-proposals.jsonl");
+/// #77 (FR-PRM-56): synthetic, in the recordings' scrubbed shape (a reply with a brief block).
+const BRIEF_PROPOSAL: &str =
+    include_str!("../../../fixtures/chat/claude-code/brief-proposal.jsonl");
 const NOT_LOGGED_IN: &str = include_str!("../../../fixtures/chat/claude-code/not-logged-in.jsonl");
 const USAGE_LIMIT: &str = include_str!("../../../fixtures/chat/handmade/usage-limit.jsonl");
 const MALFORMED: &str = include_str!("../../../fixtures/chat/handmade/malformed.jsonl");
@@ -437,6 +440,24 @@ fn fr_prm_35_two_turns_in_one_process() {
     assert_eq!(log.spawns.len(), 1);
     assert_eq!(log.stdin(0).len(), 2);
     assert!(s.is_alive());
+}
+
+/// FR-PRM-56: the brief-proposal recording parses to a reply holding one prompt block and one
+/// brief block, the same text the `result` line carries.
+#[test]
+fn fr_prm_56_the_brief_proposal_recording_parses() {
+    let r = rig();
+    let mut s = r.open(Script::recordings(&[BRIEF_PROPOSAL]));
+    let (out, _) = turn(s.as_mut(), &input("note the plan, please"));
+    let TurnOutcome::Completed { text, usage } = out else {
+        panic!("{out:?}")
+    };
+    assert_eq!(text.matches("```prompt").count(), 1);
+    assert_eq!(text.matches("```brief").count(), 1);
+    assert!(text.contains("```brief\nA dwarven mine battlemap for a one-shot."));
+    let rec: Value = serde_json::from_str(BRIEF_PROPOSAL.lines().last().unwrap()).unwrap();
+    assert_eq!(rec["result"].as_str(), Some(text.as_str()));
+    assert!(usage.is_some());
 }
 
 #[test]

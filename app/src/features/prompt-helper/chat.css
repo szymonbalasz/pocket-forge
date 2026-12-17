@@ -275,3 +275,49 @@
   color: var(--pf-warn);
   border-color: var(--pf-warn);
 }
+
+/* #77 (FR-PRM-53): the brief section above the transcript, and brief proposal cards. */
+.prm-chat-brief {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pf-space-1);
+  padding: var(--pf-space-1) var(--pf-space-2);
+  border-bottom: 1px solid var(--pf-border);
+}
+
+.prm-chat-brief-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pf-space-2);
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.prm-chat-brief-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prm-chat-brief-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pf-space-1);
+}
+
+.prm-chat-brief-body textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.prm-chat-proposal.is-brief {
+  border-style: dashed;
+}

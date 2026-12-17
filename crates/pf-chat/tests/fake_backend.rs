@@ -100,6 +100,20 @@ fn fr_prm_39_proposal_counts() {
     );
 }
 
+/// FR-PRM-56: `brief_proposal` ends its reply with one ```brief block (after its one prompt).
+#[test]
+fn fr_prm_56_fake_brief_proposal_case() {
+    let text = completed(FakeCase::BriefProposal);
+    assert_eq!(text.matches("```prompt").count(), 1);
+    assert_eq!(text.matches("```brief").count(), 1);
+    assert!(
+        text.trim_end().ends_with(
+            "```brief\nPlan: make this a kitchen\nDone: nothing yet.\nNext: follow the plan.\n```"
+        ),
+        "{text}"
+    );
+}
+
 #[test]
 fn fr_prm_39_slow_streams_n_deltas_on_the_clock() {
     let (b, clock) = backend(FakeCase::Slow(3));

@@ -79,15 +79,39 @@ pub struct TurnContext {
     pub model_id: String,
     #[serde(default)]
     pub controls: BTreeMap<String, Value>,
+    /// #77 (FR-PRM-54): the `updated_at` of the brief the turn sent; absent: no brief.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief_updated_at: Option<Timestamp>,
 }
 
-/// A proposal card (FR-PRM-28/29).
+/// What a proposal card offers (#77): a prompt (Replace, FR-PRM-28/29) or the whole brief
+/// (Save to brief, FR-PRM-55). Absent in the file = `prompt`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProposalKind {
+    #[default]
+    Prompt,
+    Brief,
+}
+
+impl ProposalKind {
+    pub fn is_prompt(&self) -> bool {
+        *self == ProposalKind::Prompt
+    }
+}
+
+/// A proposal card (FR-PRM-28/29, FR-PRM-55).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proposal {
     pub id: Ulid,
     pub text: String,
+    #[serde(default, skip_serializing_if = "ProposalKind::is_prompt")]
+    pub kind: ProposalKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inserted_at: Option<Timestamp>,
+    /// #77: a brief proposal saved to the brief (Save to brief).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_at: Option<Timestamp>,
 }
 
 /// FR-PRM-38.
@@ -219,7 +243,7 @@ pub fn thread_path(project_dir: &Path, id: Ulid) -> PathBuf {
 }
 
 /// The JSON files in the chat folder that can be a thread or a copy of one (no temp files, no
-/// set-aside corrupt files).
+/// set-aside corrupt files, never the project brief or its copies, FR-PRM-52).
 fn candidate_names(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .into_iter()
@@ -231,6 +255,7 @@ fn candidate_names(dir: &Path) -> Vec<String> {
             n.to_lowercase().ends_with(".json")
                 && !n.contains(fsx::TEMP_MARKER)
                 && !n.contains(".corrupt-")
+                && !super::brief::is_brief_file(n)
         })
         .collect();
     names.sort();

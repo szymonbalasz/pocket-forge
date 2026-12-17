@@ -162,6 +162,9 @@ tauri_commands! {
     prm_chat_threads_list => c::PrmChatThreadsList,
     prm_chat_thread_read => c::PrmChatThreadRead,
     prm_chat_thread_continue => c::PrmChatThreadContinue,
+    prm_brief_get => c::PrmBriefGet,
+    prm_brief_put => c::PrmBriefPut,
+    prm_chat_brief_accept => c::PrmChatBriefAccept,
 }
 
 #[cfg(test)]

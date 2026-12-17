@@ -410,12 +410,35 @@ fn fr_prm_59_pending_turns_are_copied_as_interrupted() {
         id: Ulid::from(3u128),
         text: "p".into(),
         inserted_at: Some(Timestamp(5)),
+        kind: Default::default(),
+        saved_at: None,
     });
     t.turns.push(turn);
     let copied = copy_turns(&t);
     assert_eq!(copied[0].state, TurnState::Interrupted);
     assert_eq!(copied[0].proposals[0].inserted_at, None);
     assert_eq!(copied[0].text, "x");
+}
+
+/// FR-PRM-59 with FR-PRM-55: a saved brief card is copied as not saved (new in this thread);
+/// its kind and text stay.
+#[test]
+fn fr_prm_59_a_copied_brief_card_is_not_marked_saved() {
+    let mut t = Thread::new(Ulid::from(1u128), Timestamp(0), "fake");
+    let mut turn = shown_turn();
+    turn.proposals.push(Proposal {
+        id: Ulid::from(3u128),
+        text: "Plan: a mine.".into(),
+        inserted_at: None,
+        kind: thread::ProposalKind::Brief,
+        saved_at: Some(Timestamp(7)),
+    });
+    t.turns.push(turn);
+    let copied = copy_turns(&t);
+    let p = &copied[0].proposals[0];
+    assert_eq!(p.saved_at, None);
+    assert_eq!(p.kind, thread::ProposalKind::Brief);
+    assert_eq!(p.text, "Plan: a mine.");
 }
 
 fn shown_turn() -> thread::Turn {
