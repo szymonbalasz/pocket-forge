@@ -271,15 +271,14 @@ fn fr_prm_49_never_a_full_decode_on_the_send_path() {
     assert_eq!(turns[1][0].0, OVERVIEW_ID);
 }
 
-#[test]
-fn fr_prm_49_built_from_the_tile_pyramid() {
-    let lab = Lab::new();
+/// Opens the base image's tile pyramid (as the canvas does) and waits until it is built.
+fn build_pyramid(lab: &Lab) {
     let (p, image_id) = {
         let s = lab.core.state();
         let m = &s.project.as_ref().unwrap().manifest;
         (m.project_id, m.original_image_id().unwrap())
     };
-    let until = Instant::now() + Duration::from_secs(10);
+    let until = Instant::now() + Duration::from_secs(20);
     loop {
         let out = lab
             .core
@@ -294,17 +293,42 @@ fn fr_prm_49_built_from_the_tile_pyramid() {
             .iter()
             .all(|l| l["complete"] == true)
         {
-            break;
+            return;
         }
         assert!(Instant::now() < until, "the pyramid never finished");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn fr_prm_49_built_from_the_tile_pyramid() {
+    // 3200 × 1600: level 1 (1600 × 800) reaches the overview's 1568 px.
+    let lab = Lab::with_original(image::RgbImage::from_fn(3200, 1600, |x, y| {
+        image::Rgb([(x % 251) as u8, (y % 241) as u8, ((x + y) % 256) as u8])
+    }));
+    build_pyramid(&lab);
+    let p = pid(&lab);
     let img = overview::overview(&lab.core, p).unwrap();
-    // Level 1 (600 × 450): the full-size level 0 is never read, and nothing upscales it.
-    assert_eq!((img.w, img.h), (600, 450));
+    assert_eq!((img.w, img.h), (1568, 784));
     assert!(!decoded_started(&lab), "no decode of the original");
     // Cached per head: the same bytes again.
     assert_eq!(overview::overview(&lab.core, p).unwrap(), img);
+}
+
+#[test]
+fn fr_prm_49_a_pyramid_smaller_than_the_overview_is_not_used() {
+    // 1200 × 900: every level but the full-size one is smaller than the overview (1200 px),
+    // so it waits for the decoded original rather than sticking at 600 px.
+    let lab = Lab::new();
+    build_pyramid(&lab);
+    let p = pid(&lab);
+    assert_eq!(overview::overview(&lab.core, p).unwrap_err(), STILL_LOADING);
+    assert!(!decoded_started(&lab));
+    lab.core
+        .dispatch("project_prefetch_original", json!({}))
+        .unwrap();
+    let img = overview::overview(&lab.core, p).unwrap();
+    assert_eq!((img.w, img.h), (1200, 900));
 }
 
 #[test]

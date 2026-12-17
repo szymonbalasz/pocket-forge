@@ -432,7 +432,10 @@ pub fn build(core: &Core, project_id: Ulid, host: ChatHost, published: &Value) -
                 &snap.manifest_layers,
                 snap.original_file.as_deref(),
             )?;
-            *cache.entry.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, log.clone()));
+            // A job file that couldn't be read (a lock, a sync) is tried again next turn.
+            if log.edits.iter().all(|e| e.details.is_some()) {
+                *cache.entry.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, log.clone()));
+            }
             Some(log)
         })
     };

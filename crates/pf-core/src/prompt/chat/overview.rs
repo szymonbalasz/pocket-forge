@@ -1,17 +1,20 @@
 //! The overview image (FR-PRM-49, R138): `map:overview`, the head's layer stack flattened,
 //! plain (no outline, no mask), downscaled and encoded per FR-PRM-25.
 //!
-//! **Never a full decode on the send path.** The bottom image comes from a cached downscale
-//! only: PRJ's decoded `layers[0]` when it is already in memory (RGN uses it), else a complete
-//! level of EDT's tile pyramid on disk. With neither, the overview is not attached ("the map
-//! is still loading") and, for an image of at most 4096 px a side, PRJ's background decode is
-//! started so a later turn has it. Bigger images rely on the pyramid the canvas builds.
-//! Patch layers (cropped PNGs) are decoded once, downscaled and kept.
+//! **Never a full decode on the send path.** The bottom image comes from a cached source that
+//! reaches the overview's size, and only from one: a complete level (not level 0) of EDT's
+//! tile pyramid on disk, else PRJ's decoded `layers[0]` when it is already in memory (RGN uses
+//! it). With neither, the overview is not attached ("the map is still loading") and, for an
+//! image of at most 4096 px a side (its pyramid levels are all smaller than the overview),
+//! PRJ's background decode is started so a later turn has it. Bigger images use the pyramid
+//! the canvas builds. A smaller source is never used, so the overview never sticks at a low
+//! resolution. Patch layers (cropped PNGs, decoded with the app's size limits) are decoded
+//! once, downscaled and kept while they are on the stack.
 //!
 //! The encoded image is cached in memory per `(project, head revision)`, so its hash stays the
 //! same until the map changes and FR-PRM-25's `(id, hash)` rule re-sends it only then.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -135,6 +138,7 @@ pub fn overview(core: &Core, project_id: Ulid) -> Result<ChatImage, String> {
     };
     let mut canvas = image::DynamicImage::ImageRgb8((*base).clone()).into_rgba8();
     let f = f64::from(base.width()) / f64::from(snap.size.0.max(1));
+    let mut used = HashSet::new();
     for l in snap
         .layers
         .iter()
@@ -145,6 +149,7 @@ pub fn overview(core: &Core, project_id: Ulid) -> Result<ChatImage, String> {
         };
         let pw = ((f64::from(rect.w) * f).round() as u32).max(1);
         let ph = ((f64::from(rect.h) * f).round() as u32).max(1);
+        used.insert((file.clone(), pw, ph));
         let Some(small) = patch(cache, &snap.dir, file, pw, ph) else {
             continue;
         };
@@ -159,6 +164,7 @@ pub fn overview(core: &Core, project_id: Ulid) -> Result<ChatImage, String> {
         let y = (rect.y as f64 * f).round() as i64;
         image::imageops::overlay(&mut canvas, &small, x, y);
     }
+    cache.lock().patches.retain(|k, _| used.contains(k));
     let rgb = image::DynamicImage::ImageRgba8(canvas).into_rgb8();
     let (jpeg, jw, jh) = chat_jpeg_rgb(rgb).map_err(|e| e.message)?;
     let img = ChatImage {
@@ -183,24 +189,35 @@ fn patch(cache: &OverviewCache, dir: &Path, file: &str, w: u32, h: u32) -> Optio
     if let Some(p) = cache.lock().patches.get(&key) {
         return Some(p.clone());
     }
-    let img = image::open(dir.join(file)).ok()?.into_rgba8();
+    let img = decode_limited(&dir.join(file))?.into_rgba8();
     let small = Arc::new(image::imageops::resize(&img, w, h, FilterType::Triangle));
     cache.lock().patches.insert(key, small.clone());
     Some(small)
 }
 
-/// The bottom image at `w × h`, from the decoded original already in memory, else from a
-/// complete pyramid level (at that level's size when it is smaller: never upscaled). Never
-/// decodes the full-size file.
+/// A layer file decoded with the app's largest image side (`pf_imaging::MAX_SIDE`) as well as
+/// the image crate's default allocation cap.
+fn decode_limited(path: &Path) -> Option<image::DynamicImage> {
+    let mut reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(pf_imaging::MAX_SIDE);
+    limits.max_image_height = Some(pf_imaging::MAX_SIDE);
+    reader.limits(limits);
+    reader.decode().ok()
+}
+
+/// The bottom image at `w × h`, from a complete pyramid level that reaches that size, else
+/// from the decoded original already in memory. `None` while neither exists: a smaller source
+/// is never used (or cached). Never decodes the full-size file.
 fn base_downscale(ctx: &Context, snap: &Snapshot, w: u32, h: u32) -> Option<RgbImage> {
-    if let Some(full) = snap.decoded.ready() {
-        return downscale(&full, w, h);
+    if let Some(level) = pyramid_level(ctx, snap, w.max(h)) {
+        return downscale(&level, w, h);
     }
-    let level = pyramid_level(ctx, snap, w.max(h))?;
-    if level.width() <= w || level.height() <= h {
-        return Some(level);
-    }
-    downscale(&level, w, h)
+    let full = snap.decoded.ready()?;
+    downscale(&full, w, h)
 }
 
 /// `img` resized to `w × h`: a fast area pass down to twice the target, then Lanczos3.
@@ -218,9 +235,9 @@ fn downscale(img: &RgbImage, w: u32, h: u32) -> Option<RgbImage> {
     pf_imaging::resize_lanczos3(src, w, h).ok()
 }
 
-/// The smallest complete pyramid level whose long side is at least `long` (else the largest
-/// complete one), stitched from its tiles. Level 0 (the full-size, lossless level) is used
-/// only when it is the only level (an image within one tile).
+/// The smallest complete pyramid level whose long side is at least `long`, stitched from its
+/// tiles; `None` when no complete level is that big. Level 0 (the full-size, lossless level)
+/// is used only when it is the only level (an image within one tile).
 fn pyramid_level(ctx: &Context, snap: &Snapshot, long: u32) -> Option<RgbImage> {
     let meta = std::fs::metadata(&snap.base_path).ok()?;
     let key = tiles::cache_key(
@@ -247,14 +264,11 @@ fn pyramid_level(ctx: &Context, snap: &Snapshot, long: u32) -> Option<RgbImage> 
     let spec = usable
         .iter()
         .rev()
-        .find(|s| s.width.max(s.height) >= long)
-        .or_else(|| usable.first())?;
+        .find(|s| s.width.max(s.height) >= long)?;
     let mut out = RgbImage::new(spec.width, spec.height);
     for row in 0..spec.rows {
         for col in 0..spec.cols {
-            let tile = image::open(pyramid::tile_path(&dir, spec, col, row))
-                .ok()?
-                .into_rgb8();
+            let tile = decode_limited(&pyramid::tile_path(&dir, spec, col, row))?.into_rgb8();
             image::imageops::replace(
                 &mut out,
                 &tile,
@@ -267,7 +281,8 @@ fn pyramid_level(ctx: &Context, snap: &Snapshot, long: u32) -> Option<RgbImage> 
 }
 
 /// No cached downscale yet: start PRJ's background decode of `layers[0]` for an image the
-/// canvas shows whole (≤ 4096 px a side), off the send path. A bigger one has a pyramid.
+/// ≤ 4096 px a side, off the send path. A bigger one has a pyramid level of the overview's
+/// size (the canvas builds it).
 /// Deterministic test contexts (`inline_background`) never warm: a decode racing the test's
 /// next region edit command would make it flaky; those tests start the decode themselves.
 fn warm(ctx: &Arc<Context>, snap: &Snapshot) {
