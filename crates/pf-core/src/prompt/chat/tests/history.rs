@@ -336,7 +336,7 @@ fn fr_prm_59_continue_copies_the_chosen_thread_into_a_new_one() {
 /// FR-PRM-59 + #61: Continue right after New chat: the empty shown thread is retired too, so
 /// the open sweep never trashes it as a conflict copy.
 #[test]
-fn fr_prm_59_continue_from_an_empty_new_chat_survives_the_sweep() {
+fn fr_prm_59_r147_continue_from_an_empty_new_chat_survives_the_sweep_unlisted() {
     let lab = lab();
     publish(&lab, "rgn", lab.draft("a kitchen"));
     send(&lab, "first").unwrap();
@@ -356,6 +356,12 @@ fn fr_prm_59_continue_from_an_empty_new_chat_survives_the_sweep() {
             .retired_at
             .is_some()
     );
+    // R147: the retired empty thread isn't listed (no "Empty chat" row); the file stays.
+    let rows = list(&lab);
+    let ids: Vec<Value> = rows.iter().map(|r| r["thread_id"].clone()).collect();
+    assert_eq!(ids, [json!(n.id), json!(a.id)]);
+    assert!(rows.iter().all(|r| r["title"] != "Empty chat"));
+    assert!(thread::thread_path(&lab.project_dir, e.id).exists());
     assert!(thread::stray_files(&lab.project_dir).is_empty());
     let files = chat_files(&lab);
     assert_eq!(files.len(), 3);

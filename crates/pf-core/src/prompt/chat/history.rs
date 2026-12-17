@@ -102,11 +102,14 @@ fn project_threads(project_dir: &Path, memory: Option<Thread>) -> (Vec<Thread>, 
     (threads, shown)
 }
 
-/// FR-PRM-57: the list, newest `updated_at` first.
+/// FR-PRM-57: the list, newest `updated_at` first. R147: a retired thread without turns (an
+/// empty New chat that Continue replaced) is left out; the shown one is always listed.
 pub fn list(project_dir: &Path, memory: Option<Thread>) -> Vec<ThreadEntry> {
     let (threads, shown) = project_threads(project_dir, memory);
+    let retired = thread::retired_ids(&threads);
     let mut out: Vec<ThreadEntry> = threads
         .iter()
+        .filter(|t| Some(t.id) == shown || !(t.turns.is_empty() && retired.contains(&t.id)))
         .map(|t| ThreadEntry {
             thread_id: t.id,
             created_at: t.created_at,

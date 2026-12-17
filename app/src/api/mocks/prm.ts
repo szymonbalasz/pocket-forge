@@ -694,7 +694,9 @@ export function installPrmMock(seed: PrmMockSeed = {}): void {
   handlers.prm_chat_threads_list = (input) => {
     const pid = String(input.project_id);
     const shown = chat.threads.get(pid);
+    // R147: an earlier thread without turns isn't listed.
     return allThreads(pid)
+      .filter((t) => t === shown || t.turns.length > 0)
       .map((t) => {
         const first = t.turns.find((x) => x.role === 'user');
         const line = first ? first.text.split(/\s+/).filter(Boolean).join(' ') : '';
