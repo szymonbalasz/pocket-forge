@@ -342,7 +342,7 @@ export function installPrmMock(seed: PrmMockSeed = {}): void {
     return {
       enabled: chat.enabled,
       consent: chat.consent,
-      notice_version: 1,
+      notice_version: 2,
       mode: 'fake',
       backend,
       fake_case: chat.fakeCase,

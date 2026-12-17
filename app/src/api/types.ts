@@ -1134,7 +1134,7 @@ export interface ChatProposal {
 
 export interface ChatSentImage {
   id: string;
-  role: 'region_overlay' | 'structure' | 'reference';
+  role: 'region_overlay' | 'structure' | 'reference' | 'overview';
   w: number;
   h: number;
   hash: string;
