@@ -282,7 +282,7 @@ fn fr_prm_27_send_streams_and_records_the_turns() {
         out["context_summary"]
             .as_str()
             .unwrap()
-            .contains("+ mask · prompt · fake-white-edit")
+            .contains("+ mask + overview · prompt · fake-white-edit")
     );
 
     let turn_id = out["turn_id"].clone();
@@ -335,9 +335,10 @@ fn fr_prm_27_send_streams_and_records_the_turns() {
     let id: Ulid = t["id"].as_str().unwrap().parse().unwrap();
     let raw = std::fs::read_to_string(thread::thread_path(&lab.project_dir, id)).unwrap();
     assert!(!raw.contains("/9j/") && !raw.contains("session_id") && !raw.contains("<session"));
-    // FR-PRM-34: the turn's images sit in <data-dir>/chat/<thread-id>/.
+    // FR-PRM-34: the turn's images (the overlay and the overview) sit in
+    // <data-dir>/chat/<thread-id>/.
     let cwd = lab.core.ctx.data_dir.join("chat").join(id.to_string());
-    assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 2);
 }
 
 /// FR-PRM-20 (L2, L6): a settings, consent, logout or case change emits the whole status, so
@@ -492,21 +493,19 @@ fn fr_prm_25_an_image_is_resent_only_when_new_or_in_a_fresh_session() {
             .contains("(already sent)")
     );
     let u = user_turns(&lab);
-    assert_eq!(u[0]["context"]["images"].as_array().unwrap().len(), 1);
+    // The overlay and the overview (FR-PRM-49), then neither.
+    assert_eq!(u[0]["context"]["images"].as_array().unwrap().len(), 2);
     assert!(u[1]["context"]["images"].as_array().unwrap().is_empty());
 
-    // A changed region changes the overlay's hash: sent again.
+    // A changed region changes the overlay's hash: sent again. The map didn't change, so
+    // the overview isn't (R138).
     let mut d = lab.draft("a kitchen");
     d["region"]["margin"] = json!(64);
     publish(&lab, "rgn", d.clone());
     send(&lab, "three").unwrap();
-    assert_eq!(
-        user_turns(&lab)[2]["context"]["images"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
+    let images = user_turns(&lab)[2]["context"]["images"].clone();
+    assert_eq!(images.as_array().unwrap().len(), 1);
+    assert_eq!(images[0]["id"], "rgn:overlay");
 
     // A text-only turn sends none.
     lab.core
@@ -538,7 +537,7 @@ fn fr_prm_25_an_image_is_resent_only_when_new_or_in_a_fresh_session() {
             .as_array()
             .unwrap()
             .len(),
-        1
+        2
     );
 }
 
@@ -957,14 +956,18 @@ fn fr_prm_34_fr_prm_45_a_turn_over_the_adapter_and_the_projects_backstop() {
     assert!(spec.args.iter().any(|a| a == "--safe-mode"));
     let thread_id = out["thread_id"].as_str().unwrap();
     assert!(spec.cwd.ends_with(Path::new("chat").join(thread_id)));
-    // The stdin lines: the image block first, then the context block and the user text.
+    // The stdin lines: the image blocks first (the overlay, the overview), then the project
+    // block, the context block and the user text.
     let lines = log.stdin(0);
     let first: Value = serde_json::from_str(&lines[0]).unwrap();
     let content = first["message"]["content"].as_array().unwrap();
     assert_eq!(content[0]["type"], "image");
-    let text = content[1]["text"].as_str().unwrap();
-    assert!(text.starts_with("[Context]\n"));
-    assert!(text.contains("Attached images, in order:\n1. region crop with the mask"));
+    assert_eq!(content[1]["type"], "image");
+    let text = content[2]["text"].as_str().unwrap();
+    assert!(text.starts_with("[Project]\n"));
+    assert!(text.contains("[/Project]\n\n[Context]\n"));
+    assert!(text.contains("Attached images, in order:\n1. region crop with the mask (",));
+    assert!(text.contains("2. Whole map (overview) ("));
     assert!(text.ends_with("make this a kitchen"));
     let second: Value = serde_json::from_str(&lines[1]).unwrap();
     let content = second["message"]["content"].as_array().unwrap();
@@ -1398,13 +1401,13 @@ fn fr_prm_44_a_host_switched_turn_gets_the_now_on_note() {
     let lines = log.stdin(0);
     assert_eq!(lines.len(), 2);
     let first = text_of(&lines[0]);
-    assert!(first.starts_with("[Context]\n"), "same host: no note");
+    assert!(first.starts_with("[Project]\n"), "same host: no note");
     assert!(!first.contains("[Now on:"));
     let second = text_of(&lines[1]);
     let note = host_note(Host::Gen);
     assert_eq!(note, format!("[Now on: New image] {HOST_GEN_V1}"));
     assert!(
-        second.starts_with(&format!("{note}\n\n[Context]\n")),
+        second.starts_with(&format!("{note}\n\n[Project]\n")),
         "the note tops the message: {second}"
     );
     assert!(second.ends_with("a flooded crypt"));

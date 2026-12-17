@@ -124,13 +124,15 @@ pub fn context_block(
 }
 
 /// The whole user message: host note (when the host differs from the session's first),
-/// the context block, then the user's text.
-pub fn compose(note: Option<String>, block: &str, user_text: &str) -> String {
+/// the `[Project]` block (FR-PRM-48), the context block, then the user's text.
+pub fn compose(note: Option<String>, project: &str, block: &str, user_text: &str) -> String {
     let mut out = String::new();
     if let Some(n) = note {
         out.push_str(&n);
         out.push_str("\n\n");
     }
+    out.push_str(project);
+    out.push_str("\n\n");
     out.push_str(block);
     out.push_str("\n\n");
     out.push_str(user_text.trim());
@@ -147,28 +149,47 @@ pub fn summary(
     dropped: &[ChatImage],
     include_images: bool,
 ) -> String {
+    use crate::prompt::context::ChatImageRole;
+    // #77: the overview (FR-PRM-49) is named on its own, after the host's images.
+    let ov = |i: &&ChatImage| i.role == ChatImageRole::Overview;
+    let host_images: Vec<&ChatImage> = ctx.images.iter().filter(|i| !ov(i)).collect();
+    let sent_n = sent.iter().filter(|i| !ov(i)).count();
+    let dropped_n = dropped.iter().filter(|i| !ov(i)).count();
     let mut parts: Vec<String> = Vec::new();
     if !include_images {
         parts.push("text only".into());
     } else if ctx.images.is_empty() {
         parts.push("no image".into());
     } else {
-        let first = &ctx.images[0];
-        let already = ctx.images.len().saturating_sub(sent.len() + dropped.len());
-        let images = |n: usize| format!("{n} image{}", if n == 1 { "" } else { "s" });
-        parts.push(match first.role {
-            crate::prompt::context::ChatImageRole::RegionOverlay => {
-                let what = format!("crop {}×{} + mask", first.w, first.h);
-                if sent.is_empty() {
-                    format!("{what} (already sent)")
-                } else {
-                    what
+        let mut what: Vec<String> = Vec::new();
+        if let Some(first) = host_images.first() {
+            let already = host_images.len().saturating_sub(sent_n + dropped_n);
+            let images = |n: usize| format!("{n} image{}", if n == 1 { "" } else { "s" });
+            what.push(match first.role {
+                ChatImageRole::RegionOverlay => {
+                    let crop = format!("crop {}×{} + mask", first.w, first.h);
+                    if sent.iter().any(|i| i.id == first.id) {
+                        crop
+                    } else {
+                        format!("{crop} (already sent)")
+                    }
                 }
+                _ if sent_n == 0 => format!("{} (already sent)", images(already)),
+                _ if already > 0 => format!("{} + {already} already sent", images(sent_n)),
+                _ => images(sent_n),
+            });
+        }
+        if ctx.images.iter().any(|i| ov(&i)) {
+            if sent.iter().any(|i| ov(&i)) {
+                what.push("overview".into());
+            } else if !dropped.iter().any(|i| ov(&i)) {
+                what.push("overview (already sent)".into());
             }
-            _ if sent.is_empty() => format!("{} (already sent)", images(already)),
-            _ if already > 0 => format!("{} + {already} already sent", images(sent.len())),
-            _ => images(sent.len()),
-        });
+        }
+        if what.is_empty() {
+            what.push("no image".into());
+        }
+        parts.push(what.join(" + "));
     }
     if !ctx.typed_prompt.trim().is_empty() {
         parts.push("prompt".into());

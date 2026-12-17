@@ -84,6 +84,15 @@ impl DecodedOriginal {
         matches!(*self.lock(), State::Ready(_))
     }
 
+    /// The pixels if they are already in memory; never starts a decode (PRM's overview,
+    /// FR-PRM-49).
+    pub fn ready(&self) -> Option<Arc<RgbImage>> {
+        match &*self.lock() {
+            State::Ready(img) => Some(img.clone()),
+            _ => None,
+        }
+    }
+
     /// True once a decode was asked for (running, done or failed) and not released since.
     pub fn is_started(&self) -> bool {
         !matches!(*self.lock(), State::Idle)

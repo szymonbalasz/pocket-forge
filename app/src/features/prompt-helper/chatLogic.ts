@@ -140,8 +140,9 @@ export function questionOf(turns: readonly ChatTurn[], replyId: string): ChatTur
   return null;
 }
 
-/** Appendix C, version 1. */
+/** Appendix C, version 2 (#77, R146): names the overview, the edit list, the brief and the
+ * replay, so a version 1 consent asks again (the core's `NOTICE_VERSION`). */
 export const PRIVACY_NOTICE = [
   'Prompt chat sends data to Anthropic.',
-  "When you send a message, Pocket Forge passes it to Claude Code on this computer. Claude Code sends it to Anthropic under the Claude login you set up for the chat, together with the image of the region you're editing (or your structural sketch and references), your prompt, the model and its settings. It counts toward your plan's usage, or is billed to your API key if one is set. Claude Code runs in its own folder inside Pocket Forge's data, without your usual Claude Code settings, and is told not to keep the conversation on disk. Anthropic's own data handling applies to what is sent. Nothing is sent until you press Send, and nothing the chat says reaches Scenario unless you insert it and press Generate yourself.",
+  "When you send a message, Pocket Forge passes it to Claude Code on this computer. Claude Code sends it to Anthropic under the Claude login you set up for the chat, together with the image of the region you're editing (or your structural sketch and references), an overview of the whole image, the list of edits on it with their prompts, your project brief, earlier messages of the chat after a restart, your prompt, the model and its settings. It counts toward your plan's usage, or is billed to your API key if one is set. Claude Code runs in its own folder inside Pocket Forge's data, without your usual Claude Code settings, and is told not to keep the conversation on disk. Anthropic's own data handling applies to what is sent. Nothing is sent until you press Send, and nothing the chat says reaches Scenario unless you insert it and press Generate yourself.",
 ] as const;

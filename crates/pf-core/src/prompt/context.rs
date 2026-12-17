@@ -27,10 +27,12 @@ pub enum ChatImageRole {
     RegionOverlay,
     Structure,
     Reference,
+    /// `map:overview`, the whole map (FR-PRM-49, #77).
+    Overview,
 }
 
 /// One context image. `id` is a stable identity (`rgn:overlay`, `structure:<path>`,
-/// `ref:<item key>`); the bytes are never serialised (the thread stores only the hash).
+/// `ref:<item key>`, `map:overview`); the bytes are never serialised (the thread stores only the hash).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChatImage {
     pub id: String,

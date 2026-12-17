@@ -172,6 +172,15 @@ impl ChatContextSource for RgnChatContext {
     }
 }
 
+/// FR-PRM-50: the inner region of the Region edit tab's published draft, for PRM's project
+/// block (`None`: no region yet, or not a region edit draft).
+pub fn published_region(input: &Value) -> Option<fit::RectIn> {
+    serde_json::from_value::<RgnChatInput>(input.clone())
+        .ok()?
+        .region
+        .map(|r| r.inner)
+}
+
 fn region_fact(fit: &RegionFit) -> String {
     format!(
         "region {}×{} px, context margin {} px, sent {}×{} px",
