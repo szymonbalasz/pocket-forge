@@ -4,10 +4,10 @@
 
 | Task | Agent | Branch | State | Next |
 |---|---|---|---|---|
-| Step 0: decision, PRM amendment, schema, glossary | orchestrator | main | done | — |
-| Slice 7: map context (FR-PRM-48–51, notice v2) | `b-map-context` | `build/chat-map-context` | starting | — |
-| Slice 8: brief (FR-PRM-52–56, system prompt v2) | `b-brief` | `build/chat-brief` | starting | — |
-| Slice 9: history + replay (FR-PRM-57–60) | `b-history` | `build/chat-history` | starting | — |
+| Step 0: decision, PRM amendment, schema, glossary | orchestrator | main | done (f2a7da3) | — |
+| Slice 7: map context (FR-PRM-48–51, notice v2) | — | merged (2d5e783) | done, CI green | — |
+| Slice 9: history + replay (FR-PRM-57–60) | — | merged (d341461, via `build/chat-history-r2`) | done, CI green | — |
+| Slice 8: brief (FR-PRM-52–56, system prompt v2) | — | merged (4890d62, via `build/chat-brief-r3`) | done, CI green | owner check BL-67 (no macOS walk, BL-61) |
 
 Integrator rulings (#77 design picks, report to the owner):
 - R138: the overview is the plain flattened image; the region is a text line (FR-PRM-50), so the overview's hash changes only when the map does.
@@ -19,6 +19,10 @@ Integrator rulings (#77 design picks, report to the owner):
 - R144: Continue copies the old thread into a new one (`continued_from`) instead of reviving the file, so the #61 chain and the stray rule stay as they are.
 - R145: the replay is text only, oldest dropped first, 24 000-char cap, sent once per fresh session.
 - R146: privacy notice v2 asks again (it now names the overview, edit list, brief and replay).
+- R147: Continue from an empty shown thread retires it (no deletes); the History list leaves out retired threads without turns.
+- R148: the overview reads the layer PNGs (patches) besides the image cache; FR-PRM-23's read list names them.
+- R149: no force-pushes after rebases: rebased slices went up as `-r2` / `-r3` branches (as R134).
+- Builders' own technical rulings are appended to FR-PRM-48–60 as "Slice 7:" / "Clarified in build" notes (overview source ladder, where-word ties, empty brief block skipped, Undo toast without timeout, replay counts chars, error order busy → not_found → invalid_input).
 
 ## MCP endpoint (#36, #66), started 2026-12-04
 
