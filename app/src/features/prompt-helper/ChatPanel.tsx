@@ -574,7 +574,6 @@ export function ChatPanel({
           {newChatButton}
         </>,
       )}
-      {header(newChatButton)}
       <BriefSection
         key={pid}
         state={brief}

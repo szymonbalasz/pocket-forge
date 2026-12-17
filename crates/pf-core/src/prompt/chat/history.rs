@@ -126,7 +126,8 @@ pub fn list(project_dir: &Path, memory: Option<Thread>) -> Vec<ThreadEntry> {
 }
 
 /// FR-PRM-59: the turns of `from` for a new thread: same text, host, context records and
-/// proposals; `inserted_at` cleared (the card is new in this thread); a `pending` turn is
+/// proposals; `inserted_at` and `saved_at` cleared (the card is new in this thread, #77
+/// FR-PRM-55); a `pending` turn is
 /// `interrupted`; `usage` is left out, so the footer counts only what this thread spends.
 pub fn copy_turns(from: &Thread) -> Vec<thread::Turn> {
     from.turns
@@ -138,6 +139,7 @@ pub fn copy_turns(from: &Thread) -> Vec<thread::Turn> {
             }
             for p in &mut t.proposals {
                 p.inserted_at = None;
+                p.saved_at = None;
             }
             t.usage = None;
             t
