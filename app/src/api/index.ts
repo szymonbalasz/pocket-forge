@@ -529,6 +529,12 @@ export const api = {
       call('prm_chat_preview', { project_id: projectId, include_images: includeImages }),
     /** Opens the login console (FR-PRM-45). */
     login: () => call('prm_chat_login', {}),
+    /** #77 (FR-PRM-57–59): chat history, one chat read-only, Continue. */
+    threadsList: (projectId: string) => call('prm_chat_threads_list', { project_id: projectId }),
+    threadRead: (projectId: string, threadId: string) =>
+      call('prm_chat_thread_read', { project_id: projectId, thread_id: threadId }),
+    threadContinue: (projectId: string, threadId: string) =>
+      call('prm_chat_thread_continue', { project_id: projectId, thread_id: threadId }),
   },
   /** mcp-endpoint §9 (slice 1): Agent connections. */
   mcp: {
