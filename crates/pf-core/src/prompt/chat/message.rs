@@ -214,6 +214,17 @@ pub fn summary(
 /// FR-PRM-28: the bodies of fenced blocks tagged `prompt`, at most three, trimmed; empty
 /// blocks are skipped.
 pub fn proposals(text: &str) -> Vec<String> {
+    fenced_blocks(text)
+        .into_iter()
+        .filter(|(tag, body)| tag.eq_ignore_ascii_case("prompt") && !body.is_empty())
+        .map(|(_, body)| body)
+        .take(MAX_PROPOSALS)
+        .collect()
+}
+
+/// Every fenced block of a reply, in order: its tag and its trimmed body. An unclosed fence
+/// runs to the end. Shared by prompt proposals (FR-PRM-28) and brief proposals (FR-PRM-55).
+pub fn fenced_blocks(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
@@ -221,7 +232,6 @@ pub fn proposals(text: &str) -> Vec<String> {
         let Some(tag) = t.strip_prefix("```") else {
             continue;
         };
-        let is_prompt = tag.trim().eq_ignore_ascii_case("prompt");
         let mut body = Vec::new();
         for l in lines.by_ref() {
             if l.trim_start().starts_with("```") {
@@ -229,10 +239,7 @@ pub fn proposals(text: &str) -> Vec<String> {
             }
             body.push(l);
         }
-        let body = body.join("\n").trim().to_owned();
-        if is_prompt && !body.is_empty() && out.len() < MAX_PROPOSALS {
-            out.push(body);
-        }
+        out.push((tag.trim().to_owned(), body.join("\n").trim().to_owned()));
     }
     out
 }

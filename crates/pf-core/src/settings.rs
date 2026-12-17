@@ -82,6 +82,9 @@ pub struct ChatDock {
     pub open: bool,
     #[serde(default = "dock_width")]
     pub width: u32,
+    /// #77 (FR-PRM-53): the brief section is expanded. Absent = collapsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief_open: Option<bool>,
 }
 
 /// FR-PRM-21: the dock's width limits and its first-run width.
@@ -98,6 +101,7 @@ impl Default for ChatDock {
         ChatDock {
             open: false,
             width: DOCK_DEFAULT,
+            brief_open: None,
         }
     }
 }

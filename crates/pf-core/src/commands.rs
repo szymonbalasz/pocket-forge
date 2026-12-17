@@ -1577,6 +1577,9 @@ pub use crate::prompt::chat::{
     PrmChatThreadGet, PrmChatThreadNew, PrmContextClear, PrmContextPublish,
 };
 
+/// The project brief (prompt-helper §9, #77 slice 8).
+pub use crate::prompt::chat::brief::{PrmBriefGet, PrmBriefPut, PrmChatBriefAccept};
+
 // ---------------------------------------------------------------- new-asset generation
 
 /// GEN slice 3 commands live in their own module (new-asset-generation §9).
@@ -1731,6 +1734,9 @@ registry![
     PrmChatThreadsList,
     PrmChatThreadRead,
     PrmChatThreadContinue,
+    PrmBriefGet,
+    PrmBriefPut,
+    PrmChatBriefAccept,
 ];
 
 #[cfg(test)]

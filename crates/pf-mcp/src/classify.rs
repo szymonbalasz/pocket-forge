@@ -106,6 +106,9 @@ pub const NEVER: &[&str] = &[
     "prm_chat_threads_list",
     "prm_chat_thread_read",
     "prm_chat_thread_continue",
+    "prm_brief_get",
+    "prm_brief_put",
+    "prm_chat_brief_accept",
     "prm_context_publish",
     "prm_context_clear",
     // Test seams.
