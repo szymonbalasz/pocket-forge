@@ -1595,7 +1595,11 @@ fn fr_prm_42_43_31_chat_on_both_hosts_without_a_provider_call() {
     assert_eq!(turns[2]["context"]["dropped"].as_array().unwrap().len(), 3);
     // M4: the summary counts the images sent, not the dropped ones.
     let summary = turns[2]["context"]["summary"].as_str().unwrap();
-    assert!(summary.starts_with("6 images · "), "{summary}");
+    // #77: the overview went with the Region edit turn and the map didn't change since.
+    assert!(
+        summary.starts_with("6 images + overview (already sent) · "),
+        "{summary}"
+    );
     // R103 (walk-p4r L3): the next turn would send only the 3 dropped references.
     let next = g
         .dispatch(
@@ -1605,7 +1609,7 @@ fn fr_prm_42_43_31_chat_on_both_hosts_without_a_provider_call() {
         .unwrap();
     let next_summary = next["summary"].as_str().unwrap();
     assert!(
-        next_summary.starts_with("3 images + 6 already sent · "),
+        next_summary.starts_with("3 images + 6 already sent + overview (already sent) · "),
         "{next_summary}"
     );
     assert!(

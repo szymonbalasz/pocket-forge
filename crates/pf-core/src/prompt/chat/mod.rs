@@ -11,8 +11,12 @@
 //! ending a session cancels the running turn first, so the wait is short.
 
 pub mod message;
+pub mod overview;
+pub mod project_context;
 pub mod thread;
 
+#[cfg(test)]
+mod project_tests;
 #[cfg(test)]
 mod tests;
 
@@ -41,8 +45,9 @@ use thread::{
     Proposal, Role, SentImageRecord, Thread, Turn, TurnContext, TurnError, TurnState, TurnUsage,
 };
 
-/// Appendix C's version. A higher one asks for consent again (FR-PRM-20).
-pub const NOTICE_VERSION: u32 = 1;
+/// Appendix C's version. A higher one asks for consent again (FR-PRM-20). 2 since #77: the
+/// notice names the overview, the edit list, the brief and the replay (R146).
+pub const NOTICE_VERSION: u32 = 2;
 /// FR-PRM-33: detection is cached this long.
 pub const STATUS_TTL_MS: i64 = 60_000;
 /// `prm_chat_send`'s text limit.
@@ -185,6 +190,8 @@ pub struct ChatRuntime {
     rt: Arc<Mutex<Rt>>,
     session: Arc<Mutex<Option<SessionEntry>>>,
     thread_io: Arc<Mutex<()>>,
+    /// The `[Project]` block's caches: edit log and overview per head revision (#77).
+    pub(crate) project_cache: project_context::ProjectCache,
     #[cfg(test)]
     pub(crate) hooks: Mutex<HashMap<&'static str, TestHook>>,
 }
@@ -231,6 +238,7 @@ impl ChatRuntime {
     /// building its context is stopped here, under the same lock it commits under, so it
     /// never opens a session or keeps a memory thread for the closed project.
     pub fn on_project_close(&self, project_id: Ulid) {
+        self.project_cache.clear();
         self.release_project(project_id, None);
     }
 
@@ -1341,7 +1349,9 @@ impl Command for PrmChatPreview {
                 dropped: Vec::new(),
             });
         };
-        let ctx = source(host).build(core, pid, &published)?;
+        let mut ctx = source(host).build(core, pid, &published)?;
+        let project = project_context::build(core, pid, host, &published);
+        project_context::attach_overview(&project, &mut ctx);
         // A running turn holds the session: then nothing counts as received yet.
         let received = core
             .chat
@@ -1422,7 +1432,9 @@ impl Command for PrmChatSend {
                 .map(|((_, h), (_, v))| (*h, v.clone()))
                 .ok_or_else(|| no_prompt_block(None))?
         };
-        let ctx = source(host).build(core, pid, &published)?;
+        let mut ctx = source(host).build(core, pid, &published)?;
+        let project = project_context::build(core, pid, host, &published);
+        project_context::attach_overview(&project, &mut ctx);
         test_hook(core, "send_after_build");
         let backend = backend(core, &chat);
         let now = core.ctx.now();
@@ -1484,6 +1496,11 @@ impl Command for PrmChatSend {
         drop(slot);
 
         let block = message::context_block(&ctx, &sent, &dropped, &already);
+        let project_block = project_context::project_block(
+            &project,
+            project_context::overview_state(&project, input.include_images, &sent, &already)
+                .as_ref(),
+        );
         let summary = message::summary(&ctx, &sent, &dropped, input.include_images);
         let dropped_labels: Vec<String> = dropped.iter().map(|i| i.label.clone()).collect();
         thread.turns.push(Turn {
@@ -1579,7 +1596,7 @@ impl Command for PrmChatSend {
 
         let turn_input = TurnInput {
             host: message::pf_host(host),
-            message_text: message::compose(note, &block, &input.text),
+            message_text: message::compose(note, &project_block, &block, &input.text),
             user_text: input.text.trim().to_owned(),
             model_id: (!ctx.model.id.is_empty()).then(|| ctx.model.id.clone()),
             final_prompt: Some(ctx.final_prompt.clone()),
