@@ -5,18 +5,18 @@
 // (`prompt_chat.dock.brief_open`). It also holds the Undo offer after Save to brief (FR-PRM-55).
 import { useEffect, useRef, useState } from 'react';
 
-import { api } from '../../api';
 import { BRIEF_MAX, briefChars, briefFirstLine, type BriefState } from './brief';
 
 export const BRIEF_PLACEHOLDER = "What is this map for? Style, plan, what's done, what's next.";
 
 export function BriefSection(props: {
   state: BriefState;
-  /** The remembered state (`prompt_chat.dock.brief_open`); absent = collapsed. */
-  initialOpen: boolean;
+  /** Expanded (`prompt_chat.dock.brief_open`, remembered by the panel; absent = collapsed). */
+  open: boolean;
+  onOpenChange(open: boolean): void;
 }) {
   const { brief, problem, undo } = props.state;
-  const [open, setOpen] = useState(props.initialOpen);
+  const open = props.open;
   const saved = brief?.text ?? '';
   const [draft, setDraft] = useState(saved);
   const [saving, setSaving] = useState(false);
@@ -34,11 +34,7 @@ export function BriefSection(props: {
   const over = chars > BRIEF_MAX;
   const dirty = draft !== saved;
 
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
-    void api.chat.settingsPut({ dock: { brief_open: next } }).catch(() => undefined);
-  };
+  const toggle = () => props.onOpenChange(!open);
 
   const save = async () => {
     if (!dirty || over || readOnly || saving) return;

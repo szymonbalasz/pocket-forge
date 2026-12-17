@@ -327,6 +327,17 @@ export function ChatPanel({
     }
   };
 
+  /** #77 (FR-PRM-53): expanded or collapsed, remembered with the dock. Only the dock is taken
+   *  from the put's answer (a dock-only put returns the status without detection). */
+  const setBriefOpen = (open: boolean) => {
+    const withOpen = (s: ChatStatus | null) => s && { ...s, dock: { ...s.dock, brief_open: open } };
+    setStatus(withOpen);
+    void api.chat.settingsPut({ dock: { brief_open: open } }).then(
+      (s) => setStatus((old) => old && { ...old, dock: s.dock }),
+      () => undefined,
+    );
+  };
+
   /** #77 (FR-PRM-55): Save to brief; the card then reads "Saved". */
   const saveToBrief = async (p: ChatProposal) => {
     if (pid && (await brief.accept(p))) await loadThread(pid);
@@ -564,7 +575,12 @@ export function ChatPanel({
         </>,
       )}
       {header(newChatButton)}
-      <BriefSection state={brief} initialOpen={!!status.dock.brief_open} />
+      <BriefSection
+        key={pid}
+        state={brief}
+        open={!!status.dock.brief_open}
+        onOpenChange={setBriefOpen}
+      />
       <ol
         className="prm-chat-transcript"
         aria-label="Chat"

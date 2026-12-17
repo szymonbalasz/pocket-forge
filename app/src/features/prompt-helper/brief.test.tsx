@@ -2,7 +2,7 @@
 // section (collapsed line, editor, count, Save / Cancel, remembered open state, read-only,
 // locked), brief proposal cards (Save to brief, Copy, "Saved", the Undo offer) and the reply
 // text without the card's fence.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { api, type ProjectSnapshot } from '../../api';
@@ -181,4 +181,25 @@ test('FR-PRM-55 the reply hides only the fence that became the brief card', () =
       .map((s) => s.text);
   expect(shown(true)).toEqual(['', 'later']);
   expect(shown(false)).toEqual(['', 'plan', 'later']);
+});
+
+test('FR-PRM-53 a project switch: the section stays expanded and an unsaved draft is dropped', async () => {
+  setup({ chat: { consent: true } });
+  render(<ChatPanel />);
+  await waitFor(() => expect(id('prm-chat-brief-toggle')).toBeTruthy());
+  fireEvent.click(id('prm-chat-brief-toggle'));
+  fireEvent.change(text(), { target: { value: 'unsaved idea for A' } });
+
+  // The main window opens project B: the section remounts expanded, without A's draft.
+  const other = { ...baseSnapshot(), project_id: '01JPROJECTB000000000000000' };
+  const w = window as unknown as { __pfMockHandlers: Record<string, () => unknown> };
+  w.__pfMockHandlers.project_get = () => other;
+  act(() => fake.emit('prm:chat-context', { project_id: other.project_id, host: null }));
+  await waitFor(() =>
+    expect(fake.callsOf('prm_brief_get').at(-1)).toEqual({ project_id: other.project_id }),
+  );
+  await waitFor(() => expect(text().value).toBe(''));
+  expect(id('prm-chat-brief-toggle').getAttribute('aria-expanded')).toBe('true');
+  expect(button('prm-chat-brief-save').disabled).toBe(true);
+  expect(fake.callsOf('prm_brief_put')).toHaveLength(0);
 });
