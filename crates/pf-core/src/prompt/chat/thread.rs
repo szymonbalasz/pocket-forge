@@ -165,6 +165,10 @@ pub struct Thread {
     /// #61: a newer thread replaced this one: it is kept, never shown, never swept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retired_at: Option<Timestamp>,
+    /// #77 (FR-PRM-59): Continue copied this thread's turns from that one (R144). That file
+    /// is never changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continued_from: Option<Ulid>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -181,6 +185,7 @@ impl Thread {
             previous_thread_id: None,
             started_after: None,
             retired_at: None,
+            continued_from: None,
             extra: Extra::new(),
         }
     }
@@ -232,11 +237,11 @@ fn candidate_names(dir: &Path) -> Vec<String> {
     names
 }
 
-fn canonical_id(name: &str) -> Option<Ulid> {
+pub(super) fn canonical_id(name: &str) -> Option<Ulid> {
     name.strip_suffix(".json").and_then(|s| s.parse().ok())
 }
 
-fn read_thread(path: &Path) -> Option<Thread> {
+pub(super) fn read_thread(path: &Path) -> Option<Thread> {
     let bytes = std::fs::read(path).ok()?;
     serde_json::from_slice(&bytes).ok()
 }
@@ -251,7 +256,7 @@ pub struct Loaded {
 
 /// #61: the thread ids a newer thread replaced: marked `retired_at`, or named as some
 /// thread's `previous_thread_id`.
-fn retired_ids<'a>(threads: impl IntoIterator<Item = &'a Thread>) -> HashSet<Ulid> {
+pub(super) fn retired_ids<'a>(threads: impl IntoIterator<Item = &'a Thread>) -> HashSet<Ulid> {
     let mut out = HashSet::new();
     for t in threads {
         if t.retired_at.is_some() {

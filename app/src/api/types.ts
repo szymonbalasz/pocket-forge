@@ -854,6 +854,10 @@ export interface Commands {
   ];
   prm_chat_fake_set_case: [{ case: string }, Record<string, never>];
   prm_chat_preview: [{ project_id: string; include_images?: boolean }, ChatPreview];
+  /** #77 (FR-PRM-57–59): chat history, the read-only view and Continue. */
+  prm_chat_threads_list: [{ project_id: string }, ChatThreadEntry[]];
+  prm_chat_thread_read: [{ project_id: string; thread_id: string }, ChatThread];
+  prm_chat_thread_continue: [{ project_id: string; thread_id: string }, { thread_id: string }];
   /** Tauri layer (FR-PRM-45): a console running `claude auth login` for the chat's folder. */
   prm_chat_login: [Record<string, never>, null];
   /** FR-EXP-32 (#63): one image file to the project's `exports/` (`dest: 'exports'`) or a Save as
@@ -1000,6 +1004,8 @@ export interface Events {
     project_id: string;
     thread_id: string;
     started_after: ChatStartedAfter | null;
+    /** #77 (FR-PRM-59): Continue copied this thread from that one. */
+    continued_from?: string | null;
   };
   /** Replace (FR-PRM-29): applied only by that host's attached prompt block. */
   'prm:insert': { project_id: string; host: ChatHostId; proposal_id: string; text: string };
@@ -1159,7 +1165,8 @@ export interface ChatTurn {
   };
   proposals?: ChatProposal[];
   usage?: ChatUsage;
-  /** The user turn started a fresh session ("New session: earlier messages are not sent"). */
+  /** The user turn started a fresh session; since #77 the earlier turns were re-sent as text
+   *  (FR-PRM-60). */
   fresh_session?: boolean;
 }
 
@@ -1174,6 +1181,23 @@ export interface ChatThread {
   previous_thread_id?: string;
   /** #61: why the core started this thread (the divider, "New chat after accepting r12"). */
   started_after?: ChatStartedAfter;
+  /** #77 (FR-PRM-59): Continue copied this thread's turns from that thread. */
+  continued_from?: string;
+}
+
+/** #77 (FR-PRM-57): one row of the chat history, newest `updated_at` first. */
+export interface ChatThreadEntry {
+  thread_id: string;
+  created_at: string;
+  updated_at: string;
+  /** User messages and replies. */
+  turns: number;
+  /** The first user message cut to 80 chars, or "Empty chat". */
+  title: string;
+  started_after?: ChatStartedAfter;
+  continued_from?: string;
+  /** The thread the panel shows ("Current"). */
+  shown: boolean;
 }
 
 /** #61 (FR-PRM-47): the commit after which the core started a thread. */

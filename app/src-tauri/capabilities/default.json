@@ -132,6 +132,9 @@
     "allow-mcp-image-get",
     "allow-mcp-settings-get",
     "allow-mcp-settings-set",
+    "allow-prm-chat-threads-list",
+    "allow-prm-chat-thread-read",
+    "allow-prm-chat-thread-continue",
     "allow-app-update-check",
     "allow-app-update-install",
     "core:window:allow-request-user-attention"

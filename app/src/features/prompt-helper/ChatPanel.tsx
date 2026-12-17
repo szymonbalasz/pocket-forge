@@ -20,7 +20,6 @@ import {
 import {
   backendChip,
   billsApiKey,
-  dividerText,
   HOST_LABEL,
   loginNote,
   fixWorthShowing,
@@ -30,6 +29,8 @@ import {
   usageLabel,
 } from './chatLogic';
 import { onContextPublished } from './chatSink';
+import { ChatHistory, useContinuedFromAt } from './ChatHistory';
+import { threadDivider } from './historyLogic';
 import { chatContext } from '../../shared/chatContext';
 import './chat.css';
 
@@ -76,6 +77,8 @@ export function ChatPanel({
   const [details, setDetails] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<ChatPreview | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  /** #77 (FR-PRM-58): History is open in place of the transcript; a turn keeps streaming. */
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [list, setList] = useState<HTMLOListElement | null>(null);
   /** M3: the transcript follows the newest turn unless the user scrolled up. */
   const stick = useRef(true);
@@ -191,8 +194,10 @@ export function ChatPanel({
     setLive(null);
     setProblem(null);
     setNotSaved(false);
+    setHistoryOpen(false);
     void loadThread(pid);
   }, [pid, loadThread, noteElsewhere]);
+  const continuedAt = useContinuedFromAt(pid, view?.thread?.continued_from);
 
   // FR-PRM-26 / BL-42: what the next turn would send, refreshed when the host, the thread or
   // Include images changes, after each context publish (R103), and on focus.
@@ -241,7 +246,9 @@ export function ChatPanel({
       onEvent('prm:chat-status', (p) => setStatus((s) => (s ? { ...s, ...p } : s))),
       // #61: New chat, or a fresh thread after an accept or a pick.
       onEvent('prm:chat-thread', (t) => {
-        if (t.project_id === pidRef.current) void loadThread(t.project_id);
+        if (t.project_id !== pidRef.current) return;
+        setHistoryOpen(false);
+        void loadThread(t.project_id);
       }),
       // BL-41: a project opened, closed or switched, or the visible tab changed.
       onEvent('prm:chat-context', (c) => {
@@ -493,7 +500,7 @@ export function ChatPanel({
       : busyElsewhere
         ? { reason: 'elsewhere', text: ELSEWHERE_REASON }
         : null;
-  const divider = view?.thread ? dividerText(view.thread) : null;
+  const divider = view?.thread ? threadDivider(view.thread, continuedAt) : null;
   // #61: New chat, disabled while a turn is sent or streams (the core refuses it then).
   const newChatButton = (
     <button
@@ -508,9 +515,44 @@ export function ChatPanel({
     </button>
   );
 
+  // #77 (FR-PRM-58): History, open while a turn runs (it keeps streaming into the shown thread).
+  const historyButton = (
+    <button
+      type="button"
+      className="prm-chat-history-open"
+      data-testid="prm-chat-history"
+      aria-pressed={historyOpen}
+      title="Earlier chats of this project"
+      onClick={() => setHistoryOpen((o) => !o)}
+    >
+      History
+    </button>
+  );
+  if (historyOpen)
+    return (
+      <section className="prm-chat" data-testid="prm-chat">
+        {header(historyButton)}
+        <ChatHistory
+          projectId={project.project_id}
+          busy={sending || !!running}
+          onBack={() => setHistoryOpen(false)}
+          onContinued={() => {
+            setHistoryOpen(false);
+            setNotSaved(false);
+            void loadThread(project.project_id);
+          }}
+        />
+      </section>
+    );
+
   return (
     <section className="prm-chat" data-testid="prm-chat">
-      {header(newChatButton)}
+      {header(
+        <>
+          {historyButton}
+          {newChatButton}
+        </>,
+      )}
       <ol
         className="prm-chat-transcript"
         aria-label="Chat"
@@ -627,7 +669,9 @@ function Strip(props: {
         </span>
       )}
       {props.freshNext && (
-        <span className="muted small">New session: earlier messages aren&apos;t sent.</span>
+        <span className="muted small" data-testid="prm-chat-fresh-session">
+          New session: earlier messages re-sent as text.
+        </span>
       )}
       {props.apiKey && (
         <span className="prm-chat-warn small">Billed to your Anthropic API key.</span>

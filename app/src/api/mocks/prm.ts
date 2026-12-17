@@ -287,8 +287,18 @@ export function installPrmMock(seed: PrmMockSeed = {}): void {
     contexts: new Map<string, { seq: number; input: unknown }>(),
     threads: new Map<
       string,
-      { id: string; turns: Turn[]; updated_at: string; previous?: string; after?: Rec }
+      {
+        id: string;
+        turns: Turn[];
+        updated_at: string;
+        previous?: string;
+        after?: Rec;
+        /** #77 (FR-PRM-59): copied from that thread by Continue. */
+        continued?: string;
+      }
     >(),
+    /** #77: the threads a newer one replaced, per project (History lists them). */
+    archive: new Map<string, Array<{ id: string; turns: Turn[]; updated_at: string } & Rec>>(),
     running: null as null | { turnId: string; projectId: string; cancel: () => void },
     session: null as null | string,
     /** §7 / R94: turns sent on a read-only project (kept in memory only). */
@@ -482,6 +492,7 @@ export function installPrmMock(seed: PrmMockSeed = {}): void {
               turns: t.turns,
               ...(t.previous ? { previous_thread_id: t.previous } : {}),
               ...(t.after ? { started_after: t.after } : {}),
+              ...(t.continued ? { continued_from: t.continued } : {}),
             }
           : null,
         // As the core: only this project's turn (another project's turn still holds the slot).
@@ -510,6 +521,7 @@ export function installPrmMock(seed: PrmMockSeed = {}): void {
     const old = chat.threads.get(pid);
     if (!old || old.turns.length === 0) return null;
     const t = { id: chatId(), turns: [], updated_at: now(), previous: old.id, after };
+    chat.archive.set(pid, [...(chat.archive.get(pid) ?? []), old]);
     chat.threads.set(pid, t);
     if (chat.session === pid) chat.session = null;
     emit('prm:chat-thread', { project_id: pid, thread_id: t.id, started_after: after ?? null });
@@ -658,6 +670,80 @@ export function installPrmMock(seed: PrmMockSeed = {}): void {
       fresh_session: fresh,
       saved,
     };
+  };
+  // #77 (FR-PRM-57–59): History, the read-only view and Continue, as the core.
+  type ThreadRec = { id: string; turns: Turn[]; updated_at: string } & Rec;
+  const threadOut = (t: ThreadRec): Rec =>
+    JSON.parse(
+      JSON.stringify({
+        schema_version: 1,
+        id: t.id,
+        created_at: t.updated_at,
+        updated_at: t.updated_at,
+        backend: 'fake',
+        turns: t.turns,
+        ...(t.previous ? { previous_thread_id: t.previous } : {}),
+        ...(t.after ? { started_after: t.after } : {}),
+        ...(t.continued ? { continued_from: t.continued } : {}),
+      }),
+    );
+  const allThreads = (pid: string): ThreadRec[] => {
+    const shown = chat.threads.get(pid);
+    return [...(chat.archive.get(pid) ?? []), ...(shown ? [shown] : [])];
+  };
+  handlers.prm_chat_threads_list = (input) => {
+    const pid = String(input.project_id);
+    const shown = chat.threads.get(pid);
+    // R147: an earlier thread without turns isn't listed.
+    return allThreads(pid)
+      .filter((t) => t === shown || t.turns.length > 0)
+      .map((t) => {
+        const first = t.turns.find((x) => x.role === 'user');
+        const line = first ? first.text.split(/\s+/).filter(Boolean).join(' ') : '';
+        return {
+          thread_id: t.id,
+          created_at: t.updated_at,
+          updated_at: t.updated_at,
+          turns: t.turns.length,
+          title: !line ? 'Empty chat' : line.length > 80 ? `${line.slice(0, 79)}…` : line,
+          ...(t.after ? { started_after: t.after } : {}),
+          ...(t.continued ? { continued_from: t.continued } : {}),
+          shown: t === shown,
+        };
+      })
+      .sort((a, b) =>
+        a.updated_at === b.updated_at
+          ? b.thread_id.localeCompare(a.thread_id)
+          : b.updated_at.localeCompare(a.updated_at),
+      );
+  };
+  handlers.prm_chat_thread_read = (input) => {
+    const t = allThreads(String(input.project_id)).find((x) => x.id === input.thread_id);
+    return t ? threadOut(t) : fail('not_found', "that chat isn't in this project");
+  };
+  handlers.prm_chat_thread_continue = (input) => {
+    const pid = String(input.project_id);
+    if (chat.running) return fail('busy', 'wait for the reply to finish, or stop it');
+    const from = allThreads(pid).find((x) => x.id === input.thread_id);
+    if (!from) return fail('not_found', "that chat isn't in this project");
+    const shown = chat.threads.get(pid);
+    if (from === shown) return fail('invalid_input', 'that chat is the one shown', 'thread_id');
+    const turns = (JSON.parse(JSON.stringify(from.turns)) as Turn[]).map((x) => {
+      delete x.usage;
+      for (const p of (x.proposals ?? []) as Rec[]) delete p.inserted_at;
+      return x.state === 'pending' ? { ...x, state: 'interrupted' } : x;
+    });
+    const t = { id: chatId(), turns, updated_at: now(), previous: shown?.id, continued: from.id };
+    if (shown) chat.archive.set(pid, [...(chat.archive.get(pid) ?? []), shown]);
+    chat.threads.set(pid, t);
+    if (chat.session === pid) chat.session = null;
+    emit('prm:chat-thread', {
+      project_id: pid,
+      thread_id: t.id,
+      started_after: null,
+      continued_from: from.id,
+    });
+    return { thread_id: t.id };
   };
   handlers.prm_chat_cancel = (input) => {
     const running = chat.running;

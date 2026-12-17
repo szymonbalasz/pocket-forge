@@ -1,0 +1,66 @@
+/* The chat history (#77, FR-PRM-57–59) inside the chat panel. Tokens only (ui-guidelines). */
+.prm-chat-history-open {
+  order: 97;
+  margin-left: auto;
+  font-size: 11px;
+  padding: 0 var(--pf-space-2);
+}
+
+.prm-chat-head:has(.prm-chat-history-open) .prm-chat-new {
+  margin-left: 0;
+}
+
+.prm-chat-history {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.prm-chat-history-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-2);
+  border-bottom: 1px solid var(--pf-border);
+}
+
+.prm-chat-history-continue {
+  margin-left: auto;
+}
+
+.prm-chat-history-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--pf-space-2);
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pf-space-1);
+}
+
+.prm-chat-history-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: var(--pf-space-2);
+}
+
+.prm-chat-history-item.is-current {
+  border-color: var(--pf-accent);
+}
+
+.prm-chat-history-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--pf-space-2);
+}
+
+.prm-chat-history-title {
+  overflow-wrap: anywhere;
+}
