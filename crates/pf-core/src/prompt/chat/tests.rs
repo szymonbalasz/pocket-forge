@@ -2198,3 +2198,6 @@ fn fr_prj_56_a_turn_stopped_by_the_rename_never_ends_in_a_project_that_took_the_
         "it ended in the renamed folder"
     );
 }
+
+// #77 slice 9 (FR-PRM-57–60): chat history, Continue and the replay.
+mod history;

@@ -1566,6 +1566,10 @@ pub use crate::prompt::commands::{
     PrmComposePreview, PrmHelpersList, PrmHelpersReset, PrmHelpersSave,
 };
 
+/// Chat history and Continue (#77, FR-PRM-57–59).
+pub use crate::prompt::chat::history::{
+    PrmChatThreadContinue, PrmChatThreadRead, PrmChatThreadsList,
+};
 /// Prompt chat commands (prompt-helper §9, PRM slice 5).
 pub use crate::prompt::chat::{
     PrmChatCancel, PrmChatConsent, PrmChatFakeSetCase, PrmChatInsert, PrmChatLogout,
@@ -1724,6 +1728,9 @@ registry![
     McpImageGet,
     McpSettingsGet,
     McpSettingsSet,
+    PrmChatThreadsList,
+    PrmChatThreadRead,
+    PrmChatThreadContinue,
 ];
 
 #[cfg(test)]

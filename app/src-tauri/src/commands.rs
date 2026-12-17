@@ -159,6 +159,9 @@ tauri_commands! {
     mcp_image_get => c::McpImageGet,
     mcp_settings_get => c::McpSettingsGet,
     mcp_settings_set => c::McpSettingsSet,
+    prm_chat_threads_list => c::PrmChatThreadsList,
+    prm_chat_thread_read => c::PrmChatThreadRead,
+    prm_chat_thread_continue => c::PrmChatThreadContinue,
 }
 
 #[cfg(test)]

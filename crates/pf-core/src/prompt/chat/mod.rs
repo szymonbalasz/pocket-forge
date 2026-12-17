@@ -10,9 +10,11 @@
 //! thread and never takes the core's state lock. Nothing waits for `session` while holding `rt`:
 //! ending a session cancels the running turn first, so the wait is short.
 
+pub mod history;
 pub mod message;
 pub mod overview;
 pub mod project_context;
+pub mod replay;
 pub mod thread;
 
 #[cfg(test)]
@@ -1052,7 +1054,7 @@ pub struct ThreadView {
     /// A corrupt thread file was set aside and a new thread starts (§11).
     pub corrupt_set_aside: bool,
     /// The next turn starts a fresh session (FR-PRM-35): "New session: earlier messages
-    /// aren't sent".
+    /// re-sent as text" (FR-PRM-60).
     pub fresh_session_next: bool,
     /// The host whose prompt block is attached for the project (the latest published), or
     /// `null`: the window's header and "Send disabled: no prompt block" (FR-PRM-27/43).
@@ -1494,6 +1496,8 @@ impl Command for PrmChatSend {
         let note = (host != entry.first_host)
             .then(|| pf_chat::system_prompt::host_note(message::pf_host(host)));
         drop(slot);
+        // FR-PRM-60: a fresh session on a thread with turns gets them again as text.
+        let earlier = fresh.then(|| replay::block(&thread.turns)).flatten();
 
         let block = message::context_block(&ctx, &sent, &dropped, &already);
         let project_block = project_context::project_block(
@@ -1596,7 +1600,13 @@ impl Command for PrmChatSend {
 
         let turn_input = TurnInput {
             host: message::pf_host(host),
-            message_text: message::compose(note, &project_block, &block, &input.text),
+            message_text: message::compose(
+                note,
+                earlier.as_deref(),
+                &project_block,
+                &block,
+                &input.text,
+            ),
             user_text: input.text.trim().to_owned(),
             model_id: (!ctx.model.id.is_empty()).then(|| ctx.model.id.clone()),
             final_prompt: Some(ctx.final_prompt.clone()),

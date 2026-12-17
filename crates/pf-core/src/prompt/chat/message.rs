@@ -123,12 +123,19 @@ pub fn context_block(
     s
 }
 
-/// The whole user message: host note (when the host differs from the session's first),
-/// the `[Project]` block (FR-PRM-48), the context block, then the user's text.
-pub fn compose(note: Option<String>, project: &str, block: &str, user_text: &str) -> String {
+/// The whole user message: host note (when the host differs from the session's first), the
+/// replay of earlier turns (a fresh session's first turn, FR-PRM-60), the `[Project]` block
+/// (FR-PRM-48), the context block, then the user's text.
+pub fn compose(
+    note: Option<String>,
+    earlier: Option<&str>,
+    project: &str,
+    block: &str,
+    user_text: &str,
+) -> String {
     let mut out = String::new();
-    if let Some(n) = note {
-        out.push_str(&n);
+    for part in note.as_deref().into_iter().chain(earlier) {
+        out.push_str(part);
         out.push_str("\n\n");
     }
     out.push_str(project);
