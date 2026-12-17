@@ -4,7 +4,9 @@
 // dedupe (FR-PRM-06..08). Save and reset emit `prm:helpers-changed`. Slice 5 chat core: the
 // `prm_chat_*` / `prm_context_*` commands over a fake backend like the core's (FR-PRM-39): the
 // reply quotes the text and ends with a `prompt` block; deltas and the turn end are emitted
-// after the send returns; Replace emits `prm:insert` for the turn's host.
+// after the send returns; Replace emits `prm:insert` for the turn's host. #77 slice 8: the
+// project brief (`prm_brief_get` / `_put`, `prm_chat_brief_accept`, `prm:brief-changed`) and the
+// `brief_proposal` fake case, whose reply ends with a `brief` block.
 //
 // Like the other mocks it is **self-contained** (Playwright serialises it with `toString()`):
 // nothing outside the function body is referenced. Never imported by app code.
@@ -23,6 +25,12 @@ export interface PrmMockSeed {
     claudePath?: string;
     /** #61: the chat dock was left open. */
     dockOpen?: boolean;
+    /** #77: the brief section was left expanded. */
+    briefOpen?: boolean;
+    /** #77: a saved project brief. */
+    brief?: string;
+    /** #77: the brief file can't be written (locked past the retry). */
+    briefLocked?: boolean;
   };
 }
 
@@ -282,7 +290,13 @@ export function installPrmMock(seed: PrmMockSeed = {}): void {
     fakeCase: seed.chat?.case ?? 'success',
     claudePath: (seed.chat?.claudePath ?? null) as string | null,
     /** #61: the chat dock's remembered state (\`prompt_chat.dock\`). */
-    dock: { open: seed.chat?.dockOpen ?? false, width: 400 },
+    dock: {
+      open: seed.chat?.dockOpen ?? false,
+      width: 400,
+      ...(seed.chat?.briefOpen !== undefined ? { brief_open: seed.chat.briefOpen } : {}),
+    } as { open: boolean; width: number; brief_open?: boolean },
+    /** #77: the project brief (one per project). */
+    briefs: new Map<string, { text: string; updated_at: string; previous_text: string }>(),
     seq: 0,
     contexts: new Map<string, { seq: number; input: unknown }>(),
     threads: new Map<
@@ -378,12 +392,13 @@ export function installPrmMock(seed: PrmMockSeed = {}): void {
   };
   handlers.prm_chat_settings_put = (input) => {
     // #61: the dock's state alone detects nothing and announces nothing, as the core.
-    const dock = input.dock as { open?: boolean; width?: number } | undefined;
+    const dock = input.dock as { open?: boolean; width?: number; brief_open?: boolean } | undefined;
     if (dock) {
       if (dock.width !== undefined && (dock.width < 320 || dock.width > 720))
         return fail('invalid_input', 'the chat dock is 320–720 px wide', 'dock');
       if (typeof dock.open === 'boolean') chat.dock.open = dock.open;
       if (typeof dock.width === 'number') chat.dock.width = dock.width;
+      if (typeof dock.brief_open === 'boolean') chat.dock.brief_open = dock.brief_open;
       if (input.enabled === undefined && !('claude_path' in input)) return statusOf();
     }
     if (typeof input.enabled === 'boolean') chat.enabled = input.enabled;
@@ -597,6 +612,12 @@ export function installPrmMock(seed: PrmMockSeed = {}): void {
     let body = `Fake chat: no model was called.\nYou wrote: "${text}"\nHost: ${hostLabel(host)}\n`;
     const props = [text, `${text}, seen from directly above`].slice(0, blocks);
     for (const p of props) body += `\n\`\`\`prompt\n${p}\n\`\`\`\n`;
+    // #77 (FR-PRM-56): as the core's fake, the brief ends the reply.
+    const briefText =
+      chat.fakeCase === 'brief_proposal'
+        ? `Plan: ${text.split(/\s+/).join(' ')}\nDone: nothing yet.\nNext: follow the plan.`
+        : null;
+    if (briefText) body += `\n\`\`\`brief\n${briefText}\n\`\`\`\n`;
     const pieces = chat.fakeCase.startsWith('slow')
       ? (body.match(/[\s\S]{1,24}/g) ?? [body])
       : [body];
@@ -654,7 +675,8 @@ export function installPrmMock(seed: PrmMockSeed = {}): void {
         setTimeout(step, chat.fakeCase.startsWith('slow') ? 200 : 0);
         return;
       }
-      const proposals = props.map((p) => ({ id: chatId(), text: p }));
+      const proposals: Rec[] = props.map((p) => ({ id: chatId(), text: p }));
+      if (briefText) proposals.push({ id: chatId(), text: briefText, kind: 'brief' });
       reply.proposals = proposals;
       reply.usage = { input_tokens: 100, output_tokens: 40, cost_usd: 0.0009, notional: true };
       finish('done', { usage: reply.usage, ...(proposals.length ? { proposals } : {}) });
@@ -758,11 +780,67 @@ export function installPrmMock(seed: PrmMockSeed = {}): void {
     for (const turn of t?.turns ?? []) {
       const p = ((turn.proposals ?? []) as Rec[]).find((x) => x.id === input.proposal_id);
       if (!p) continue;
+      if (p.kind === 'brief')
+        return fail('invalid_input', 'that proposal is a brief', 'proposal_id');
       if (!chat.contexts.has(`${pid}|${turn.host}`))
         return fail('no_prompt_block', `switch to the ${hostLabel(turn.host)} tab to insert`);
       p.inserted_at = now();
       emit('prm:insert', { project_id: pid, host: turn.host, proposal_id: p.id, text: p.text });
       return { proposal_id: p.id, host: turn.host, inserted_at: p.inserted_at };
+    }
+    return fail('not_found', 'no such proposal');
+  };
+  // ── the project brief (#77 slice 8, FR-PRM-52..55) ─────────────────────────────────────
+  const readOnlyNow = () => !!(handlers.project_get?.({}) as Rec | null)?.read_only;
+  // A seeded brief belongs to the first project that asks for one.
+  let seededBrief = seed.chat?.brief;
+  const briefOf = (pid: string) => {
+    if (seededBrief !== undefined && !chat.briefs.has(pid)) {
+      chat.briefs.set(pid, { text: seededBrief, updated_at: now(), previous_text: '' });
+      seededBrief = undefined;
+    }
+    return chat.briefs.get(pid);
+  };
+  const briefView = (pid: string) => {
+    const b = briefOf(pid);
+    return {
+      text: b?.text ?? '',
+      updated_at: b?.updated_at ?? null,
+      previous_text: b?.previous_text ?? null,
+      read_only: readOnlyNow(),
+      corrupt_set_aside: false,
+    };
+  };
+  const briefPut = (pid: string, text: string) => {
+    if (readOnlyNow())
+      return fail('read_only', "this asset project is read-only: the brief can't change");
+    if (seed.chat?.briefLocked)
+      return fail('locked', 'writing the project brief: the file is locked');
+    const old = briefOf(pid);
+    if (old?.text !== text) {
+      const at = now();
+      chat.briefs.set(pid, { text, updated_at: at, previous_text: old?.text ?? '' });
+      emit('prm:brief-changed', { project_id: pid, updated_at: at });
+    }
+    return briefView(pid);
+  };
+  handlers.prm_brief_get = (input) => briefView(String(input.project_id));
+  handlers.prm_brief_put = (input) => {
+    const text = String(input.text ?? '');
+    if ([...text].length > 4000)
+      return fail('invalid_input', 'the brief is at most 4000 characters', 'text');
+    return briefPut(String(input.project_id), text);
+  };
+  handlers.prm_chat_brief_accept = (input) => {
+    const pid = String(input.project_id);
+    for (const turn of chat.threads.get(pid)?.turns ?? []) {
+      const p = ((turn.proposals ?? []) as Rec[]).find((x) => x.id === input.proposal_id);
+      if (!p) continue;
+      if (p.kind !== 'brief')
+        return fail('invalid_input', 'that proposal is a prompt, not a brief', 'proposal_id');
+      const out = briefPut(pid, String(p.text));
+      if ((out as Rec).text === p.text) p.saved_at = now();
+      return out;
     }
     return fail('not_found', 'no such proposal');
   };

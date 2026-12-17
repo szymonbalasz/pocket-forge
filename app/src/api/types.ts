@@ -860,6 +860,12 @@ export interface Commands {
   prm_chat_thread_continue: [{ project_id: string; thread_id: string }, { thread_id: string }];
   /** Tauri layer (FR-PRM-45): a console running `claude auth login` for the chat's folder. */
   prm_chat_login: [Record<string, never>, null];
+  /** #77 (FR-PRM-52): the project brief. */
+  prm_brief_get: [{ project_id: string }, ChatBrief];
+  /** FR-PRM-52/53: Save (and Undo, a put of `previous_text`); 0–4000 chars. */
+  prm_brief_put: [{ project_id: string; text: string }, ChatBrief];
+  /** FR-PRM-55: Save to brief on a brief proposal. */
+  prm_chat_brief_accept: [{ project_id: string; proposal_id: string }, ChatBrief];
   /** FR-EXP-32 (#63): one image file to the project's `exports/` (`dest: 'exports'`) or a Save as
    *  path (its extension picks the format; `format` may be left out). */
   export_file: [
@@ -1007,6 +1013,8 @@ export interface Events {
     /** #77 (FR-PRM-59): Continue copied this thread from that one. */
     continued_from?: string | null;
   };
+  /** #77 (FR-PRM-52): the project brief changed (Save, Save to brief, Undo). */
+  'prm:brief-changed': { project_id: string; updated_at: string };
   /** Replace (FR-PRM-29): applied only by that host's attached prompt block. */
   'prm:insert': { project_id: string; host: ChatHostId; proposal_id: string; text: string };
   /** FR-PRJ-61: `project_folder_add` copied files into `folder` (any caller). */
@@ -1120,6 +1128,22 @@ export interface ChatStatus {
 export interface ChatDock {
   open: boolean;
   width: number;
+  /** #77 (FR-PRM-53): the brief section is expanded; absent = collapsed. */
+  brief_open?: boolean;
+}
+
+/** #77 (FR-PRM-52): the project brief, as `prm_brief_get` / `_put` / `prm_chat_brief_accept`
+ *  return it. */
+export interface ChatBrief {
+  text: string;
+  /** `null`: no brief saved yet. */
+  updated_at: string | null;
+  /** The text before the last change: what Undo puts back. */
+  previous_text: string | null;
+  /** A read-only project: shown, not editable. */
+  read_only: boolean;
+  /** The brief wouldn't parse and was set aside (`brief.corrupt-<UTC>.json`): a notice. */
+  corrupt_set_aside: boolean;
 }
 
 export type ChatTurnState = 'pending' | 'done' | 'canceled' | 'failed' | 'interrupted';
@@ -1134,8 +1158,12 @@ export interface ChatUsage {
 export interface ChatProposal {
   id: string;
   text: string;
+  /** #77: absent = `prompt` (Replace); `brief` = a brief proposal (Save to brief, FR-PRM-55). */
+  kind?: 'prompt' | 'brief';
   /** Set by Replace ("Inserted", with the time). */
   inserted_at?: string;
+  /** #77: a brief proposal saved to the brief ("Saved", with the time). */
+  saved_at?: string;
 }
 
 export interface ChatSentImage {
