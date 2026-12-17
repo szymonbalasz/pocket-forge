@@ -1,5 +1,25 @@
 # Status (scratch board, overwritten as things change)
 
+## #77 project-aware prompt chat (2026-12-17)
+
+| Task | Agent | Branch | State | Next |
+|---|---|---|---|---|
+| Step 0: decision, PRM amendment, schema, glossary | orchestrator | main | done | — |
+| Slice 7: map context (FR-PRM-48–51, notice v2) | `b-map-context` | `build/chat-map-context` | starting | — |
+| Slice 8: brief (FR-PRM-52–56, system prompt v2) | `b-brief` | `build/chat-brief` | starting | — |
+| Slice 9: history + replay (FR-PRM-57–60) | `b-history` | `build/chat-history` | starting | — |
+
+Integrator rulings (#77 design picks, report to the owner):
+- R138: the overview is the plain flattened image; the region is a text line (FR-PRM-50), so the overview's hash changes only when the map does.
+- R139: the overview is 2nd on Region edit and last on New image (dropped first at the 6-image cap).
+- R140: the edit log comes from the head's `layers[]` (patch layers carry `job_id`), so undone accepts are never listed; newest 40, typed prompt cut at 300 chars.
+- R141: the project block is built by the chat core for both hosts, not by each `ChatContextSource`.
+- R142: the brief lives in `.pforge/chat/brief.json` (already outside the orphan sweep), 4000 chars, one level of Undo via `previous_text`.
+- R143: a brief proposal is the first ```brief block only, a whole replacement, never a diff.
+- R144: Continue copies the old thread into a new one (`continued_from`) instead of reviving the file, so the #61 chain and the stray rule stay as they are.
+- R145: the replay is text only, oldest dropped first, 24 000-char cap, sent once per fresh session.
+- R146: privacy notice v2 asks again (it now names the overview, edit list, brief and replay).
+
 ## MCP endpoint (#36, #66), started 2026-12-04
 
 | Task | Agent | Branch | State | Next |
@@ -90,7 +110,7 @@
 - _none_
 
 ## Reserved FR ranges
-- _none_
+- FR-PRM-48–51 slice 7, 52–56 slice 8, 57–60 slice 9 (#77)
 
 ## Phase 4 (#58, #59)
 

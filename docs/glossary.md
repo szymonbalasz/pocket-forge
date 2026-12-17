@@ -53,9 +53,13 @@
 | **Base image** | Layer 0 of a working image: the original, or a generated candidate picked in the New image tab (#59, #60). Written once to `working/`; never modified. |
 | **Prompt helper** | A predefined, editable text snippet for an asset kind, ticked like a reference, that adds visible text to the final prompt (#58). |
 | **Prompt block** | The shared prompt area in Region edit and New image: typed prompt, prompt helper chips, the "Final prompt (as sent)" preview and the prompt chat button (#60). |
-| **Prompt chat** | An optional pop-out chat (Claude Code headless) that sees the chat host's context and proposes prompts; only the user's click puts a proposal into the prompt (#58, #60). |
-| **Chat thread** | The prompt chat history of one asset project (one per project in v1, #60). |
-| **Proposal** | A prompt the prompt chat suggests, shown as a card the user can insert (Replace prompt) or copy. |
+| **Prompt chat** | An optional chat (Claude Code headless), docked in the main window, that sees the chat host's context and the project (overview, edits, brief) and proposes prompts; only the user's click puts a proposal into the prompt (#58, #60, #61, #77). |
+| **Chat thread** | One conversation of the prompt chat in an asset project. One is shown at a time; earlier ones stay in the **chat history** (#60, #61, #77). |
+| **Chat history** | The list of an asset project's chat threads, read-only, with **Continue**, which starts a new thread holding a copy of an old one's messages (#77). |
+| **Project brief** | The user's plain-text note for a whole asset project (goal, style, plan, what's done). Sent with every chat turn; changed only by the user's Save or Save to brief (#77). |
+| **Overview image** | The whole current image, downscaled, sent to the prompt chat with each turn when the map has changed (#77). |
+| **Edit log** | The list of edits on the current image (region and prompt per patch layer), sent with each chat turn (#77). |
+| **Proposal** | A prompt the prompt chat suggests, shown as a card the user can insert (Replace prompt) or copy. A **brief proposal** is a whole new project brief, shown as a card with Save to brief (#77). |
 | **Chat host** | The visible tab (Region edit or New image) whose prompt block the prompt chat reads and inserts into. |
 | **Provider** | The generation service. Currently Scenario. |
 | **Fake provider** | A deterministic stand-in provider used in dev and tests. It never spends credits. |

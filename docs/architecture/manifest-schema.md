@@ -34,6 +34,7 @@
       jobs/<job-id>/mask.png             write-once, padded + resampled, before polarity conversion
       trash/<item-id>/<project path>     trashed files, 30-day purge
       chat/<thread-id>.json              mutable: the prompt chat thread (§4.14, PRM)
+      chat/brief.json                    mutable: the project brief (§4.14, PRM, #77)
       thumb.jpg                          home-grid thumbnail, ≤ 512 px, rebuildable (FR-PRJ-50)
       project.v<N>.json                  pre-migration copy (§6)
       broken/project.<stamp>.json        a broken manifest's bytes, copied before any rebuild (R102)
@@ -246,12 +247,14 @@ Owner of the meaning: [prompt-helper](../specs/prompt-helper.md) (PRM, FR-PRM-22
 | `backend` | `fake\|claude-code` | |
 | `previous_thread_id?` | ULID | #61: the thread this one replaced (New chat, or after an accept or a pick); that file is kept, hidden |
 | `started_after?` | object | #61: `{reason: accepted\|picked\|dropped, revision_id, seq}` when the core started this thread after an accept or a pick (the chat's divider, "New chat after accepting r12") |
-| `retired_at?` | time | #61: a newer thread replaced this one; never shown again, never swept |
-| `turns[]` | object | `{id, at, role: user\|assistant, host: rgn\|gen, text, state: pending\|done\|canceled\|failed\|interrupted, error?{code, message, fix?}, context?{summary, images[{id, role, w, h, hash}], dropped[], final_prompt, model_id, controls{}}, proposals[{id, text, inserted_at?}], usage?{input_tokens, output_tokens, cost_usd?, notional}, fresh_session?}`. User turns carry `context` (and `fresh_session` when they started a new backend session); replies carry the text, `error`, `proposals` and `usage`. A turn still `pending` when the file is read is `interrupted` |
+| `retired_at?` | time | #61: a newer thread replaced this one; never the current thread again (History shows it read-only, #77), never swept |
+| `continued_from?` | ULID | #77: Continue copied this thread's turns from that thread (FR-PRM-59); that file is unchanged |
+| `turns[]` | object | `{id, at, role: user\|assistant, host: rgn\|gen, text, state: pending\|done\|canceled\|failed\|interrupted, error?{code, message, fix?}, context?{summary, images[{id, role, w, h, hash}], dropped[], final_prompt, model_id, controls{}}, proposals[{id, text, kind?: prompt\|brief, inserted_at?, saved_at?}], usage?{input_tokens, output_tokens, cost_usd?, notional}, fresh_session?}`; #77 adds `context.brief_updated_at?` and the proposal's `kind` (absent = `prompt`) and `saved_at` (a brief proposal saved to the brief), all add-only. User turns carry `context` (and `fresh_session` when they started a new backend session); replies carry the text, `error`, `proposals` and `usage`. A turn still `pending` when the file is read is `interrupted` |
 
 - A file that won't parse is renamed `<id>.corrupt-<UTC>.json` (kept, not swept) and a new thread starts (§11).
 - PRJ's orphan sweep never touches `.pforge/chat/` (FR-PRJ-20). Conflict copies (FR-PRJ-34): per thread id, the later `updated_at` stays `<id>.json` (settled like `job.json` copies), the other file goes to the trash as `conflict_copy`; so does a thread file that is neither the shown thread (the newest one nothing replaced) nor one it replaced, with the project warning `chat_conflict_copy`. Nothing is merged.
 - The turn images live outside the project, in `<data-dir>/chat/<thread-id>/` (this turn's only; emptied at startup).
+- **Project brief** (#77, FR-PRM-52): `.pforge/chat/brief.json` = `{schema_version: 1, text (≤ 4000 chars), updated_at, previous_text?}`, temp → rename. Thread listing, the stray rule and thread conflict detection skip it. Its own conflict copy: the later `updated_at` stays, the other goes to the trash as `conflict_copy`. A file that won't parse → `brief.corrupt-<UTC>.json`, read as empty.
 
 ### 4.15 Library trash item
 Owner of the meaning: [asset-project](../specs/asset-project.md) (FR-PRJ-57, 58, #62). `<library-root>/.pforge/trash/<item-id>/item.json` = `{schema_version, id, kind: project, project_id, section, name, trashed_at, restored_at?, purging_at?}` (`project_id` is null when `project.json` couldn't be read; `section` = `maps|tokens|items`), plus the project folder, whole, as `<item-id>/<name>/`. `item.json` is written first (temp → rename); the folder move is one rename. An item without its folder (an interrupted delete, or a sync still under way) is kept, never listed, and startup never moves a project to match it (R111). Purged 30 days after `trashed_at`: `purging_at` is set first, then the files go, retried at the next startup; skipped while `restored_at` is set. Unknown fields are kept.
@@ -267,7 +270,7 @@ Owner of the meaning: [asset-project](../specs/asset-project.md) (FR-PRJ-57, 58,
 | `prompt_helpers` | `helpers[]` in settings order: a built-in is `{id, label?, text?, kinds?, default_on?, hidden?}` (overrides only; `{id}` = unmodified), a user-made one `{id (ULID), label, text, kinds[], default_on, hidden?}`. Absent = the starter set. Invalid → the starter set + a warning; the section is kept until the next save ([prompt-helper](../specs/prompt-helper.md) FR-PRM-01/02, §11) | PRM |
 | `export` | `last_save_dir?` (absolute folder of the last successful Save as, #63; absent or missing on disk = the project's `exports/`) | EXP |
 | `mcp` | `enabled` (bool; absent = off). #66, #67: the Agent connections toggle, written only by `mcp_settings_set` ([mcp-endpoint](../specs/mcp-endpoint.md) FR-MCP-02, FR-PRJ-64) | MCP |
-| `prompt_chat` | `enabled` (bool), `consent?{accepted_at, notice_version}` (set only by `prm_chat_consent`), `claude_path?`, `dock?{open, width}` (the chat panel, 320–720 px, #61; an old `window{x, y, w, h}` is kept as an unknown field and ignored). Absent = off, not consented ([prompt-helper](../specs/prompt-helper.md) FR-PRM-20/21, §8) | PRM |
+| `prompt_chat` | `enabled` (bool), `consent?{accepted_at, notice_version}` (set only by `prm_chat_consent`), `claude_path?`, `dock?{open, width, brief_open?}` (the chat panel, 320–720 px, #61; `brief_open` the brief section's state, #77; an old `window{x, y, w, h}` is kept as an unknown field and ignored). Absent = off, not consented ([prompt-helper](../specs/prompt-helper.md) FR-PRM-20/21, §8) | PRM |
 
 Corrupt or unreadable → defaults + a warning; the bad file is kept as `settings.corrupt-<UTC>.json`. Unknown sections are kept.
 
