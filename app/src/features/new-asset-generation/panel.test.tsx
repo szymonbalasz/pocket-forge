@@ -475,6 +475,54 @@ test('FR-GEN-34 read-only: the tab is shown, no estimate, Generate disabled with
   expect(screen.getByTestId('gen-panel-spend').textContent).not.toContain('CU');
 });
 
+test('FR-GEN-20 FR-GEN-21 a moved project folder blocks Generate and estimates, and closes the confirm', async () => {
+  await setup();
+  fireEvent.change(screen.getByTestId('prm-block-prompt'), { target: { value: 'crypt' } });
+  await estimated();
+  const button = () => screen.getByTestId<HTMLButtonElement>('gen-panel-submit');
+  await waitFor(() => expect(button().disabled).toBe(false));
+  await act(async () => fireEvent.click(button()));
+  await screen.findByTestId('rgn-confirm');
+
+  act(() => projectStore.noteFolderMoved()); // another feature's call found it moved
+  await waitFor(() => expect(screen.queryByTestId('rgn-confirm')).toBeNull());
+  expect(button().disabled).toBe(true);
+  expect(screen.getByTestId('gen-panel-submit-reason').textContent).toBe(
+    'The project folder was moved or renamed. Reopen it from home to generate.',
+  );
+  expect(gen.get().estimate.status).toBe('idle');
+  const before = fake.callsOf('gen_job_estimate').length;
+  act(() => gen.setValue('num_samples', 3));
+  await act(() => new Promise((r) => setTimeout(r, 600)));
+  expect(fake.callsOf('gen_job_estimate')).toHaveLength(before);
+
+  // The next save that goes through says the folder is back.
+  mockWindow().__pfMockHandlers.project_save_revision = () => ({
+    id: 'r1',
+    seq: 1,
+    created_at: '2026-12-22T10:00:00Z',
+  });
+  await act(() => projectStore.save());
+  await estimated();
+  await waitFor(() => expect(button().disabled).toBe(false));
+  expect(fake.callsOf('gen_job_estimate')).toHaveLength(before + 1);
+});
+
+test('FR-GEN-20 a New image estimate that finds the folder moved blocks Generate', async () => {
+  await setup();
+  mockWindow().__pfMockHandlers.gen_job_estimate = () =>
+    Promise.reject({ code: 'not_found', message: 'gone', detail: { reason: 'folder_moved' } });
+  fireEvent.change(screen.getByTestId('prm-block-prompt'), { target: { value: 'crypt' } });
+  act(() => gen.setValue('num_samples', 3));
+  await waitFor(
+    () =>
+      expect(screen.getByTestId('gen-panel-submit-reason').textContent).toMatch(
+        /^The project folder was moved/,
+      ),
+    { timeout: 4000 },
+  );
+});
+
 test('walk L2 FR-GEN-14 the sketch list follows structure/ changes (the project panel ⟳, focus, Add)', async () => {
   await setup({ sketches: [sketch('a-room.png')] });
   await waitFor(() => expect(screen.getAllByTestId('gen-sketch-item')).toHaveLength(1));

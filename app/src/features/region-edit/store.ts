@@ -31,7 +31,12 @@ import { generateTab, NEW_IMAGE_TAB, REGION_TAB } from '../../shared/generateTab
 import { reportJobRequested } from '../../shared/jobsRequested';
 import type { ConfirmPlan } from '../../shared/spend/confirm';
 import { costSignature, sentValues } from '../../shared/spend/controls';
-import { errorText, uiErrorFrom, type UiError } from '../../shared/spend/errors';
+import {
+  errorText,
+  FOLDER_MOVED_BLOCKER,
+  uiErrorFrom,
+  type UiError,
+} from '../../shared/spend/errors';
 import {
   createSpendFlow,
   NO_ESTIMATE,
@@ -323,10 +328,6 @@ export function blendForPreview(s: RgnState): string | null {
   const text = s.blendText?.trim() ?? '';
   return s.blendInstruction && text ? text : null;
 }
-
-/** Walk owner-UX L2: why Generate is disabled while the project folder is moved (§11). */
-export const FOLDER_MOVED_BLOCKER =
-  'The project folder was moved or renamed. Reopen it from home to generate.';
 
 /** Why submit is disabled (null = enabled). FR-RGN-09/17/33/38, §7 states. */
 export function submitBlocker(s: RgnState): string | null {

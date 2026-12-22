@@ -23,11 +23,22 @@ import {
   type PromptRetryBadges,
   type ProviderMode,
 } from '../../api';
-import { isFolderMovedError, projectStore, type CloseGuard, type Flush } from '../../store/project';
+import {
+  folderMoved,
+  isFolderMovedError,
+  projectStore,
+  type CloseGuard,
+  type Flush,
+} from '../../store/project';
 import { reportJobRequested } from '../../shared/jobsRequested';
 import type { ConfirmPlan } from '../../shared/spend/confirm';
 import { costSignature, sentValues, type Values } from '../../shared/spend/controls';
-import { errorText, uiErrorFrom, type UiError } from '../../shared/spend/errors';
+import {
+  errorText,
+  FOLDER_MOVED_BLOCKER,
+  uiErrorFrom,
+  type UiError,
+} from '../../shared/spend/errors';
 import {
   createSpendFlow,
   NO_ESTIMATE,
@@ -85,6 +96,8 @@ export interface GenState extends SpendState, ModelState {
   info: string | null;
   /** FR-GEN-09: the newest generate result on an aspect model (its ratio and real size). */
   lastResult: GenResult | null;
+  /** §11: the project folder was moved or renamed (PRJ's signal): no estimates or Generate. */
+  folderMoved: boolean;
 }
 
 /** FR-PRJ-19: the draft is saved ≥ 2 s after the last change. */
@@ -128,6 +141,7 @@ const initial: GenState = {
   submitError: null,
   info: null,
   lastResult: null,
+  folderMoved: false,
 };
 
 let state: GenState = initial;
@@ -239,6 +253,7 @@ export const takesSketch = (s: GenState): boolean => !!s.caps?.structure;
 export function submitBlocker(s: GenState, activeJob: string | null): string | null {
   if (!s.projectId) return 'Open an asset project.';
   if (s.readOnly) return 'The project is read-only.';
+  if (s.folderMoved) return FOLDER_MOVED_BLOCKER;
   if (s.provider && !s.provider.configured) return 'Set up the provider first.';
   if (isOffline(s)) return 'Offline: estimates and Generate need the provider.';
   if (activeJob) return 'A job is running.';
@@ -291,7 +306,7 @@ export function currentDraft(s: GenState): GenJobDraft | null {
 /** FR-GEN-20: model, sent size or ratio, cost-affecting controls, cost-affecting slots (the
  *  sketch included). The prompt never re-estimates. */
 function signatureOf(s: GenState): string | null {
-  if (!s.projectId || !s.visible || s.readOnly || isOffline(s)) return null;
+  if (!s.projectId || !s.visible || s.readOnly || s.folderMoved || isOffline(s)) return null;
   if (!s.caps || !s.modelId) return null;
   const key = sizeKey(s.fit);
   if (!key) return null;
@@ -466,6 +481,14 @@ function subscribe(): void {
       })),
     ),
   ];
+  // As RGN: PRJ's folder-moved signal blocks estimates and Generate.
+  const syncMoved = () => {
+    const moved = folderMoved(projectStore.get());
+    if (moved === state.folderMoved) return;
+    set({ folderMoved: moved });
+    schedule();
+  };
+  syncMoved();
   // The project closed or another one opened, maybe while this tab was hidden: let it go.
   // `structure/` changed (⟳, focus, an Add in the project panel): the sketch list follows.
   // A new head (a pick, an accept, an undo): Retry's "filled from the job" note is done
@@ -477,6 +500,7 @@ function subscribe(): void {
   const offProject = projectStore.subscribe(() => {
     const ps = projectStore.get();
     if (state.projectId && ps.project?.project_id !== state.projectId) return gen.detach();
+    syncMoved();
     const seq = ps.folders.structure ?? 0;
     if (seq !== structureSeq) {
       structureSeq = seq;
