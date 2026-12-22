@@ -67,6 +67,8 @@ pub struct Core {
     pub(crate) create_cancel: AtomicBool,
     /// One creation at a time, so two batches never race for a name.
     pub(crate) create_lock: Mutex<()>,
+    /// Copies into the open project, which don't hold the state lock (FR-PRJ-71, 72).
+    pub(crate) copies: crate::copies::Copies,
     /// REF's session memory: header probes and prepared references (FR-REF-23). Has its own
     /// locks; never needs the state lock.
     pub refs: crate::references::RefSession,
@@ -108,6 +110,7 @@ impl Core {
             served: Arc::default(),
             create_cancel: AtomicBool::new(false),
             create_lock: Mutex::new(()),
+            copies: Default::default(),
             refs: Default::default(),
             chat: Default::default(),
             confirm_waits: Default::default(),
@@ -117,7 +120,9 @@ impl Core {
         })
     }
 
-    /// The state lock. Commands hold it for their whole run, so they're serialised.
+    /// The state lock. Most commands hold it for their whole run, so they're serialised. One that
+    /// copies files or walks a folder releases it meanwhile, and checks again when it takes it
+    /// back (FR-PRJ-11, 71, 72).
     pub fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -125,6 +130,12 @@ impl Core {
     /// The state lock's shared handle, for background work that outlives a command (EXP).
     pub(crate) fn state_handle(&self) -> Arc<Mutex<State>> {
         self.state.clone()
+    }
+
+    /// The app is quitting (FR-PRJ-71): copies into the open project stop after their current
+    /// file, and this waits for that file, at most `within`. False if it wasn't done by then.
+    pub fn finish_copies(&self, within: std::time::Duration) -> bool {
+        self.copies.finish(within)
     }
 
     /// Validates the input and runs a command.

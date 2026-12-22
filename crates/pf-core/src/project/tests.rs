@@ -609,12 +609,17 @@ fn fr_prj_47_fr_prj_48_user_folders_list_and_add_copies() {
     std::fs::create_dir_all(dir.join("references/sub")).unwrap();
     std::fs::write(dir.join("references/mood.PNG"), png_bytes(4, 4, 1)).unwrap();
     std::fs::write(dir.join("references/sub/notes.txt"), b"hi").unwrap();
-    let p = e.open(&dir);
+    let mut p = e.open(&dir);
     let files = folder_list(&p, "references").unwrap();
     let names: Vec<_> = files.iter().map(|f| (f.name.as_str(), f.image)).collect();
     assert_eq!(names, [("mood.PNG", true), ("sub/notes.txt", false)]);
     let src = e.outside("mood.PNG", b"another");
-    let after = folder_add(&e.ctx, &p, "references", &[src.clone(), src]).unwrap();
+    check_folder_add(&mut p, "references").unwrap();
+    let (landed, copied) = folder_copy(&e.ctx, &dir, "references", &[src.clone(), src], || false);
+    copied.unwrap();
+    let names: Vec<_> = landed.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["mood (2).PNG", "mood (3).PNG"]);
+    let after = folder_list(&p, "references").unwrap();
     let names: Vec<_> = after.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(
         names,
@@ -625,7 +630,7 @@ fn fr_prj_47_fr_prj_48_user_folders_list_and_add_copies() {
         png_bytes(4, 4, 1)
     );
     assert_eq!(
-        folder_add(&e.ctx, &p, "working", &[]).unwrap_err().code,
+        check_folder_add(&mut p, "working").unwrap_err().code,
         ErrorCode::UnknownFolder
     );
     assert_eq!(

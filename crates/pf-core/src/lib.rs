@@ -8,6 +8,7 @@ mod b64;
 pub mod build_info;
 pub mod commands;
 pub mod context;
+mod copies;
 mod core;
 pub mod create;
 pub mod decoded;
