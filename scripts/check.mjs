@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // `corepack pnpm check` (AGENTS §9): targeted local checks for what this branch changed.
+//   always       → the hygiene check (public repo, AGENTS §3.1), new files included
 //   UI changed   → tsc + ESLint + Prettier + Vitest
 //   crate changed → rustfmt + clippy -D warnings + cargo test, for that crate only
 //   Cargo files   → every crate + the dependency-direction check
@@ -54,6 +55,7 @@ const steps = [];
 const step = (name, cmd, args, cwd = root) => steps.push({ name, cmd, args, cwd });
 const app = join(root, 'app');
 
+step('hygiene', 'bash', ['scripts/check-hygiene.sh']);
 if (ui) {
   step('tsc', 'corepack', ['pnpm', 'exec', 'tsc', '--noEmit'], app);
   step('eslint', 'corepack', ['pnpm', 'exec', 'eslint', '--max-warnings', '0', '.'], app);
@@ -73,10 +75,7 @@ if (crates.size) {
   }
 }
 
-if (!steps.length) {
-  console.log('check: nothing changed that has checks (use --all to run everything)');
-  process.exit(0);
-}
+if (steps.length === 1) console.log('check: only hygiene to run for these changes (use --all to run everything)');
 
 const failed = [];
 for (const s of steps) {
