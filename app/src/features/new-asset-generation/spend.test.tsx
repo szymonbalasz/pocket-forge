@@ -50,4 +50,5 @@ spendCases({
   },
   state: () => gen.get(),
   setCount: (n) => gen.setValue('num_samples', n),
+  confirm: (plan) => gen.confirm(plan),
 });

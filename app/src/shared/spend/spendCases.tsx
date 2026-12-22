@@ -5,6 +5,9 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { confirmPlan, initialForm, type ConfirmPlan } from './confirm';
+import type { SpendEstimate } from './types';
+
 type Rec = Record<string, unknown>;
 type Handler = (input: Rec) => unknown;
 
@@ -12,7 +15,7 @@ type Handler = (input: Rec) => unknown;
 export interface SpendView {
   estimate: {
     status: string;
-    result: { estimate_id: string; cost: { amount: number | 'unknown' } } | null;
+    result: SpendEstimate | null;
     error: { code: string } | null;
   };
   confirmOpen: boolean;
@@ -46,6 +49,8 @@ export interface SpendAdapter {
   state(): SpendView;
   /** Sets the number of results: cost-affecting, 1 CU each. */
   setCount(n: number): void;
+  /** The store's own confirm, without the dialog and its disabled button. */
+  confirm(plan: ConfirmPlan): Promise<void>;
   /** Today's difference (FR-RGN-14): Region edit closes the confirm when its estimate goes away;
    *  New image only hides it, so it comes back with the next estimate. */
   confirmReturns: boolean;
@@ -295,6 +300,24 @@ export function spendCases(a: SpendAdapter): void {
       await act(async () => release());
       await closed();
       expect(submits()).toHaveLength(1);
+      expect(spent()).toBe(2);
+    });
+
+    test('FR-RGN-17 FR-GEN-22 a second confirm while the first one runs, or after it, does nothing', async () => {
+      await ready();
+      await openConfirm();
+      const est = a.state().estimate.result!;
+      const plan = confirmPlan(est, LIMITS, initialForm(est, LIMITS.threshold));
+      expect(plan.canConfirm).toBe(true);
+      let first!: Promise<void>;
+      act(() => {
+        first = a.confirm(plan);
+        void a.confirm(plan);
+      });
+      await act(() => first);
+      await act(() => a.confirm(plan)); // the dialog is closed
+      expect(submits()).toHaveLength(1);
+      expect(a.state()).toMatchObject({ submitting: false, submitError: null });
       expect(spent()).toBe(2);
     });
 

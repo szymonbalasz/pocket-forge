@@ -43,4 +43,5 @@ spendCases({
   },
   state: () => rgn.get(),
   setCount: (n) => rgn.setValue('num_samples', n),
+  confirm: (plan) => rgn.confirm(plan),
 });

@@ -174,8 +174,10 @@ export function createSpendFlow<S extends SpendState, D>(host: SpendHost<S, D>):
   }
 
   async function confirm(plan: ConfirmPlan): Promise<void> {
+    const s = host.get();
+    if (s.submitting || !s.confirmOpen) return; // a second OK: one confirm is one job
     const draft = host.draft();
-    const shown = host.get().estimate.result as EstimateOf<S> | null;
+    const shown = s.estimate.result as EstimateOf<S> | null;
     if (!draft || !shown || !plan.canConfirm) return;
     set({ submitting: true, confirmError: null });
     try {
