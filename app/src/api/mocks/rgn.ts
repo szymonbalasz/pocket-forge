@@ -783,6 +783,8 @@ export function installRgnMock(seed: RgnMockSeed): void {
     project_put_draft: (input: Rec) => {
       const f = failOnce('project_put_draft');
       if (f) return f;
+      if (input.project_id && snap.project_id && input.project_id !== snap.project_id)
+        return fail('unknown_id', 'that asset project is not open', 'project_id');
       if (snap.read_only) return fail('read_only', 'The project is read-only.');
       snap.draft = { ...(snap.draft as Rec), ...(input.draft as Rec) };
       return { seq: s.nextId++ };

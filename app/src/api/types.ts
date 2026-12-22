@@ -652,7 +652,8 @@ export interface Commands {
   /** `force`: close although a save is still pending (FR-PRJ-21, `unsaved` otherwise). */
   project_close: [{ force?: boolean }, Record<string, never>];
   project_get: [{ project_id?: string }, ProjectSnapshot | null];
-  project_put_draft: [{ draft: DraftInput }, { seq: number }];
+  /** `project_id`: another project open by then → `unknown_id`, nothing written (FR-PRJ-19). */
+  project_put_draft: [{ draft: DraftInput; project_id?: string }, { seq: number }];
   project_save_revision: [{ label?: string }, RevisionEntry];
   project_list_revisions: [{ project_id?: string }, RevisionEntry[]];
   edt_image_open: [{ project_id: string; image_id: string; max_side?: number }, ImageOpen];

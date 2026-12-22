@@ -224,3 +224,41 @@ test('FR-GEN-29 R97 two quick picks run in turn: undo goes back to the first, an
   await waitFor(() => expect(image()).toBe('working/001 crypt 02.png'));
   expect(fake.callsOf('project_restore_revision').map((c) => c.rev_id)).not.toContain('r0');
 });
+
+test('FR-PRJ-23 FR-PRJ-19 a pick writes a waiting draft first; if that fails nothing is picked and the reason shows', async () => {
+  await setup();
+  await generate('crypt');
+  const h = (window as unknown as { __pfMockHandlers: Record<string, (i: never) => unknown> })
+    .__pfMockHandlers;
+  const put = h.project_put_draft!;
+  const since = (from: number) =>
+    fake.calls
+      .slice(from)
+      .map((c) => c.cmd)
+      .filter((c) => c === 'project_put_draft' || c === 'gen_candidate_pick');
+  await act(async () => fireEvent.click(screen.getAllByTestId('edt-picker-item')[0]!));
+
+  fireEvent.change(screen.getByTestId('prm-block-prompt'), { target: { value: 'crypt, moss' } });
+  h.project_put_draft = () => {
+    throw { code: 'io', message: 'disk full' };
+  };
+  let from = fake.calls.length;
+  await key('Enter');
+  await waitFor(() =>
+    expect(screen.getByTestId('rgn-tracker-notice').textContent).toContain(
+      'Couldn’t read the project’s files.',
+    ),
+  );
+  expect(since(from)).toEqual(['project_put_draft']);
+  expect(projectStore.get().save.kind).toBe('failed');
+  expect(projectStore.get().project?.image_path).toBeNull();
+
+  h.project_put_draft = put;
+  from = fake.calls.length;
+  await key('Enter');
+  await waitFor(() => expect(projectStore.get().project?.has_image).toBe(true));
+  expect(since(from)).toEqual(['project_put_draft', 'gen_candidate_pick']);
+  expect(fake.callsOf('project_put_draft').at(-1)).toMatchObject({
+    draft: { generate: { typed_prompt: 'crypt, moss' } },
+  });
+});

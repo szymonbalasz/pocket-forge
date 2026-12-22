@@ -5,6 +5,9 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { confirmPlan, initialForm, type ConfirmPlan } from './confirm';
+import type { SpendEstimate } from './types';
+
 type Rec = Record<string, unknown>;
 type Handler = (input: Rec) => unknown;
 
@@ -12,7 +15,7 @@ type Handler = (input: Rec) => unknown;
 export interface SpendView {
   estimate: {
     status: string;
-    result: { estimate_id: string; cost: { amount: number | 'unknown' } } | null;
+    result: SpendEstimate | null;
     error: { code: string } | null;
   };
   confirmOpen: boolean;
@@ -36,6 +39,8 @@ export interface SpendAdapter {
   /** The Generate button, and the line that says why it is disabled. */
   submitId: string;
   reasonId: string;
+  /** Retry, next to a failed estimate. */
+  retryId: string;
   /** Opens a project on the mocked core with the tab rendered and a prompt typed. */
   open(seed: SpendSeed): Promise<{
     callsOf(cmd: string): Rec[];
@@ -46,9 +51,8 @@ export interface SpendAdapter {
   state(): SpendView;
   /** Sets the number of results: cost-affecting, 1 CU each. */
   setCount(n: number): void;
-  /** Today's difference (FR-RGN-14): Region edit closes the confirm when its estimate goes away;
-   *  New image only hides it, so it comes back with the next estimate. */
-  confirmReturns: boolean;
+  /** The store's own confirm, without the dialog and its disabled button. */
+  confirm(plan: ConfirmPlan): Promise<void>;
 }
 
 const DEBOUNCE_MS = 500;
@@ -298,6 +302,24 @@ export function spendCases(a: SpendAdapter): void {
       expect(spent()).toBe(2);
     });
 
+    test('FR-RGN-13 FR-RGN-17 FR-GEN-22 a second confirm while the first one runs, or after it, does nothing', async () => {
+      await ready();
+      await openConfirm();
+      const est = a.state().estimate.result!;
+      const plan = confirmPlan(est, LIMITS, initialForm(est, LIMITS.threshold));
+      expect(plan.canConfirm).toBe(true);
+      let first!: Promise<void>;
+      act(() => {
+        first = a.confirm(plan);
+        void a.confirm(plan);
+      });
+      await act(() => first);
+      await act(() => a.confirm(plan)); // the dialog is closed
+      expect(submits()).toHaveLength(1);
+      expect(a.state()).toMatchObject({ submitting: false, submitError: null });
+      expect(spent()).toBe(2);
+    });
+
     test('FR-RGN-12 FR-GEN-20 an input change while an estimate runs: the late answer is dropped', async () => {
       await ready();
       const held = holdEstimates();
@@ -328,6 +350,21 @@ export function spendCases(a: SpendAdapter): void {
       await held[1]!.fail({ code: 'io', message: 'late' });
       expect(a.state().estimate).toMatchObject({ status: 'ready', error: null });
       expect(cost()).toBe(1);
+    });
+
+    test('FR-RGN-12 FR-GEN-20 an input change while an estimate runs: its late error is dropped', async () => {
+      await ready();
+      const held = holdEstimates();
+      act(() => a.setCount(3));
+      await pass(DEBOUNCE_MS);
+      expect(held).toHaveLength(1);
+      act(() => a.setCount(4));
+      await held[0]!.fail({ code: 'io', message: 'late' });
+      expect(a.state().estimate).toMatchObject({ status: 'waiting', error: null });
+      await pass(DEBOUNCE_MS);
+      expect(held).toHaveLength(2);
+      await held[1]!.answer();
+      await waitFor(() => expect(cost()).toBe(4));
     });
 
     test('FR-RGN-12 FR-GEN-20 back to an earlier input: only the estimate asked last counts', async () => {
@@ -366,6 +403,25 @@ export function spendCases(a: SpendAdapter): void {
       await waitFor(() => expect(cost()).toBe(4));
     });
 
+    test('FR-RGN-12 FR-GEN-20 a failed estimate offers Retry, which estimates the same inputs again', async () => {
+      await ready();
+      expect(screen.queryByTestId(a.retryId)).toBeNull();
+      const h = handlers();
+      const estimate = h[a.estimateCmd]!;
+      h[a.estimateCmd] = () => Promise.reject({ code: 'io', message: 'busy' });
+      act(() => a.setCount(3));
+      await pass(DEBOUNCE_MS);
+      await waitFor(() => expect(a.state().estimate.status).toBe('error'));
+      h[a.estimateCmd] = estimate;
+      const before = estimates();
+      fireEvent.click(el(a.retryId));
+      await pass(DEBOUNCE_MS);
+      await waitFor(() => expect(cost()).toBe(3));
+      expect(estimates()).toBe(before + 1);
+      expect(screen.queryByTestId(a.retryId)).toBeNull();
+      expect(button().disabled).toBe(false);
+    });
+
     test('§7 offline: no estimate and no submit; back online it estimates again', async () => {
       await ready();
       setOnline(false);
@@ -393,6 +449,17 @@ export function spendCases(a: SpendAdapter): void {
       expect(a.state().estimate).toMatchObject({ status: 'idle', result: null });
     });
 
+    test('§7 offline while an estimate runs: its late error is dropped', async () => {
+      await ready();
+      const held = holdEstimates();
+      act(() => a.setCount(3));
+      await pass(DEBOUNCE_MS);
+      setOnline(false);
+      await waitFor(() => expect(a.state().estimate.status).toBe('idle'));
+      await held[0]!.fail({ code: 'io', message: 'late' });
+      expect(a.state().estimate).toMatchObject({ status: 'idle', error: null });
+    });
+
     test('§7 offline at the submit: the error is shown and nothing is sent again', async () => {
       await ready();
       await openConfirm();
@@ -409,7 +476,7 @@ export function spendCases(a: SpendAdapter): void {
       expect(submits()).toHaveLength(1);
     });
 
-    test('FR-RGN-14 offline with the confirm open: it goes away with its estimate', async () => {
+    test('FR-RGN-14 FR-GEN-21 offline with the confirm open: it closes with its estimate and doesn’t come back by itself', async () => {
       await ready();
       await openConfirm();
       setOnline(false);
@@ -418,9 +485,43 @@ export function spendCases(a: SpendAdapter): void {
       await pass(DEBOUNCE_MS);
       await waitFor(() => expect(a.state().estimate.status).toBe('ready'));
       await pass(50);
-      // Reported as a probable bug of New image, kept as it is by the shared flow (#78).
-      expect(screen.queryByTestId('rgn-confirm') !== null).toBe(a.confirmReturns);
+      expect(screen.queryByTestId('rgn-confirm')).toBeNull();
+      expect(a.state().confirmOpen).toBe(false);
       expect(submits()).toHaveLength(0);
+    });
+
+    test('FR-RGN-14 FR-GEN-21 offline while the confirm opens: it doesn’t open without its estimate', async () => {
+      await ready();
+      const h = handlers();
+      const limits = h.rgn_spend_get!;
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((r) => (release = r));
+      h.rgn_spend_get = async (i) => {
+        await gate;
+        return limits(i);
+      };
+      fireEvent.click(button());
+      setOnline(false);
+      await waitFor(() => expect(a.state().estimate.status).toBe('idle'));
+      await act(async () => release());
+      expect(a.state().confirmOpen).toBe(false);
+    });
+
+    test('FR-RGN-14 FR-GEN-21 offline while a submit runs that is refused: the dialog closes and the reason stays', async () => {
+      await ready();
+      await openConfirm();
+      let refuse: (e: unknown) => void = () => undefined;
+      handlers()[a.submitCmd] = () => new Promise((_, reject) => (refuse = reject));
+      fireEvent.click(ok());
+      await waitFor(() => expect(submits()).toHaveLength(1));
+      setOnline(false);
+      await waitFor(() => expect(a.state().estimate.status).toBe('idle'));
+      await act(async () => refuse({ code: 'over_spend_cap', message: 'Over the cap.' }));
+      await waitFor(() => expect(a.state().submitting).toBe(false));
+      expect(a.state()).toMatchObject({
+        confirmOpen: false,
+        submitError: { code: 'over_spend_cap' },
+      });
     });
   });
 }

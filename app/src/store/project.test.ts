@@ -2,6 +2,7 @@
 // and lets it go on; `close` resolves once it really closed, so callers can check the outcome.
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
+import { ApiError } from '../api';
 import { prjMock, samplePrjSeed } from '../api/mocks/prj';
 import { installTestCore } from '../api/mocks/testCore';
 import { folderMoved, projectStore, type CloseGuard } from './project';
@@ -74,10 +75,24 @@ test('FR-PRJ-14 R55 opening another project asks the guards before closing this 
   expect(cmds().indexOf('project_close')).toBeLessThan(cmds().indexOf('project_open'));
 });
 
+const openId = () => projectStore.get().project!.project_id;
+
+test('FR-PRJ-19 FR-PRJ-21 a failed draft write shows on its own project only', () => {
+  const io = new ApiError({ code: 'io', message: 'disk full' });
+  projectStore.draftSaveFailed(io, 'another project');
+  expect(projectStore.get().save.kind).toBe('saved');
+  // The core has the next project open already, this window doesn't yet.
+  const refused = { code: 'unknown_id', message: 'not open', field: 'project_id' };
+  projectStore.draftSaveFailed(new ApiError(refused), openId());
+  expect(projectStore.get().save.kind).toBe('saved');
+  projectStore.draftSaveFailed(io, openId());
+  expect(projectStore.get().save).toMatchObject({ kind: 'failed', code: 'io' });
+});
+
 test('FR-PRJ-21 a restore that couldn’t write never says Saved', async () => {
   const fail = (code: string) => () => Promise.reject({ code, message: `core: ${code}` });
   const base = core.handlersSnapshot();
-  projectStore.draftSaveFailed({ code: 'locked', message: 'locked' });
+  projectStore.draftSaveFailed({ code: 'locked', message: 'locked' }, openId());
   core.useHandlers({ ...base, project_restore_revision: fail('locked') });
   await projectStore.restore('r0');
   expect(projectStore.get().save).toMatchObject({ kind: 'failed', code: 'locked' });
@@ -85,7 +100,7 @@ test('FR-PRJ-21 a restore that couldn’t write never says Saved', async () => {
   await projectStore.restore('r0');
   expect(projectStore.get().save.kind).toBe('conflict');
   // Refused without writing anything: the segment stays as it was (still failed).
-  projectStore.draftSaveFailed({ code: 'locked', message: 'locked' });
+  projectStore.draftSaveFailed({ code: 'locked', message: 'locked' }, openId());
   core.useHandlers({ ...base, project_restore_revision: fail('unknown_id') });
   await projectStore.restore('r0');
   expect(projectStore.get().save.kind).toBe('failed');
