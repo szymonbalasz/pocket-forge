@@ -10,6 +10,8 @@ import { filesIn, readJson, sha256 } from '../lib/ui.mjs';
 
 const NAME = 'Old mine';
 const PROMPT = 'A kitchen with a stone floor and a hearth';
+/** Typed after the accept, which empties the prompt: the draft that a restart must keep. */
+const NEXT = 'Barrels along the north wall';
 /** The generated map's small room (rock around a floor of 5 × 3 squares), with some rock. */
 const ROOM = { x: 120, y: 1940, w: 390, h: 250 };
 
@@ -298,17 +300,22 @@ export default {
       state.patch = rect;
     }),
 
-    step('Save', async (w) => {
+    step('Type the next prompt and save', async (w) => {
       const { app, check, ui, state } = w;
+      const prompt = ui.id('prm-block-prompt');
+      await check.until('the accept emptied the prompt', () => prompt.inputValue(), '');
+      await prompt.fill(NEXT);
       await app.page.keyboard.press('Control+s');
+      const saved = await check.until(
+        'Ctrl+S makes a revision',
+        () => manifest(w),
+        (m) => m.revisions.at(-1).reason === 'save',
+      );
+      check.eq('it is the current one', saved.head_revision, saved.revisions.at(-1).id);
+      check.eq('the draft has the new prompt', saved.draft.final_prompt, NEXT);
       await ui.saved();
       state.saved = manifest(w);
       state.model = await ui.text('rgn-panel-model');
-      check.eq(
-        'the last revision is the current one',
-        state.saved.revisions.at(-1).id,
-        state.saved.head_revision,
-      );
     }),
 
     step('Quit and start again', async (w) => {
@@ -331,7 +338,7 @@ export default {
         () => ui.attr('edt-region-box', 'data-rect'),
         [region.x, region.y, region.w, region.h].join(),
       );
-      await check.until('the prompt', () => ui.id('prm-block-prompt').inputValue(), PROMPT);
+      await check.until('the prompt', () => ui.id('prm-block-prompt').inputValue(), NEXT);
       await check.until('the model', () => ui.text('rgn-panel-model'), state.model);
       await check.until(
         'the accepted iteration',
@@ -339,6 +346,8 @@ export default {
         'true',
       );
       const now = manifest(w);
+      const job = readJson(join(state.dir, '.pforge', 'jobs', now.jobs[0].id, 'job.json'));
+      check.eq('the prompt of the accepted patch', job.typed_prompt, PROMPT);
       for (const part of [
         'original',
         'layers',
