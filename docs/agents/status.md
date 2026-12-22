@@ -1,5 +1,34 @@
 # Status (scratch board, overwritten as things change)
 
+## #78 improvement batch (2026-12-22)
+
+At most 5 worker sessions at once. Workers are interactive Claude Code sessions in `hc` terminals. Briefs and reports are in the home-folder working area (#69), as `briefs/78-<slug>.md` and `briefs/78-<slug>-report.md`.
+
+| Lane | Task | Branch | State |
+|---|---|---|---|
+| 1 now | BL-60: read the show deadline before the event | `fix/show-deadline` | next |
+| 1 now | BL-59 (a): the open sweep keeps fresh chat temp files | `fix/chat-temp-sweep` | next |
+| 1 now | macOS CI split, `pf-core` on Windows, dependency audit, lock bumps, hygiene in `check` | `fix/ci-balance` | next |
+| 1 now | Release hold and promote ([ADR 0007](../architecture/adr/0007-release-promotion.md)) | `build/release-hold` | next |
+| 2 spike | BL-61: can Playwright drive the real app over CDP on the Windows runner? | `spike/ci-cdp` | next |
+| 2 | The walkthrough harness and its first two walks | `build/ci-walk` | waits for the spike |
+| 1 | Folder copies outside the state lock | `fix/copy-lock` | waits for a slot |
+| 1 | Log file and Copy diagnostics | `build/diagnostics` | waits for a slot |
+| 1 | Library search (index only if a measurement says so) | `build/library-search` | waits for a slot |
+| 1 | Mac wording on macOS | `fix/mac-wording` | waits for a slot |
+| 1 | One spend flow for Region edit and New image | `build/spend-flow` | last of lane 1, nothing else in those stores meanwhile |
+| 3 gate | Transparent project Export (needs an ADR 0004 change) | `build/alpha-export` | build on the branch; the merge waits for the owner |
+| 3 gate | Token and item presets: spec | `spec/token-item-presets` | after the spend flow; the build waits for the owner |
+| — | Docs cleanup, gate doc with the 2026-11-10 owner questions | `main` | orchestrator |
+
+**Reserved FR numbers:** FR-UPD-23–26 release hold · FR-UPD-27–32 log file and diagnostics · FR-EXP-36–39 transparent Export · FR-PRJ-67–70 library search · FR-PRJ-71–72 folder copies.
+
+**Integrator rulings**
+- R150: worktrees live in `.claude/worktrees/<slug>` (git-excluded, inside the folder the owner already trusts). `herdr worktree create` belongs to the older `herdr`; this session runs herdr-core (`hc`).
+- R151: workers update by merging `main` into their branch, never by rebasing a pushed one, so no `-r2` branches and no force-push (R134, R149).
+- R152: the log file and Copy diagnostics go into the app-updates spec, because they sit in its Settings section **App**. No new spec file.
+- R153: items that amend a complete spec follow the #77 pattern: amend, build, report the picks. A new spec and an ADR change go to a gate.
+
 ## #77 project-aware prompt chat (2026-12-17)
 
 | Task | Agent | Branch | State | Next |

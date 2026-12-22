@@ -93,3 +93,4 @@
 | **Endpoint file** | `<data-dir>/mcp-endpoint.json`: the running app's loopback port and per-launch token, read by the bridge (ADR 0005). |
 | **Update** | A newer app version, installed from Settings with *Install & restart* (#70, [ADR 0006](architecture/adr/0006-app-updates.md)). |
 | **Published version** | A signed macOS build that CI put on GitHub for the updater to find (`0.1.<run number>`). Not the same as a *release build*, which is any optimised local or CI build. |
+| **Promote** | Make a published version the latest release, so the installed app offers it as an update ([ADR 0007](architecture/adr/0007-release-promotion.md)). Until then the version is *held*. *Withdraw* reverses it. |

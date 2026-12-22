@@ -1,6 +1,6 @@
 # ADR 0006: App updates and the release channel
 
-> Status: **accepted** 2026-12-15 (#71). The owner's picks are in #70. Input: [ADR 0002](0002-desktop-stack.md), [ADR 0005](0005-mcp-transport.md) and the `spike/updater` spike (branch not merged; its evidence is kept outside the repo).
+> Status: **accepted** 2026-12-15 (#71). *Channel* and *Pre-release labelling* are changed by [ADR 0007](0007-release-promotion.md) (#78). The owner's picks are in #70. Input: [ADR 0002](0002-desktop-stack.md), [ADR 0005](0005-mcp-transport.md) and the `spike/updater` spike (branch not merged; its evidence is kept outside the repo).
 
 ## Context
 
