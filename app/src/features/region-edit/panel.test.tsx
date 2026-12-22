@@ -1037,6 +1037,47 @@ describe('job strip, iteration tracker and picker (FR-RGN-18..21, 40)', { timeou
     );
   });
 
+  test('FR-PRJ-23 FR-PRJ-19 accept and re-tune write a waiting draft first; if that fails they make no revision', async () => {
+    await submitted();
+    act(() => mockControls().finish(2));
+    await waitFor(() => expect(screen.getAllByTestId('edt-picker-item')).toHaveLength(2));
+    const handlers = (
+      window as unknown as { __pfMockHandlers: Record<string, (i: unknown) => unknown> }
+    ).__pfMockHandlers;
+    const put = handlers.project_put_draft!;
+    const refuse = () => {
+      throw { code: 'io', message: 'disk full' };
+    };
+    const since = (from: number) =>
+      fake.calls
+        .slice(from)
+        .map((c) => c.cmd)
+        .filter((c) => /^(project_put_draft|rgn_candidate_accept|rgn_patch_retune)$/.test(c));
+    const id = rgn.get().candidates[0]!.id;
+    await act(() => rgn.selectCandidate(id));
+
+    for (const [run, cmd] of [
+      [() => rgn.accept(id), 'rgn_candidate_accept'],
+      [() => rgn.retune(), 'rgn_patch_retune'],
+    ] as const) {
+      act(() => rgn.setPrompt(`next, before ${cmd}`));
+      handlers.project_put_draft = refuse;
+      let from = fake.calls.length;
+      await act(run);
+      expect(since(from)).toEqual(['project_put_draft']);
+      expect(projectStore.get().save.kind).toBe('failed');
+      expect(rgn.get().trackerNotice?.kind).toBe('error');
+
+      handlers.project_put_draft = put;
+      from = fake.calls.length;
+      await act(run);
+      expect(since(from).slice(0, 2)).toEqual(['project_put_draft', cmd]);
+      expect(fake.callsOf('project_put_draft').at(-1)).toMatchObject({
+        draft: { final_prompt: `next, before ${cmd}` },
+      });
+    }
+  });
+
   test('FR-RGN-30 night review 12b a second accept of another candidate while one runs is refused visibly', async () => {
     await submitted();
     act(() => mockControls().finish(2));

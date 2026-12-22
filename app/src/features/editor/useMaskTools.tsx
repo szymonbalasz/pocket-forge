@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, onEvent, type ProjectSnapshot } from '../../api';
 import { projectStore } from '../../store/project';
 import { bindActions } from './actions';
-import { bindRegionSink, setActiveMaskSync } from './bridge';
+import { bindRegionSink, saveMaskFirst, setActiveMaskSync } from './bridge';
 import { hasPaint, maskHash, type MaskBuffer } from './mask';
 import { MaskController } from './MaskController';
 import { coreHandoff, MaskSync } from './maskHandoff';
@@ -78,21 +78,13 @@ export function useMaskTools({
     return () => mv.destroy();
   }, [maskLayer, project.project_id]);
 
-  // FR-EDT-28: submit before the project closes, on PRJ's close guard (R55). A submit refused as
-  // `locked` waits in PRJ, so the close that follows asks "Close anyway?" (R108, one close path,
-  // R101). Retry a failed submit after the next commit (a resolved conflict, a released lock); a
-  // read-only change refreshes the status.
+  // FR-EDT-28: submit before a save (FR-PRJ-19) and before the project closes, on PRJ's close
+  // guard (R55). A submit refused as `locked` waits in PRJ, so the close that follows asks "Close
+  // anyway?" (R108, one close path, R101). Retry a failed submit after the next commit (a resolved
+  // conflict, a released lock); a read-only change refreshes the status.
   useEffect(() => {
     bindRegionSink((r) => ctl.current?.applyValidated(r));
-    const off = projectStore.addCloseGuard((proceed) => {
-      const s = sync.current;
-      if (!s?.pending) return true;
-      void s
-        .flush()
-        .catch(() => undefined)
-        .then(proceed);
-      return false;
-    });
+    const off = saveMaskFirst(() => sync.current);
     const sub = onEvent('project:committed', () => sync.current?.retry());
     return () => {
       bindRegionSink(null);

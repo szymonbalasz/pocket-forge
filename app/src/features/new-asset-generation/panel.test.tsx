@@ -582,6 +582,63 @@ test('FR-PRJ-19 R97 a New image edit still waiting for its save is written on cl
   });
 });
 
+test('FR-PRJ-23 FR-PRJ-19 a save right after a New image edit writes the draft before the revision', async () => {
+  await setup();
+  mockWindow().__pfMockHandlers.project_save_revision = () => ({
+    id: 'r1',
+    seq: 1,
+    created_at: '2026-12-22T10:00:00Z',
+  });
+  const order = () =>
+    fake.calls
+      .map((c) => c.cmd)
+      .filter((c) => c === 'project_put_draft' || c === 'project_save_revision');
+  fireEvent.change(screen.getByTestId('prm-block-prompt'), { target: { value: 'sunken temple' } });
+  await act(() => projectStore.save());
+  expect(order()).toEqual(['project_put_draft', 'project_save_revision']);
+  expect(fake.callsOf('project_put_draft')[0]).toMatchObject({
+    draft: { generate: { typed_prompt: 'sunken temple' } },
+  });
+
+  // A failed write: no revision, and the next save writes it again.
+  mockWindow().__pfMockHandlers.project_put_draft = () => {
+    throw { code: 'io', message: 'disk full' };
+  };
+  fireEvent.change(screen.getByTestId('prm-block-prompt'), { target: { value: 'sunken hall' } });
+  await act(() => projectStore.save());
+  expect(projectStore.get().save).toMatchObject({ kind: 'failed', code: 'io' });
+  await act(() => projectStore.save());
+  expect(order().slice(2)).toEqual(['project_put_draft', 'project_put_draft']);
+});
+
+test('FR-PRJ-19 a New image write queued behind a slow one is dropped when another project opened meanwhile', async () => {
+  await setup();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let closed!: () => void;
+  Object.assign(mockWindow().__pfMockHandlers, {
+    project_put_draft: () => gate.then(() => ({ seq: 9 })),
+    project_close: () => new Promise<void>((r) => (closed = r)),
+  });
+  const opening = projectStore.open('C:/pf-test/library/Maps/other');
+  await act(() => new Promise((r) => setTimeout(r, 0)));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  for (const value of ['sunken', 'sunken temple']) {
+    fireEvent.change(screen.getByTestId('prm-block-prompt'), { target: { value } });
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+  }
+  vi.useRealTimers();
+  mockWindow().__pfMockSnapshot.project_id = PROJECT_B;
+  closed();
+  await act(() => opening);
+  await waitFor(() => expect(projectStore.get().project?.project_id).toBe(PROJECT_B));
+  release();
+  await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(fake.callsOf('project_put_draft').map((c) => c.draft)).toMatchObject([
+    { generate: { typed_prompt: 'sunken' } },
+  ]);
+});
+
 test('FR-GEN-19 R97 a late model list of the previous project never lands in the next one', async () => {
   let release: (v: unknown) => void = () => undefined;
   polyfillRadix();

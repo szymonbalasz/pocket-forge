@@ -26,15 +26,35 @@ import {
   type PromptRetryBadges,
   type RgnIteration,
   type RgnPreview,
-  type Spend,
 } from '../../api';
 import { generateTab, NEW_IMAGE_TAB, REGION_TAB } from '../../shared/generateTabs';
 import { reportJobRequested } from '../../shared/jobsRequested';
+import type { ConfirmPlan } from '../../shared/spend/confirm';
+import { costSignature, sentValues } from '../../shared/spend/controls';
+import { errorText, uiErrorFrom, type UiError } from '../../shared/spend/errors';
+import {
+  createSpendFlow,
+  NO_ESTIMATE,
+  type EstimateState,
+  type SpendFlow,
+  type SpendState,
+} from '../../shared/spend/flow';
+import { createLatest } from '../../shared/spend/latest';
+import {
+  createModelFlow,
+  estimateBlocker,
+  isOffline,
+  missing,
+  MODEL_GONE,
+  touchedValues,
+  type ModelState,
+} from '../../shared/spend/models';
 import {
   folderMoved,
   isFolderMovedError,
   projectStore,
   type CloseGuard,
+  type Flush,
 } from '../../store/project';
 import { refreshProviderStatus } from '../provider';
 import {
@@ -56,25 +76,7 @@ import {
   restoreReferences,
   settleReferences,
 } from '../references';
-import { withinConfirmed, type ConfirmPlan } from './confirm';
-import {
-  costSignature,
-  evaluateInput,
-  missingRequired,
-  fromEvaluation,
-  withRemembered,
-  sentValues,
-  type Values,
-} from './controls';
-import { EstimateDebouncer } from './estimate';
-import { errorText } from './format';
 import { defaultSelection, isActive, iterationCandidates, orderRows } from './tracker';
-
-export interface UiError {
-  code: string;
-  message: string;
-  field?: string;
-}
 
 export interface LiveJob {
   state: JobState;
@@ -86,27 +88,12 @@ export interface LiveJob {
   startedAt: number;
 }
 
-export type EstimateStatus = 'idle' | 'waiting' | 'loading' | 'ready' | 'error';
-
-export interface RgnState {
-  projectId: string | null;
+export interface RgnState extends SpendState, ModelState {
   readOnly: string | null;
   provider: { configured: boolean; connectivity: Connectivity; mode?: ProviderMode } | null;
   models: ModelSummary[];
-  modelsStale: boolean;
-  modelsLoading: boolean;
-  modelsError: UiError | null;
-  modelId: string | null;
   caps: Capabilities | null;
-  capsLoading: boolean;
-  capsError: UiError | null;
-  values: Values;
-  touched: string[];
   evaluation: ControlState[] | null;
-  notices: string[];
-  prompt: string;
-  seedMode: 'random' | 'pinned';
-  seed: number | null;
   margin: number;
   /** The region's inner rect: EDT's (R18), or a retried job's until the region changes. */
   inner: RectPx | null;
@@ -123,17 +110,7 @@ export interface RgnState {
   promptRetry: PromptRetryBadges | null;
   fit: RegionFit | null;
   fitError: UiError | null;
-  estimate: {
-    status: EstimateStatus;
-    result: JobEstimate | null;
-    error: UiError | null;
-    signature: string | null;
-  };
-  spend: Spend | null;
-  confirmOpen: boolean;
-  confirmError: UiError | null;
-  submitting: boolean;
-  submitError: UiError | null;
+  estimate: EstimateState<JobEstimate>;
   iterations: RgnIteration[];
   selectedJobId: string | null;
   live: Record<string, LiveJob>;
@@ -193,7 +170,7 @@ const initial: RgnState = {
   promptRetry: null,
   fit: null,
   fitError: null,
-  estimate: { status: 'idle', result: null, error: null, signature: null },
+  estimate: NO_ESTIMATE,
   spend: null,
   confirmOpen: false,
   confirmError: null,
@@ -227,21 +204,78 @@ function set(patch: Partial<RgnState> | ((s: RgnState) => Partial<RgnState>)): v
   for (const l of listeners) l();
 }
 
-const uiError = (e: unknown): UiError =>
-  e instanceof ApiError
-    ? {
-        code: (e.detail as { provider?: { code?: string } } | undefined)?.provider?.code ?? e.code,
-        message: e.message,
-        ...(e.field ? { field: e.field } : {}),
-      }
-    : { code: 'ui', message: String(e) };
+const uiError = uiErrorFrom((e) => e instanceof ApiError);
 
 /** The last value of each async load wins: a token per kind drops stale answers. */
-const tokens: Record<string, number> = {};
-const nextToken = (k: string) => (tokens[k] = (tokens[k] ?? 0) + 1);
-const isCurrent = (k: string, t: number) => tokens[k] === t;
+const latest = createLatest();
+const { next: nextToken, isCurrent } = latest;
 
-const debouncer = new EstimateDebouncer((sig) => void runEstimate(sig));
+const flow: SpendFlow = createSpendFlow<RgnState, JobDraft>({
+  get: () => state,
+  set,
+  latest,
+  uiError,
+  signature: () => signatureOf(state),
+  draft: () => currentDraft(state),
+  estimate: (draft) => api.region.estimate(state.projectId!, draft),
+  // The confirm showed the estimate that is gone now (offline, a reference changed…); it closes
+  // rather than coming back by itself with another cost.
+  confirmFollowsEstimate: true,
+  noteFailure: noteFolderMoved,
+  referenceUnavailable: () => refreshReferences(),
+  getSpend: () => api.region.getSpend(),
+  setSpend: (limits) => api.region.setSpend(limits),
+  // R7: EDT submits the live mask first, so the job sends exactly what the DM sees.
+  beforeSubmit: async (draft) => {
+    const ref = await flushMask();
+    if (!ref) return draft;
+    set({ maskId: ref.mask_id });
+    return { ...draft, mask_id: ref.mask_id };
+  },
+  submit: (input) => api.region.submit(input),
+  submitted: (jobId, shown) => ({
+    selectedJobId: jobId,
+    selectedCandidateId: null,
+    preview: null,
+    promptRetry: null, // FR-PRM-10: the badges were about the retried job
+    live: {
+      ...state.live,
+      [jobId]: state.live[jobId] ?? {
+        state: 'submitted',
+        progress: 0,
+        cost: shown.cost,
+        error: null,
+        longRunning: false,
+        startedAt: Date.now(),
+      },
+    },
+  }),
+  afterSubmit: () => {
+    editorBridge.setCompare(null);
+    settleReferences(); // the Retry flags are history now (FR-REF-26)
+    return Promise.all([refreshIterations(), loadSpend(), refreshProject()]);
+  },
+  submitFailed: () => void refreshIterations(),
+});
+const { schedule, loadSpend } = flow;
+
+const models = createModelFlow<RgnState>({
+  get: () => state,
+  set,
+  latest,
+  uiError,
+  schedule,
+  saveDraftSoon,
+  listModels: () => api.provider.listModels('edit_masked'),
+  getCapabilities: (id) => api.provider.getCapabilities(id),
+  evaluateControls: (id, values) => api.region.evaluateControls(id, values),
+  refit,
+  listSettled: probeSoon,
+  // A loaded model starts its notices anew.
+  loaded: (_caps, _restored, gone) => ({ notices: gone ? [MODEL_GONE] : [] }),
+  capsFailed: probeSoon,
+});
+const { loadModels, selectModel } = models;
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
 let previewTimer: ReturnType<typeof setTimeout> | null = null;
 let probeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -253,14 +287,17 @@ let editorInner: RectPx | null = null;
 /** EDT's restored region was taken for this attach (`editorRegion`); later changes are edits. */
 let regionTaken = false;
 
+/** §11: a call that failed because the project folder was moved blocks Generate (walk L2). */
+function noteFolderMoved(e: unknown): void {
+  if (isFolderMovedError(e)) projectStore.noteFolderMoved();
+}
+
 const sameRect = (a: RectPx | null, b: RectPx | null) =>
   a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 
 // ── Derived ──────────────────────────────────────────────────────────────────────────────────
 
-/** Offline: PRV returned cached models (§7 *offline*), or the provider says so. */
-export const isOffline = (s: RgnState): boolean =>
-  s.modelsStale || s.provider?.connectivity === 'offline';
+export { isOffline, missing };
 
 /** Walk D7: one unit label for every amount in the panel: the estimate's, else the newest job's,
  *  else the provider's (the fake reports "fake", Scenario "CU"). */
@@ -274,9 +311,6 @@ export function costUnit(s: RgnState): string {
 
 export const activeJobId = (s: RgnState): string | null =>
   orderRows(s.iterations).find((r) => isActive(r.state))?.job_id ?? null;
-
-export const missing = (s: RgnState): string[] =>
-  s.caps ? missingRequired(s.caps, s.evaluation, s.values, s.prompt) : [];
 
 /** Owner 2026-11-08: the hint while the region has no painted mask (`rgn-panel-mask-hint`). */
 export const MASK_HINT = 'Paint a mask inside the region to choose what changes.';
@@ -313,13 +347,7 @@ export function submitBlocker(s: RgnState): string | null {
   if (!s.maskId) return 'Saving the mask…';
   const refs = referencesBlocker(); // FR-REF-18: a slot under its min
   if (refs) return refs;
-  const m = missing(s);
-  if (m.length) return `Required: ${m.join(', ')}.`;
-  if (s.estimate.status === 'error' && s.estimate.error)
-    return errorText(s.estimate.error.code, s.estimate.error.message);
-  if (s.estimate.status !== 'ready' || !s.estimate.result) return 'Waiting for the estimate…';
-  if (s.submitting) return 'Submitting…';
-  return null;
+  return estimateBlocker(s);
 }
 
 /** FR-PRM-23/24: what the Region edit tab publishes for the prompt chat: the estimate's draft,
@@ -366,51 +394,19 @@ function signatureOf(s: RgnState): string | null {
   return `${sig}|refs:${referencesCostKey()}`;
 }
 
-/** FR-RGN-12: re-checks the cost signature; a change re-estimates after 500 ms. */
-function schedule(): void {
-  const sig = signatureOf(state);
-  if (sig === debouncer.signature && sig !== null) return;
-  debouncer.update(sig);
-  set((s) => ({
-    estimate:
-      sig === null
-        ? { status: 'idle', result: null, error: null, signature: null }
-        : { status: 'waiting', result: null, error: null, signature: sig },
-    // FR-RGN-14: the confirm showed the estimate that is gone now (offline, a reference
-    // changed…); it closes rather than coming back by itself with another cost.
-    ...(s.confirmOpen && !s.submitting ? { confirmOpen: false, confirmError: null } : {}),
-  }));
-}
-
-async function runEstimate(sig: string): Promise<void> {
-  const draft = currentDraft(state);
-  if (!draft) return;
-  const t = nextToken('estimate');
-  set({ estimate: { status: 'loading', result: null, error: null, signature: sig } });
-  try {
-    const result = await api.region.estimate(state.projectId!, draft);
-    if (!isCurrent('estimate', t) || debouncer.signature !== sig) return;
-    set({
-      estimate: { status: 'ready', result, error: null, signature: sig },
-      spend: { spend: result.spend, cap: result.cap, threshold: result.threshold },
-    });
-  } catch (e) {
-    if (!isCurrent('estimate', t)) return;
-    if (isFolderMovedError(e)) projectStore.noteFolderMoved(); // blocks Generate (L2)
-    const error = uiError(e);
-    set({ estimate: { status: 'error', result: null, error, signature: sig } });
-    if (error.code === 'reference_unavailable') refreshReferences(); // FR-REF-21
-  }
-}
-
 /** Writes the panel's draft now. `mask_id` absent keeps the draft's mask (EDT owns it, R55);
  *  without a region it is cleared. */
 function putDraft(mask?: { mask_id: string | null }): Promise<void> {
   const s = state;
   if (!s.projectId || s.readOnly) return Promise.resolve();
-  // A failed write shows in the save segment (walk D3); the next change saves again.
-  return api.project
-    .putDraft({
+  // A failed write shows in the save segment (walk D3); the next change or save writes again.
+  const since = draftReplaced;
+  const send = async () => {
+    if (draftReplaced !== since) return; // a restore replaced this draft while it waited
+    // It may have waited for an older write, and the command names no project: never into another.
+    if (state.projectId !== s.projectId || projectStore.get().project?.project_id !== s.projectId)
+      return;
+    await api.project.putDraft({
       final_prompt: s.prompt,
       model_id: s.modelId,
       controls: Object.fromEntries(s.touched.map((n) => [n, s.values[n]])),
@@ -421,35 +417,54 @@ function putDraft(mask?: { mask_id: string | null }): Promise<void> {
       prompt_helpers: s.promptHelpers, // FR-PRM-05
       // No region, no mask (FR-EDT-20): the draft must not keep the removed region's mask.
       ...(mask ?? (s.inner ? {} : { mask_id: null })),
+    });
+  };
+  // The core runs commands side by side, so an older write lands first.
+  const write = (draftWrite ? draftWrite.catch(() => undefined).then(send) : send())
+    .catch((e) => {
+      if (draftWrite === write && state.projectId === s.projectId) draftFailed = true;
+      projectStore.draftSaveFailed(e);
+      throw e;
     })
-    .then(() => undefined)
-    .catch((e) => projectStore.draftSaveFailed(e));
+    .finally(() => {
+      if (draftWrite === write) draftWrite = null;
+    });
+  draftWrite = write;
+  draftFailed = false;
+  return write;
 }
+/** The newest draft write, until it lands. */
+let draftWrite: Promise<void> | null = null;
+/** It failed, and nothing was typed since: the next save writes the draft again. */
+let draftFailed = false;
+/** Bumped when a restore or Keep other replaces the draft: a write still queued is dropped. */
+let draftReplaced = 0;
+
+/** FR-PRJ-19: writes the draft now if an edit waits or its last write failed, else joins the
+ *  write that runs; null if there is neither. */
+const flushDraft: Flush = () => {
+  if (!draftTimer && !draftFailed) return draftWrite;
+  if (draftTimer) clearTimeout(draftTimer);
+  draftTimer = null;
+  return putDraft();
+};
 
 /** FR-PRJ-19 "…and on close" (R97): a save still waiting is written before the project closes
- *  or another one opens (PRJ's close guard); a failed write still lets it close. */
+ *  or another one opens (PRJ's close guard); a failed write still lets it close. A second close
+ *  while it runs (R109: ← Home after the window X) waits for it too. */
 const flushOnClose: CloseGuard = (proceed) => {
-  if (draftTimer) {
-    clearTimeout(draftTimer);
-    draftTimer = null;
-    const p = putDraft().finally(() => {
-      if (closeFlush === p) closeFlush = null;
-    });
-    closeFlush = p;
-  }
-  // R109: a second close while that write runs (← Home after the window X) waits for it too.
-  if (!closeFlush) return true;
-  void closeFlush.then(proceed);
+  if (!draftTimer && !draftWrite) return true;
+  void flushDraft()
+    ?.catch(() => undefined)
+    .then(proceed);
   return false;
 };
-/** The write `flushOnClose` started, until it lands. */
-let closeFlush: Promise<void> | null = null;
 
 function saveDraftSoon(): void {
   if (draftTimer) clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
     draftTimer = null;
-    putDraft();
+    void putDraft().catch(() => undefined); // shown in the save segment
   }, DRAFT_SAVE_MS);
 }
 
@@ -492,8 +507,7 @@ async function probe(): Promise<void> {
   if (!needsProbe(state)) void refreshProviderStatus();
 }
 
-const reloadModels = () =>
-  loadModels(Object.fromEntries(state.touched.map((n) => [n, state.values[n]])));
+const reloadModels = () => loadModels(touchedValues(state));
 
 /** #55: the instruction this project appends (shown in the final-prompt preview). */
 async function loadBlendText(): Promise<void> {
@@ -503,14 +517,6 @@ async function loadBlendText(): Promise<void> {
     if (state.projectId === pid) set({ blendText: b.for_project });
   } catch {
     // The preview shows the typed prompt only; the core still appends at submit.
-  }
-}
-
-async function loadSpend(): Promise<void> {
-  try {
-    set({ spend: await api.region.getSpend() });
-  } catch {
-    // The confirm dialog asks again (FR-RGN-16).
   }
 }
 
@@ -599,6 +605,8 @@ type DraftRegion = { inner?: RectPx; margin?: number } | null | undefined;
 function applyRestoredDraft(d: ProjectSnapshot['draft'], why: 'restore' | 'kept'): void {
   if (draftTimer) clearTimeout(draftTimer);
   draftTimer = null;
+  draftFailed = false;
+  draftReplaced++;
   const t = nextToken('restore');
   reloadReferences(d?.references ?? null);
   const region = d?.region as DraftRegion;
@@ -648,7 +656,7 @@ async function keepLiveRegion(d: ProjectSnapshot['draft'], t: number): Promise<v
   const sameMask = !mask || (d?.mask_id ?? null) === mask.mask_id;
   if (sameRegion && sameMask) return;
   if (mask?.mask_id) takeMask(mask.mask_id);
-  putDraft(mask);
+  void putDraft(mask).catch(() => undefined); // shown in the save segment
 }
 
 /** The draft's mask changed (EDT submitted the live mask, R7). The mask isn't cost-affecting
@@ -658,7 +666,7 @@ function takeMask(maskId: string | null): void {
   if (maskId === state.maskId) return;
   const failed = state.estimate.status === 'error';
   set({ maskId });
-  if (failed) debouncer.reset();
+  if (failed) flow.resetEstimate();
   schedule();
 }
 
@@ -701,54 +709,6 @@ async function refreshIterations(): Promise<void> {
   } catch {
     // `no_project` or a transient error: the next event retries.
   }
-}
-
-async function loadModels(remembered: Values | null): Promise<void> {
-  // A late list of the previous project (or an older load) must not select a model with its
-  // remembered controls in this one (the RGN twin of GEN's FR-GEN-19 guard).
-  const pid = state.projectId;
-  const t = nextToken('models');
-  const stale = () => !isCurrent('models', t) || state.projectId !== pid;
-  set({ modelsLoading: true, modelsError: null });
-  try {
-    const { models, stale: cached } = await api.provider.listModels('edit_masked');
-    if (stale()) return;
-    set({ models, modelsStale: cached, modelsLoading: false });
-    // A saved model the list no longer offers falls back in `selectModel` (FR-RGN-11).
-    const id = (models.length ? state.modelId : null) ?? models[0]?.id ?? null;
-    if (id) await selectModel(id, remembered);
-    else set({ modelId: null, caps: null, evaluation: null });
-  } catch (e) {
-    if (stale()) return;
-    set({ modelsLoading: false, modelsError: uiError(e) });
-  }
-  probeSoon();
-}
-
-async function evaluate(): Promise<void> {
-  const s = state;
-  if (!s.caps || !s.modelId) return;
-  const t = nextToken('evaluate');
-  try {
-    const r = await api.region.evaluateControls(
-      s.modelId,
-      evaluateInput(s.caps, s.values, s.prompt, s.seedMode === 'pinned' ? s.seed : null),
-    );
-    // The core resets and re-evaluates itself (FR-RGN-33); one call is enough.
-    const { values, touched, notices } = fromEvaluation(s.caps, s.values, s.touched, r);
-    const evaluation = r.controls;
-    if (!isCurrent('evaluate', t) || state.modelId !== s.modelId) return;
-    set((cur) => ({
-      evaluation,
-      values,
-      touched,
-      notices: notices.length ? [...cur.notices, ...notices] : cur.notices,
-    }));
-  } catch (e) {
-    if (!isCurrent('evaluate', t)) return;
-    set({ capsError: uiError(e) });
-  }
-  schedule();
 }
 
 async function refit(): Promise<void> {
@@ -988,6 +948,7 @@ async function acceptNow(jobId: string, candidateId: string): Promise<void> {
   const s = state;
   const parent = s.headRevision;
   try {
+    if (!(await projectStore.flush())) return; // FR-PRJ-19: the revision holds the draft
     const r = await api.region.accept({
       job_id: jobId,
       candidate_id: candidateId,
@@ -1011,6 +972,7 @@ async function retuneNow(): Promise<void> {
   if (!layer) return;
   const parent = s.headRevision;
   try {
+    if (!(await projectStore.flush())) return; // FR-PRJ-19: the revision holds the draft
     const r = await api.region.retune(layer.id, s.blend);
     if (parent) pushUndo(revisionUndoEntry('Re-tune patch', parent, r.revision_id));
     set({ trackerNotice: { kind: 'info', text: 'Patch re-tuned.' } });
@@ -1128,8 +1090,10 @@ function subscribe(): void {
   syncMoved();
   const offProject = projectStore.subscribe(syncMoved);
   const offGuard = projectStore.addCloseGuard(flushOnClose);
+  const offFlush = projectStore.addFlush(flushDraft);
   unsubscribe = () => {
     offGuard();
+    offFlush();
     offProject();
     subs.forEach(
       (p) =>
@@ -1139,32 +1103,6 @@ function subscribe(): void {
           .catch(() => undefined),
     );
   };
-}
-
-/** FR-RGN-11: a remembered model (draft, restored job) that the loaded list no longer offers. */
-const MODEL_GONE = 'The saved model isn’t available; the first one is selected.';
-
-async function selectModel(wanted: string, remembered: Values | null): Promise<void> {
-  // A remembered model the list no longer offers (e.g. removed from the overlay) falls back
-  // to the first offered model, with a notice (FR-RGN-11).
-  const gone = state.models.length > 0 && !state.models.some((m) => m.id === wanted);
-  const id = gone ? state.models[0]!.id : wanted;
-  const t = nextToken('caps');
-  set({ modelId: id, capsLoading: true, capsError: null, evaluation: null });
-  try {
-    const caps = await api.provider.getCapabilities(id);
-    if (!isCurrent('caps', t)) return;
-    // The gone model's remembered values don't carry over to another model.
-    const r = withRemembered(caps, gone ? null : remembered);
-    const notices = gone ? [MODEL_GONE, ...r.notices] : r.notices;
-    set({ caps, capsLoading: false, values: r.values, touched: r.touched, notices });
-    await Promise.all([evaluate(), refit()]);
-  } catch (e) {
-    if (!isCurrent('caps', t)) return;
-    set({ caps: null, capsLoading: false, capsError: uiError(e) });
-    schedule();
-    probeSoon();
-  }
 }
 
 // ── Actions ──────────────────────────────────────────────────────────────────────────────────
@@ -1228,18 +1166,19 @@ export const rgn = {
   detach(): void {
     unsubscribe?.();
     unsubscribe = null;
-    debouncer.reset();
+    flow.resetEstimate();
     if (draftTimer) clearTimeout(draftTimer);
     if (previewTimer) clearTimeout(previewTimer);
     if (probeTimer) clearTimeout(probeTimer);
     draftTimer = previewTimer = probeTimer = null;
+    draftFailed = false;
     editorInner = null;
     regionTaken = false;
     thumbsInFlight.clear();
     accepting = acceptingKey = null; // another project's accept doesn't hold this one's
     acceptRefused = false;
     retuning = Promise.resolve();
-    for (const k of Object.keys(tokens)) nextToken(k);
+    latest.dropAll();
     if (state.projectId) editorBridge.setCandidates(null);
     state = { ...initial, maskPainted: state.maskPainted }; // EDT's, not the project's
     reportJobRequested('rgn', false);
@@ -1269,20 +1208,12 @@ export const rgn = {
   },
 
   pickModel(id: string): Promise<void> {
-    const keep = Object.fromEntries(state.touched.map((n) => [n, state.values[n]]));
+    const keep = touchedValues(state);
     saveDraftSoon();
     return selectModel(id, keep);
   },
 
-  setValue(name: string, value: unknown): void {
-    set((s) => ({
-      values: { ...s.values, [name]: value },
-      touched: s.touched.includes(name) ? s.touched : [...s.touched, name],
-    }));
-    saveDraftSoon();
-    schedule();
-    void evaluate();
-  },
+  setValue: models.setValue,
 
   /** #55: the "Blend with surroundings" toggle (saved in the draft). */
   setBlendInstruction(on: boolean): void {
@@ -1312,15 +1243,8 @@ export const rgn = {
     schedule();
   },
 
-  setSeedMode(mode: 'random' | 'pinned'): void {
-    set((s) => ({ seedMode: mode, seed: mode === 'pinned' ? (s.seed ?? 0) : s.seed }));
-    saveDraftSoon();
-  },
-
-  setSeed(seed: number | null): void {
-    set({ seed });
-    saveDraftSoon();
-  },
+  setSeedMode: models.setSeedMode,
+  setSeed: models.setSeed,
 
   setMargin(margin: number): void {
     set({ margin: Math.max(0, Math.min(512, Math.round(margin))) });
@@ -1332,7 +1256,7 @@ export const rgn = {
    *  without this the error stays until a cost-affecting input changes. */
   retryEstimate(): void {
     if (state.estimate.status !== 'error') return;
-    debouncer.reset();
+    flow.resetEstimate();
     schedule();
   },
 
@@ -1340,101 +1264,10 @@ export const rgn = {
     set({ notices: [] });
   },
 
-  async openConfirm(): Promise<void> {
-    if (submitBlocker(state)) return;
-    await loadSpend();
-    set({ confirmOpen: true, confirmError: null, submitError: null });
-  },
-
-  closeConfirm(): void {
-    set({ confirmOpen: false, confirmError: null });
-  },
-
-  /** Confirm-dialog OK: store the spend settings if asked, then submit (FR-RGN-13..17). */
-  async confirm(plan: ConfirmPlan): Promise<void> {
-    const s = state;
-    const draft = currentDraft(s);
-    const est = s.estimate.result;
-    if (!draft || !est || !plan.canConfirm) return;
-    set({ submitting: true, confirmError: null });
-    try {
-      if (plan.saveSpend) {
-        const spend = await api.region.setSpend(plan.saveSpend);
-        set({ spend });
-      }
-      // R7: EDT submits the live mask first, so the job sends exactly what the DM sees.
-      const ref = await flushMask();
-      if (ref) set({ maskId: ref.mask_id });
-      const sent = ref ? { ...draft, mask_id: ref.mask_id } : draft;
-      const submit = (estimateId: string) =>
-        api.region.submit({
-          draft: sent,
-          estimate_id: estimateId,
-          confirmations: plan.confirmations,
-        });
-      let job_id: string;
-      try {
-        ({ job_id } = await submit(est.estimate_id));
-      } catch (e) {
-        // BL-36: the estimate expired while the dialog was open. Estimate again; submit only
-        // when the new one stays within what was confirmed, else show the confirm again.
-        if (uiError(e).code !== 'estimate_stale') throw e;
-        const fresh = await api.region.estimate(state.projectId!, sent);
-        set({
-          estimate: { status: 'ready', result: fresh, error: null, signature: debouncer.signature },
-          spend: { spend: fresh.spend, cap: fresh.cap, threshold: fresh.threshold },
-        });
-        if (!withinConfirmed(fresh, plan)) {
-          set({
-            submitting: false,
-            confirmError: {
-              code: 'estimate_changed',
-              message:
-                'The estimate changed while this dialog was open. Check it and confirm again.',
-            },
-          });
-          return;
-        }
-        ({ job_id } = await submit(fresh.estimate_id));
-      }
-      set((cur) => ({
-        submitting: false,
-        confirmOpen: false,
-        selectedJobId: job_id,
-        selectedCandidateId: null,
-        preview: null,
-        promptRetry: null, // FR-PRM-10: the badges were about the retried job
-        live: {
-          ...cur.live,
-          [job_id]: cur.live[job_id] ?? {
-            state: 'submitted',
-            progress: 0,
-            cost: est.cost,
-            error: null,
-            longRunning: false,
-            startedAt: Date.now(),
-          },
-        },
-      }));
-      editorBridge.setCompare(null);
-      settleReferences(); // the Retry flags are history now (FR-REF-26)
-      await Promise.all([refreshIterations(), loadSpend(), refreshProject()]);
-    } catch (e) {
-      const err = uiError(e);
-      if (err.code === 'over_spend_cap' || err.code === 'confirmation_missing') {
-        await loadSpend();
-        set({ submitting: false, confirmError: err });
-        return;
-      }
-      set({ submitting: false, confirmOpen: false, submitError: err });
-      if (isFolderMovedError(e)) projectStore.noteFolderMoved(); // blocks Generate (L2)
-      if (err.code === 'estimate_stale') debouncer.force();
-      // FR-REF-21: a ticked reference is gone; the block shows which, and the next edit or
-      // resolve re-estimates.
-      if (err.code === 'reference_unavailable') refreshReferences();
-      void refreshIterations();
-    }
-  },
+  openConfirm: (): Promise<void> => flow.openConfirm(submitBlocker(state)),
+  closeConfirm: (): void => flow.closeConfirm(),
+  /** Confirm-dialog OK (FR-RGN-13..17). */
+  confirm: (plan: ConfirmPlan): Promise<void> => flow.confirm(plan),
 
   async cancelJob(jobId: string): Promise<void> {
     try {
@@ -1495,7 +1328,7 @@ export const rgn = {
           text: 'The panel is filled from the job. Check it, then submit.',
         },
       });
-      debouncer.reset();
+      flow.resetEstimate();
       // FR-RGN-44: the job's references, with changed / missing flags (REF resets its block).
       restoreReferences(d.references ?? null);
       await selectModel(d.model_id, d.controls);

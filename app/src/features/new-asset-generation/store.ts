@@ -22,10 +22,29 @@ import {
   type ProjectSnapshot,
   type PromptRetryBadges,
   type ProviderMode,
-  type Spend,
 } from '../../api';
-import { isFolderMovedError, projectStore, type CloseGuard } from '../../store/project';
+import { isFolderMovedError, projectStore, type CloseGuard, type Flush } from '../../store/project';
 import { reportJobRequested } from '../../shared/jobsRequested';
+import type { ConfirmPlan } from '../../shared/spend/confirm';
+import { costSignature, sentValues, type Values } from '../../shared/spend/controls';
+import { errorText, uiErrorFrom, type UiError } from '../../shared/spend/errors';
+import {
+  createSpendFlow,
+  NO_ESTIMATE,
+  type EstimateState,
+  type SpendFlow,
+  type SpendState,
+} from '../../shared/spend/flow';
+import { createLatest } from '../../shared/spend/latest';
+import {
+  createModelFlow,
+  estimateBlocker,
+  isOffline,
+  missing,
+  MODEL_GONE,
+  touchedValues,
+  type ModelState,
+} from '../../shared/spend/models';
 import {
   referencesBlocker,
   referencesCostKey,
@@ -35,51 +54,22 @@ import {
   restoreReferences,
   settleReferences,
 } from '../references';
-import {
-  errorText,
-  EstimateDebouncer,
-  evaluateInput,
-  fromEvaluation,
-  missingRequired,
-  refreshJobs,
-  sentValues,
-  withinConfirmed,
-  withRemembered,
-  type ConfirmPlan,
-  type UiError,
-  type Values,
-} from '../region-edit';
+import { refreshJobs } from '../region-edit';
 import { clampGrid, clampLongSide, longSideLimits, sizeFor, sizeKey, type GenResult } from './size';
 
-export type EstimateStatus = 'idle' | 'waiting' | 'loading' | 'ready' | 'error';
-
-export interface GenState {
-  projectId: string | null;
+export interface GenState extends SpendState, ModelState {
   kind: ProjectKind;
   readOnly: string | null;
   /** The New image tab is shown (FR-GEN-36); estimates run only then. */
   visible: boolean;
   provider: { configured: boolean; connectivity: Connectivity; mode?: ProviderMode } | null;
   models: ModelSummary[];
-  modelsStale: boolean;
-  modelsLoading: boolean;
-  modelsError: UiError | null;
-  modelId: string | null;
   caps: Capabilities | null;
-  capsLoading: boolean;
-  capsError: UiError | null;
-  values: Values;
-  touched: string[];
   evaluation: ControlState[] | null;
-  notices: string[];
-  /** The typed prompt (PRM's prompt block, FR-GEN-16). */
-  prompt: string;
   /** PRM's helper ticks (`draft.generate.prompt_helpers`); null = the defaults (FR-PRM-05). */
   promptHelpers: string[] | null;
   /** FR-PRM-10 badges after a Retry (changed / missing helpers). */
   promptRetry: PromptRetryBadges | null;
-  seedMode: 'random' | 'pinned';
-  seed: number | null;
   size: GenSize;
   fit: GenSizeFit | null;
   fitError: UiError | null;
@@ -90,17 +80,7 @@ export interface GenState {
   /** `structure/` images, sorted by name; null until listed. */
   sketches: FolderFile[] | null;
   sketchError: UiError | null;
-  estimate: {
-    status: EstimateStatus;
-    result: GenEstimate | null;
-    error: UiError | null;
-    signature: string | null;
-  };
-  spend: Spend | null;
-  confirmOpen: boolean;
-  confirmError: UiError | null;
-  submitting: boolean;
-  submitError: UiError | null;
+  estimate: EstimateState<GenEstimate>;
   /** One line under the tab's head (Retry filled it, a submit went through). */
   info: string | null;
   /** FR-GEN-09: the newest generate result on an aspect model (its ratio and real size). */
@@ -140,7 +120,7 @@ const initial: GenState = {
   sketchFlag: null,
   sketches: null,
   sketchError: null,
-  estimate: { status: 'idle', result: null, error: null, signature: null },
+  estimate: NO_ESTIMATE,
   spend: null,
   confirmOpen: false,
   confirmError: null,
@@ -161,28 +141,89 @@ function set(patch: Partial<GenState> | ((s: GenState) => Partial<GenState>)): v
   for (const l of listeners) l();
 }
 
-const uiError = (e: unknown): UiError =>
-  e instanceof ApiError
-    ? {
-        code: (e.detail as { provider?: { code?: string } } | undefined)?.provider?.code ?? e.code,
-        message: e.message,
-        ...(e.field ? { field: e.field } : {}),
-      }
-    : { code: 'ui', message: String(e) };
+const uiError = uiErrorFrom((e) => e instanceof ApiError);
 
 /** The last value of each async load wins. */
-const tokens: Record<string, number> = {};
-const nextToken = (k: string) => (tokens[k] = (tokens[k] ?? 0) + 1);
-const isCurrent = (k: string, t: number) => tokens[k] === t;
+const latest = createLatest();
+const { next: nextToken, isCurrent } = latest;
 
-const debouncer = new EstimateDebouncer((sig) => void runEstimate(sig));
+const flow: SpendFlow = createSpendFlow<GenState, GenJobDraft>({
+  get: () => state,
+  set,
+  latest,
+  uiError,
+  signature: () => signatureOf(state),
+  draft: () => currentDraft(state),
+  estimate: (draft) => api.gen.estimate(draft),
+  // As it was before the flow was shared (#78): the dialog hides without its estimate and shows
+  // again with the next one.
+  confirmFollowsEstimate: false,
+  noteFailure: noteFolderMoved,
+  referenceUnavailable,
+  getSpend: () => api.region.getSpend(),
+  setSpend: (limits) => api.region.setSpend(limits),
+  submit: (input) => api.gen.submit(input),
+  submitted: () => ({
+    sketchFlag: null,
+    promptRetry: null, // FR-PRM-10: the badges were about the retried job
+    // Walk-gen L4: earlier notices (Retry's, a dropped control's, a discard's) are done.
+    info: null,
+    notices: [],
+  }),
+  afterSubmit: () => {
+    projectStore.setTrashNotice(null);
+    settleReferences('gen');
+    return Promise.all([refreshJobs(), loadSpend()]);
+  },
+  submitFailed: () => void refreshJobs(),
+});
+const { schedule, loadSpend } = flow;
+
+const models = createModelFlow<GenState>({
+  get: () => state,
+  set,
+  latest,
+  uiError,
+  schedule,
+  saveDraftSoon,
+  listModels: () => api.provider.listModels('generate'),
+  getCapabilities: (id) => api.provider.getCapabilities(id, 'generate'),
+  evaluateControls: (id, values) => api.gen.evaluateControls(id, values),
+  refit,
+  listSettled: schedule,
+  cleared: { fit: null },
+  // Notices add up here; `pickModel` clears them.
+  modelGone: () => set({ notices: [...state.notices, MODEL_GONE] }),
+  loaded: (caps, restored) => {
+    // A wh model keeps the long side within its limits (FR-GEN-10).
+    const lim = longSideLimits(caps);
+    const { size } = state;
+    return {
+      ...withKindDefaults(caps, state.kind, restored),
+      size:
+        size.mode === 'ratio' && lim
+          ? { ...size, long_side: clampLongSide(size.long_side, lim) }
+          : size,
+    };
+  },
+});
+const { loadModels, selectModel } = models;
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
 let unsubscribe: (() => void) | null = null;
 
+function noteFolderMoved(e: unknown): void {
+  if (isFolderMovedError(e)) projectStore.noteFolderMoved();
+}
+
+/** A file to send is gone: a reference or the sketch. */
+function referenceUnavailable(): void {
+  refreshReferences('gen');
+  void loadSketches();
+}
+
 // ── Derived ──────────────────────────────────────────────────────────────────────────────────
 
-export const isOffline = (s: GenState): boolean =>
-  s.modelsStale || s.provider?.connectivity === 'offline';
+export { isOffline, missing };
 
 /** FR-GEN-06: a model without `candidate_count` gives one result per job (R72). */
 export const singleResult = (caps: Capabilities): boolean =>
@@ -197,9 +238,6 @@ function sketchCostly(s: GenState): boolean {
 /** The sketch block is shown (FR-GEN-14): the model takes one. */
 export const takesSketch = (s: GenState): boolean => !!s.caps?.structure;
 
-export const missing = (s: GenState): string[] =>
-  s.caps ? missingRequired(s.caps, s.evaluation, s.values, s.prompt) : [];
-
 /** Why Generate is disabled (null = enabled). §7 states, FR-GEN-16/22/34. */
 export function submitBlocker(s: GenState, activeJob: string | null): string | null {
   if (!s.projectId) return 'Open an asset project.';
@@ -212,13 +250,7 @@ export function submitBlocker(s: GenState, activeJob: string | null): string | n
     return s.fitError ? errorText(s.fitError.code, s.fitError.message) : 'Fitting the size…';
   const refs = referencesBlocker('gen');
   if (refs) return refs;
-  const m = missing(s);
-  if (m.length) return `Required: ${m.join(', ')}.`;
-  if (s.estimate.status === 'error' && s.estimate.error)
-    return errorText(s.estimate.error.code, s.estimate.error.message);
-  if (s.estimate.status !== 'ready' || !s.estimate.result) return 'Waiting for the estimate…';
-  if (s.submitting) return 'Submitting…';
-  return null;
+  return estimateBlocker(s);
 }
 
 /** `draft.generate` as saved (FR-GEN-19): only the controls the DM set. */
@@ -268,83 +300,64 @@ function signatureOf(s: GenState): string | null {
   if (!key) return null;
   if (missing(s).some((n) => n !== 'prompt')) return null;
   const controls = sentValues(s.caps, s.evaluation, s.values, s.touched);
-  const costly = s.caps.controls
-    .filter((c) => c.cost_affecting)
-    .map((c) => `${c.name}=${JSON.stringify(controls[c.name] ?? null)}`);
+  const cost = costSignature(s.modelId, key, s.caps, controls);
   const sketch = sketchCostly(s) ? (s.sketch ?? '') : '';
-  return `${s.modelId}|${key}|${costly.join(',')}|refs:${referencesCostKey('gen')}|sketch:${sketch}`;
-}
-
-function schedule(): void {
-  const sig = signatureOf(state);
-  if (sig === debouncer.signature && sig !== null) return;
-  debouncer.update(sig);
-  set({
-    estimate:
-      sig === null
-        ? { status: 'idle', result: null, error: null, signature: null }
-        : { status: 'waiting', result: null, error: null, signature: sig },
-  });
-}
-
-async function runEstimate(sig: string): Promise<void> {
-  const draft = currentDraft(state);
-  if (!draft) return;
-  const t = nextToken('estimate');
-  set({ estimate: { status: 'loading', result: null, error: null, signature: sig } });
-  try {
-    const result = await api.gen.estimate(draft);
-    if (!isCurrent('estimate', t) || debouncer.signature !== sig) return;
-    set({
-      estimate: { status: 'ready', result, error: null, signature: sig },
-      spend: { spend: result.spend, cap: result.cap, threshold: result.threshold },
-    });
-  } catch (e) {
-    if (!isCurrent('estimate', t)) return;
-    if (isFolderMovedError(e)) projectStore.noteFolderMoved();
-    const error = uiError(e);
-    set({ estimate: { status: 'error', result: null, error, signature: sig } });
-    if (error.code === 'reference_unavailable') {
-      refreshReferences('gen');
-      void loadSketches();
-    }
-  }
+  return `${cost}|refs:${referencesCostKey('gen')}|sketch:${sketch}`;
 }
 
 function putDraft(): Promise<void> {
   const s = state;
   if (!s.projectId || s.readOnly) return Promise.resolve();
-  if (projectStore.get().project?.project_id !== s.projectId) return Promise.resolve();
-  return api.project
-    .putDraft({ generate: storedDraft(s) })
-    .then(() => undefined)
-    .catch((e) => projectStore.draftSaveFailed(e));
+  const send = async () => {
+    // It may have waited for an older write, and the command names no project: never into another.
+    if (state.projectId !== s.projectId || projectStore.get().project?.project_id !== s.projectId)
+      return;
+    await api.project.putDraft({ generate: storedDraft(s) });
+  };
+  // The core runs commands side by side, so an older write lands first.
+  const write = (draftWrite ? draftWrite.catch(() => undefined).then(send) : send())
+    .catch((e) => {
+      if (draftWrite === write && state.projectId === s.projectId) draftFailed = true;
+      projectStore.draftSaveFailed(e);
+      throw e;
+    })
+    .finally(() => {
+      if (draftWrite === write) draftWrite = null;
+    });
+  draftWrite = write;
+  draftFailed = false;
+  return write;
 }
+/** The newest draft write, until it lands. */
+let draftWrite: Promise<void> | null = null;
+/** It failed, and nothing was typed since: the next save writes the draft again. */
+let draftFailed = false;
+
+/** FR-PRJ-19: writes the draft now if an edit waits or its last write failed, else joins the
+ *  write that runs; null if there is neither. */
+const flushDraft: Flush = () => {
+  if (!draftTimer && !draftFailed) return draftWrite;
+  if (draftTimer) clearTimeout(draftTimer);
+  draftTimer = null;
+  return putDraft();
+};
 
 /** FR-PRJ-19 "…and on close" (R97): a save still waiting is written before the project closes
- *  or another one opens (PRJ's close guard); a failed write still lets it close. */
+ *  or another one opens (PRJ's close guard); a failed write still lets it close. A second close
+ *  while it runs (R109: ← Home after the window X) waits for it too. */
 const flushOnClose: CloseGuard = (proceed) => {
-  if (draftTimer) {
-    clearTimeout(draftTimer);
-    draftTimer = null;
-    const p = putDraft().finally(() => {
-      if (closeFlush === p) closeFlush = null;
-    });
-    closeFlush = p;
-  }
-  // R109: a second close while that write runs (← Home after the window X) waits for it too.
-  if (!closeFlush) return true;
-  void closeFlush.then(proceed);
+  if (!draftTimer && !draftWrite) return true;
+  void flushDraft()
+    ?.catch(() => undefined)
+    .then(proceed);
   return false;
 };
-/** The write `flushOnClose` started, until it lands. */
-let closeFlush: Promise<void> | null = null;
 
 function saveDraftSoon(): void {
   if (draftTimer) clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
     draftTimer = null;
-    putDraft();
+    void putDraft().catch(() => undefined); // shown in the save segment
   }, DRAFT_SAVE_MS);
 }
 
@@ -358,14 +371,6 @@ async function refreshProvider(): Promise<void> {
     // Unknown status: the estimate's errors say what is wrong.
   }
   schedule();
-}
-
-async function loadSpend(): Promise<void> {
-  try {
-    set({ spend: await api.region.getSpend() });
-  } catch {
-    // The confirm asks again.
-  }
 }
 
 /** FR-GEN-14: `structure/` images (FR-REF-01 rules), sorted by name. */
@@ -384,27 +389,6 @@ async function loadSketches(): Promise<void> {
   }
 }
 
-async function loadModels(remembered: Values | null): Promise<void> {
-  const pid = state.projectId;
-  const t = nextToken('models');
-  // A late answer belongs to the project (and load) that asked: never into another one's tab.
-  const late = () => !isCurrent('models', t) || state.projectId !== pid;
-  set({ modelsLoading: true, modelsError: null });
-  try {
-    const { models, stale } = await api.provider.listModels('generate');
-    if (late()) return;
-    set({ models, modelsStale: stale, modelsLoading: false });
-    // A saved model the list no longer offers falls back in `selectModel` (FR-GEN-19).
-    const id = (models.length ? state.modelId : null) ?? models[0]?.id ?? null;
-    if (id) await selectModel(id, remembered);
-    else set({ modelId: null, caps: null, evaluation: null, fit: null });
-  } catch (e) {
-    if (late()) return;
-    set({ modelsLoading: false, modelsError: uiError(e) });
-  }
-  schedule();
-}
-
 /** OQ-GEN-07 / OQ-GEN-11: Tokens default to a transparent background where the model allows
  *  it, unless the DM chose a background. */
 function withKindDefaults(
@@ -416,62 +400,6 @@ function withKindDefaults(
   if (kind !== 'token' || !bg || r.touched.includes(bg.name)) return r;
   if (!bg.allowed.includes('transparent')) return r;
   return { values: { ...r.values, [bg.name]: 'transparent' }, touched: [...r.touched, bg.name] };
-}
-
-async function selectModel(wanted: string, remembered: Values | null): Promise<void> {
-  // A remembered model (draft, restored job) the list no longer offers (e.g. removed from the
-  // overlay) falls back to the first offered model, with a notice (FR-GEN-19, FR-RGN-11).
-  const gone = state.models.length > 0 && !state.models.some((m) => m.id === wanted);
-  const id = gone ? state.models[0]!.id : wanted;
-  if (gone)
-    set((cur) => ({
-      notices: [...cur.notices, 'The saved model isn’t available; the first one is selected.'],
-    }));
-  const t = nextToken('caps');
-  set({ modelId: id, capsLoading: true, capsError: null, evaluation: null, fit: null });
-  try {
-    const caps = await api.provider.getCapabilities(id, 'generate');
-    if (!isCurrent('caps', t)) return;
-    // The gone model's remembered values don't carry over to another model.
-    const r = withKindDefaults(caps, state.kind, withRemembered(caps, gone ? null : remembered));
-    // A wh model keeps the long side within its limits (FR-GEN-10).
-    const lim = longSideLimits(caps);
-    const size =
-      state.size.mode === 'ratio' && lim
-        ? { ...state.size, long_side: clampLongSide(state.size.long_side, lim) }
-        : state.size;
-    set({ caps, capsLoading: false, values: r.values, touched: r.touched, size });
-    await Promise.all([evaluate(), refit()]);
-  } catch (e) {
-    if (!isCurrent('caps', t)) return;
-    set({ caps: null, capsLoading: false, capsError: uiError(e) });
-    schedule();
-  }
-}
-
-async function evaluate(): Promise<void> {
-  const s = state;
-  if (!s.caps || !s.modelId) return;
-  const t = nextToken('evaluate');
-  try {
-    const r = await api.gen.evaluateControls(
-      s.modelId,
-      evaluateInput(s.caps, s.values, s.prompt, s.seedMode === 'pinned' ? s.seed : null),
-    );
-    if (!isCurrent('evaluate', t) || state.modelId !== s.modelId) return;
-    // FR-GEN-19 / FR-RGN-11: a rejected value resets to its default with a notice.
-    const { values, touched, notices } = fromEvaluation(s.caps, state.values, state.touched, r);
-    set((cur) => ({
-      evaluation: r.controls,
-      values,
-      touched,
-      notices: notices.length ? [...cur.notices, ...notices] : cur.notices,
-    }));
-  } catch (e) {
-    if (!isCurrent('evaluate', t)) return;
-    set({ capsError: uiError(e) });
-  }
-  schedule();
 }
 
 /** FR-GEN-08/09: the core fits the asked size to the model. */
@@ -548,6 +476,7 @@ function subscribe(): void {
   let structureSeq = projectStore.get().folders.structure ?? 0;
   let head = projectStore.get().project?.head_revision ?? null;
   const offGuard = projectStore.addCloseGuard(flushOnClose);
+  const offFlush = projectStore.addFlush(flushDraft);
   const offProject = projectStore.subscribe(() => {
     const ps = projectStore.get();
     if (state.projectId && ps.project?.project_id !== state.projectId) return gen.detach();
@@ -564,6 +493,7 @@ function subscribe(): void {
   });
   unsubscribe = () => {
     offGuard();
+    offFlush();
     offProject();
     subs.forEach((p) => void p.then((u) => u()).catch(() => undefined));
   };
@@ -633,11 +563,12 @@ export const gen = {
   detach(): void {
     unsubscribe?.();
     unsubscribe = null;
-    debouncer.reset();
+    flow.resetEstimate();
     // As RGN: an edit still waiting for its save goes with the project (never into another).
     if (draftTimer) clearTimeout(draftTimer);
     draftTimer = null;
-    for (const k of Object.keys(tokens)) nextToken(k);
+    draftFailed = false;
+    latest.dropAll();
     state = initial;
     reportJobRequested('gen', false);
     for (const l of listeners) l();
@@ -647,7 +578,7 @@ export const gen = {
   setVisible(visible: boolean): void {
     if (visible === state.visible) return;
     set({ visible });
-    if (!visible) debouncer.reset();
+    if (!visible) flow.resetEstimate();
     schedule();
   },
 
@@ -659,22 +590,14 @@ export const gen = {
   },
 
   pickModel(id: string): Promise<void> {
-    const keep = Object.fromEntries(state.touched.map((n) => [n, state.values[n]]));
+    const keep = touchedValues(state);
     // Walk-gen L4: notices were about the previous model; this one's come with its evaluation.
     set({ notices: [] });
     saveDraftSoon();
     return selectModel(id, keep);
   },
 
-  setValue(name: string, value: unknown): void {
-    set((s) => ({
-      values: { ...s.values, [name]: value },
-      touched: s.touched.includes(name) ? s.touched : [...s.touched, name],
-    }));
-    saveDraftSoon();
-    schedule();
-    void evaluate();
-  },
+  setValue: models.setValue,
 
   /** FR-PRM-05: a helper tick change (the explicit list): saved with the draft, never
    *  re-estimates (FR-PRM-08). */
@@ -689,15 +612,8 @@ export const gen = {
     schedule();
   },
 
-  setSeedMode(mode: 'random' | 'pinned'): void {
-    set((s) => ({ seedMode: mode, seed: mode === 'pinned' ? (s.seed ?? 0) : s.seed }));
-    saveDraftSoon();
-  },
-
-  setSeed(seed: number | null): void {
-    set({ seed });
-    saveDraftSoon();
-  },
+  setSeedMode: models.setSeedMode,
+  setSeed: models.setSeed,
 
   /** FR-GEN-07: cols, rows, px per square (Maps). */
   setGrid(patch: Partial<{ cols: number; rows: number; pps: number }>): void {
@@ -744,79 +660,11 @@ export const gen = {
     set({ notices: [], info: null });
   },
 
-  async openConfirm(activeJob: string | null): Promise<void> {
-    if (submitBlocker(state, activeJob)) return;
-    await loadSpend();
-    set({ confirmOpen: true, confirmError: null, submitError: null });
-  },
-
-  closeConfirm(): void {
-    set({ confirmOpen: false, confirmError: null });
-  },
-
-  /** Confirm OK (FR-GEN-21/22): store the spend settings if asked, then submit. */
-  async confirm(plan: ConfirmPlan): Promise<void> {
-    const draft = currentDraft(state);
-    const est = state.estimate.result;
-    if (!draft || !est || !plan.canConfirm) return;
-    set({ submitting: true, confirmError: null });
-    try {
-      if (plan.saveSpend) set({ spend: await api.region.setSpend(plan.saveSpend) });
-      const submit = (estimateId: string) =>
-        api.gen.submit({ draft, estimate_id: estimateId, confirmations: plan.confirmations });
-      try {
-        await submit(est.estimate_id);
-      } catch (e) {
-        // BL-36: the estimate expired while the dialog was open.
-        if (uiError(e).code !== 'estimate_stale') throw e;
-        const fresh = await api.gen.estimate(draft);
-        set({
-          estimate: { status: 'ready', result: fresh, error: null, signature: debouncer.signature },
-          spend: { spend: fresh.spend, cap: fresh.cap, threshold: fresh.threshold },
-        });
-        if (!withinConfirmed(fresh, plan)) {
-          set({
-            submitting: false,
-            confirmError: {
-              code: 'estimate_changed',
-              message:
-                'The estimate changed while this dialog was open. Check it and confirm again.',
-            },
-          });
-          return;
-        }
-        await submit(fresh.estimate_id);
-      }
-      // FR-PRM-10: the badges were about the retried job.
-      set({
-        submitting: false,
-        confirmOpen: false,
-        sketchFlag: null,
-        promptRetry: null,
-        // Walk-gen L4: earlier notices (Retry's, a dropped control's, a discard's) are done.
-        info: null,
-        notices: [],
-      });
-      projectStore.setTrashNotice(null);
-      settleReferences('gen');
-      await Promise.all([refreshJobs(), loadSpend()]);
-    } catch (e) {
-      const err = uiError(e);
-      if (err.code === 'over_spend_cap' || err.code === 'confirmation_missing') {
-        await loadSpend();
-        set({ submitting: false, confirmError: err });
-        return;
-      }
-      set({ submitting: false, confirmOpen: false, submitError: err });
-      if (isFolderMovedError(e)) projectStore.noteFolderMoved();
-      if (err.code === 'estimate_stale') debouncer.force();
-      if (err.code === 'reference_unavailable') {
-        refreshReferences('gen');
-        void loadSketches();
-      }
-      void refreshJobs();
-    }
-  },
+  openConfirm: (activeJob: string | null): Promise<void> =>
+    flow.openConfirm(submitBlocker(state, activeJob)),
+  closeConfirm: (): void => flow.closeConfirm(),
+  /** Confirm OK (FR-GEN-21/22). */
+  confirm: (plan: ConfirmPlan): Promise<void> => flow.confirm(plan),
 
   /** FR-GEN-32: pre-fill the tab from a generate job, then estimate → confirm again. */
   async retry(jobId: string): Promise<void> {
@@ -840,7 +688,7 @@ export const gen = {
         submitError: null,
         info: 'The tab is filled from the job. Check it, then generate.',
       });
-      debouncer.reset();
+      flow.resetEstimate();
       restoreReferences(d.references, 'gen'); // FR-REF-26 flags (REF resolves them)
       if (d.model_id) await selectModel(d.model_id, d.controls);
       if (state.projectId === pid) saveDraftSoon();
