@@ -27,6 +27,7 @@ import type {
   RectPx,
   RefRole,
   Section,
+  UiError,
 } from './types';
 
 export type * from './types';
@@ -553,5 +554,11 @@ export const api = {
   mcp: {
     settingsGet: () => call('mcp_settings_get', {}),
     settingsSet: (enabled: boolean) => call('mcp_settings_set', { enabled }),
+  },
+  /** Diagnostics (FR-UPD-29–31). */
+  diag: {
+    uiError: (error: UiError) => call('diag_ui_error', error),
+    report: () => call('diag_report', {}),
+    openLogs: () => call('diag_open_logs', {}),
   },
 };

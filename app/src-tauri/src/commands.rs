@@ -165,6 +165,9 @@ tauri_commands! {
     prm_brief_get => c::PrmBriefGet,
     prm_brief_put => c::PrmBriefPut,
     prm_chat_brief_accept => c::PrmChatBriefAccept,
+    diag_ui_error => c::DiagUiError,
+    diag_report => c::DiagReport,
+    diag_open_logs => c::DiagOpenLogs,
 }
 
 #[cfg(test)]

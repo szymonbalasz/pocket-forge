@@ -7,6 +7,8 @@
 mod acl;
 mod chat;
 mod commands;
+#[doc(hidden)]
+pub mod logging;
 #[cfg(debug_assertions)]
 mod smoke_export;
 #[cfg(feature = "upd-walk")]
@@ -592,10 +594,11 @@ fn scheme_response(core: &Core, path: &str) -> Response<Vec<u8>> {
 }
 
 pub fn run() {
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_target(false)
-        .init();
+    // Before anything touches the data folder, the log included: an upd-walk build refuses the
+    // owner's.
+    #[cfg(feature = "upd-walk")]
+    upd_walk::guard();
+    logging::start();
 
     if cfg!(debug_assertions) && std::env::var("PF_SMOKE").is_ok_and(|v| v == "1") {
         // Never hang CI: give up if the UI doesn't report within 90 s.
@@ -605,9 +608,6 @@ pub fn run() {
             std::process::exit(3);
         });
     }
-
-    #[cfg(feature = "upd-walk")]
-    upd_walk::guard();
 
     let mut builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     // FR-UPD-02: the updater only in builds that check for updates.
@@ -634,7 +634,12 @@ pub fn run() {
                 std::sync::Arc::new(TauriEvents(app.handle().clone())),
                 hub.clone(),
             ]));
-            tracing::info!(?ctx, "starting");
+            tracing::info!(
+                data_dir = %ctx.data_dir.display(),
+                library = ctx.library_override.as_ref().map(|p| tracing::field::display(p.display())),
+                provider = ?ctx.provider.mode(),
+                "starting"
+            );
             let data_dir = ctx.data_dir.clone();
             let core = Core::new(ctx).map_err(|e| e.to_string())?;
             app.manage(core);
@@ -694,7 +699,7 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
-            eprintln!("Pocket Forge failed to start: {e}");
+            tracing::error!(error = %e, "Pocket Forge failed to start");
             std::process::exit(1);
         })
         .run(|app, event| {

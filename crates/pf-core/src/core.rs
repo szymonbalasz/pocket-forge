@@ -81,6 +81,8 @@ pub struct Core {
     pub show_waits: crate::waits::Waits<crate::project::show::ShowAnswer>,
     /// The MCP endpoint's status and switch (FR-MCP-02, 08): its own locks, never the state lock.
     pub mcp: crate::mcp::McpRuntime,
+    /// What the diagnostics remember of this session (FR-UPD-29).
+    pub diag: crate::diag::DiagRuntime,
 }
 
 impl Core {
@@ -114,6 +116,7 @@ impl Core {
             confirm_waits: Default::default(),
             show_waits: Default::default(),
             mcp: Default::default(),
+            diag: Default::default(),
         })
     }
 
@@ -139,7 +142,7 @@ impl Core {
     pub fn run<C: Command>(&self, input: C::Input) -> CoreResult<C::Output> {
         let result = input.validate().and_then(|()| C::run(self, input));
         if let Err(e) = &result {
-            tracing::info!(command = C::NAME, code = %e.code, message = %e.message, "command failed");
+            tracing::info!(command = C::NAME, code = %e.code, message = %e.log_message(), "command failed");
         }
         result
     }

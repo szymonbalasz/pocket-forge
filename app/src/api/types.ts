@@ -916,6 +916,20 @@ export interface Commands {
   /** MCP §9 (slice 1): Agent connections in Settings. */
   mcp_settings_get: [Record<string, never>, McpSettings];
   mcp_settings_set: [{ enabled: boolean }, McpSettings];
+  /** FR-UPD-29: an error the UI met, for the log. `logged` is false past the session's cap. */
+  diag_ui_error: [UiError, { logged: boolean }];
+  /** FR-UPD-30: the text Copy diagnostics puts on the clipboard. */
+  diag_report: [Record<string, never>, { text: string }];
+  /** FR-UPD-31: opens the log folder, and nothing else. */
+  diag_open_logs: [Record<string, never>, Record<string, never>];
+}
+
+/** `diag_ui_error`'s input (FR-UPD-29). The core cuts long text. */
+export interface UiError {
+  kind: 'error' | 'unhandled_rejection' | 'react';
+  message: string;
+  stack?: string;
+  component_stack?: string;
 }
 
 export type CommandName = keyof Commands;

@@ -111,6 +111,10 @@ pub const NEVER: &[&str] = &[
     "prm_chat_brief_accept",
     "prm_context_publish",
     "prm_context_clear",
+    // The log and the diagnostics are the owner's (FR-UPD-32).
+    "diag_ui_error",
+    "diag_report",
+    "diag_open_logs",
     // Test seams.
     "provider_fake_set_case",
     "prm_chat_fake_set_case",
