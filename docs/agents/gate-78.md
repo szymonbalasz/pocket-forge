@@ -1,6 +1,6 @@
 # Gate: improvement batch (#78)
 
-> Status: **open** since 2026-12-22. D1 and D2 can both be answered now. Answer the numbered decisions, then "accept the rest" or name the exceptions.
+> Status: **open** since 2026-12-22. D1, D2 and D3 can all be answered now. Answer the numbered decisions, then "accept the rest" or name the exceptions.
 
 ## Decisions
 
@@ -34,6 +34,14 @@ The spec is [token-item-presets](../specs/token-item-presets.md), with 15 questi
 
 **It needs D1 = A.** Without transparent Export, a token at its creature size comes out over grey.
 
+### D3. Which version your installed app offers
+Every build is held until it is promoted ([ADR 0007](../architecture/adr/0007-release-promotion.md)). The app offers v0.1.568 today.
+
+- **A. Promote v0.1.621 now (pick).** It has everything merged so far: saves keep the latest prompt and mask, saved model settings survive a failed load, the New image fixes, a reopened project is centred, search on Home, the log file with Copy diagnostics, Mac wording. CI, the walkthroughs and a dry run of the promote check passed on it. Project files keep their format.
+- B. Wait until transparent Export and the presets are in.
+
+The walkthroughs run on Windows. On macOS nobody has tried the update itself, the Keychain prompt, a start from Finder or a real drag from Finder; they are in the list at the end. A version can be withdrawn: the app stops offering it, but an app that already updated keeps it.
+
 ## Accept the remaining picks as written
 Open since 2026-11-10. I found no answer in the decisions log, the specs or the code.
 
@@ -53,7 +61,12 @@ Open since 2026-11-10. I found no answer in the decisions log, the specs or the 
 | #61's integrator calls: Undo for Discard all is lost on a restart; a dropped base image keeps its file name; New chat ends the backend session | Keep them |
 | File the `image-webp` 16384 px bug upstream (OQ-IMG-12) | Not now |
 
-**Rulings to confirm:** R28–R45, R75–R112 and R119–R169 in [rulings.md](rulings.md). The ones you'd notice most: R101 (quitting closes the project first), R102 (a lost job is never resubmitted by Retry) and R98 (undo leaves the New image draft alone).
+**Rulings to confirm:** R28–R45, R75–R112 and R119–R169 in [rulings.md](rulings.md). The ones you'd notice most: R101 (quitting closes the project first), R102 (a lost job is never resubmitted by Retry), R98 (undo leaves the New image draft alone), and from this batch:
+- R164: a save or an accept pressed while the project closes or switches does nothing.
+- R167: in New image, too, the confirm dialog closes when its estimate goes away, for example offline.
+- R169: a fitted canvas stays fitted when the picker or a panel changes its size, until you zoom or pan.
+
+**Added on my own pick:** fixes for bugs that the batch's checks and reviews turned up (BL-75, BL-76, BL-80, BL-83), shorter Windows CI jobs (BL-78) and a walkthrough for changing the library folder (BL-79). The CI task also changed one function in `pf-imaging`; the pixels are the same (R168).
 
 ## Checks only the owner can do
 - BL-63: the update flow in the installed app, including the Keychain prompt.
