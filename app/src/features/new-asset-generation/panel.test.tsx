@@ -447,6 +447,7 @@ test('FR-GEN-19 draft.generate is saved after an edit and restored on open', asy
   setInt('gen-size-rows', 18);
   await waitFor(() => expect(fake.callsOf('project_put_draft').length).toBe(1), { timeout: 4000 });
   expect(fake.callsOf('project_put_draft')[0]).toEqual({
+    project_id: expect.any(String),
     draft: {
       generate: {
         model_id: 'fake-gen-aspect',
@@ -659,15 +660,20 @@ test('FR-PRJ-23 FR-PRJ-19 a save right after a New image edit writes the draft b
   expect(order().slice(2)).toEqual(['project_put_draft', 'project_put_draft']);
 });
 
-test('FR-PRJ-19 a New image write queued behind a slow one is dropped when another project opened meanwhile', async () => {
+test('FR-PRJ-19 a New image write queued behind a slow one is dropped when another project opened meanwhile, and the slow one’s refusal shows no error there', async () => {
   await setup();
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
   let closed!: () => void;
   Object.assign(mockWindow().__pfMockHandlers, {
-    project_put_draft: () => gate.then(() => ({ seq: 9 })),
+    // The core has the other project open when the write gets its turn.
+    project_put_draft: () =>
+      gate.then(() =>
+        Promise.reject({ code: 'unknown_id', message: 'not open', field: 'project_id' }),
+      ),
     project_close: () => new Promise<void>((r) => (closed = r)),
   });
+  const mine = projectStore.get().project!.project_id;
   const opening = projectStore.open('C:/pf-test/library/Maps/other');
   await act(() => new Promise((r) => setTimeout(r, 0)));
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -682,9 +688,10 @@ test('FR-PRJ-19 a New image write queued behind a slow one is dropped when anoth
   await waitFor(() => expect(projectStore.get().project?.project_id).toBe(PROJECT_B));
   release();
   await act(() => new Promise((r) => setTimeout(r, 0)));
-  expect(fake.callsOf('project_put_draft').map((c) => c.draft)).toMatchObject([
-    { generate: { typed_prompt: 'sunken' } },
+  expect(fake.callsOf('project_put_draft')).toMatchObject([
+    { project_id: mine, draft: { generate: { typed_prompt: 'sunken' } } },
   ]);
+  expect(projectStore.get().save.kind).toBe('saved');
 });
 
 test('FR-GEN-19 R97 a late model list of the previous project never lands in the next one', async () => {

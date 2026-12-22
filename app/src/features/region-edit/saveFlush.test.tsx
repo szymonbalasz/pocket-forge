@@ -243,3 +243,49 @@ test('FR-PRJ-19 FR-PRJ-36 a draft write queued behind a slow one is dropped when
   expect(sent).not.toContain('mine, moss');
   expect(sent[0]).toBe('mine');
 });
+
+test('FR-PRJ-19 a draft write refused because another project opened meanwhile shows no error there', async () => {
+  const mine = projectStore.get().project!.project_id;
+  let refuse!: () => void;
+  const gate = new Promise<void>((r) => (refuse = r));
+  let closed!: () => void;
+  Object.assign(w().__pfMockHandlers, {
+    project_close: () => new Promise<void>((r) => (closed = r)),
+    project_put_draft: async () => {
+      await gate;
+      throw { code: 'unknown_id', message: 'that asset project is not open', field: 'project_id' };
+    },
+  } satisfies Handlers);
+  const opening = projectStore.open('C:/pf-test/library/Maps/other');
+  await settle();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  type('flooded');
+  await act(() => vi.advanceTimersByTimeAsync(DRAFT_SAVE_MS)); // sent while the project switches
+  vi.useRealTimers();
+  expect(fake.callsOf('project_put_draft')).toMatchObject([
+    { project_id: mine, draft: { final_prompt: 'flooded' } },
+  ]);
+  w().__pfMockSnapshot.project_id = '01JPROJECTB000000000000000';
+  closed();
+  await act(() => opening);
+  await waitFor(() => expect(rgn.get().projectId).toBe('01JPROJECTB000000000000000'));
+  refuse();
+  await settle();
+  expect(projectStore.get().save.kind).toBe('saved');
+  expect(projectStore.get().error).toBeNull();
+  expect(rgn.get().trackerNotice).toBeNull();
+});
+
+test('FR-PRJ-19 FR-PRJ-23 an accept or a pick whose draft write fails after the project switched is dropped without an error', async () => {
+  let fail!: () => void;
+  const off = projectStore.addFlush(
+    () => new Promise<void>((_, reject) => (fail = () => reject(new Error('refused')))),
+  );
+  const flushed = projectStore.flush();
+  w().__pfMockSnapshot.project_id = '01JPROJECTB000000000000000';
+  await act(() => projectStore.open('C:/pf-test/library/Maps/other'));
+  fail();
+  off();
+  await expect(flushed).resolves.toBe(false);
+  expect(projectStore.get().save.kind).toBe('saved');
+});

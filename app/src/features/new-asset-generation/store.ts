@@ -326,16 +326,16 @@ function putDraft(): Promise<void> {
   const s = state;
   if (!s.projectId || s.readOnly) return Promise.resolve();
   const send = async () => {
-    // It may have waited for an older write, and the command names no project: never into another.
+    // It may have waited for an older write: not sent once the project is let go.
     if (state.projectId !== s.projectId || projectStore.get().project?.project_id !== s.projectId)
       return;
-    await api.project.putDraft({ generate: storedDraft(s) });
+    await api.project.putDraft(s.projectId!, { generate: storedDraft(s) });
   };
   // The core runs commands side by side, so an older write lands first.
   const write = (draftWrite ? draftWrite.catch(() => undefined).then(send) : send())
     .catch((e) => {
       if (draftWrite === write && state.projectId === s.projectId) draftFailed = true;
-      projectStore.draftSaveFailed(e);
+      projectStore.draftSaveFailed(e, s.projectId!);
       throw e;
     })
     .finally(() => {

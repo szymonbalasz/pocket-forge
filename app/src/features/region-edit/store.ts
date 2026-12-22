@@ -400,10 +400,10 @@ function putDraft(mask?: { mask_id: string | null }): Promise<void> {
   const since = draftReplaced;
   const send = async () => {
     if (draftReplaced !== since) return; // a restore replaced this draft while it waited
-    // It may have waited for an older write, and the command names no project: never into another.
+    // It may have waited for an older write: not sent once the project is let go.
     if (state.projectId !== s.projectId || projectStore.get().project?.project_id !== s.projectId)
       return;
-    await api.project.putDraft({
+    await api.project.putDraft(s.projectId!, {
       final_prompt: s.prompt,
       model_id: s.modelId,
       controls: Object.fromEntries(s.touched.map((n) => [n, s.values[n]])),
@@ -420,7 +420,7 @@ function putDraft(mask?: { mask_id: string | null }): Promise<void> {
   const write = (draftWrite ? draftWrite.catch(() => undefined).then(send) : send())
     .catch((e) => {
       if (draftWrite === write && state.projectId === s.projectId) draftFailed = true;
-      projectStore.draftSaveFailed(e);
+      projectStore.draftSaveFailed(e, s.projectId!);
       throw e;
     })
     .finally(() => {
