@@ -1,11 +1,11 @@
 // Search on Home (asset-project Appendix A row 15) and the diagnostics in Settings
 // (FR-UPD-30–32).
-import { copyFileSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import { powershell } from '../lib/app.mjs';
-import { typicalMap } from '../lib/fixture.mjs';
+import { titledMap } from '../lib/fixture.mjs';
 import { step } from '../lib/steps.mjs';
 
 const IMAGE = { w: 2100, h: 2800 };
@@ -22,16 +22,11 @@ export default {
       'Create two maps and a token',
       async (w) => {
         const { app, check, ui } = w;
-        const file = (name) => {
-          const to = join(w.dir, `${name}.png`);
-          copyFileSync(typicalMap(), to);
-          return to;
-        };
         await app.start();
-        await ui.create([file('Old Crypt'), file('Harbour')]);
+        await ui.create([titledMap(w.dir, 'Old Crypt'), titledMap(w.dir, 'Harbour')]);
         await ui.id('prj-rail-tokens').click();
         await check.until('Home shows Tokens', () => ui.text('prj-home-title'), 'Tokens');
-        await ui.create([file('Crypt guard')]);
+        await ui.create([titledMap(w.dir, 'Crypt guard')]);
         await ui.id('prj-rail-maps').click();
         await check.until('and Maps again', () => ui.text('prj-home-title'), 'Maps');
       },
