@@ -7,7 +7,7 @@ import type {
   JobEstimate,
   RgnIteration,
 } from '../../api';
-import { confirmPlan, initialForm } from './confirm';
+import { confirmPlan, initialForm } from '../../shared/spend/confirm';
 import {
   fromEvaluation,
   controlKind,
@@ -17,9 +17,10 @@ import {
   sentValues,
   snap,
   withRemembered,
-} from './controls';
-import { EstimateDebouncer, ESTIMATE_DEBOUNCE_MS } from './estimate';
-import { costLabel, errorText, fitLabel, jobErrorText } from './format';
+} from '../../shared/spend/controls';
+import { EstimateDebouncer, ESTIMATE_DEBOUNCE_MS } from '../../shared/spend/estimate';
+import { errorText } from '../../shared/spend/errors';
+import { costLabel, fitLabel, jobErrorText } from './format';
 import { sentWith } from './ConfirmDialog';
 import { PATCHES_KEPT } from './store';
 import { ALL_TYPES } from './testUtils';

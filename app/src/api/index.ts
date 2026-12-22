@@ -27,6 +27,7 @@ import type {
   RectPx,
   RefRole,
   Section,
+  UiError,
 } from './types';
 
 export type * from './types';
@@ -307,8 +308,8 @@ export const api = {
     open: (path: string) => call('project_open', { path }),
     close: (force = false) => call('project_close', force ? { force: true } : {}),
     get: () => call('project_get', {}),
-    putDraft: (draft: Commands['project_put_draft'][0]['draft']) =>
-      call('project_put_draft', { draft }),
+    putDraft: (projectId: string, draft: Commands['project_put_draft'][0]['draft']) =>
+      call('project_put_draft', { project_id: projectId, draft }),
     saveRevision: (label?: string) =>
       call('project_save_revision', label === undefined ? {} : { label }),
     listRevisions: () => call('project_list_revisions', {}),
@@ -553,5 +554,11 @@ export const api = {
   mcp: {
     settingsGet: () => call('mcp_settings_get', {}),
     settingsSet: (enabled: boolean) => call('mcp_settings_set', { enabled }),
+  },
+  /** Diagnostics (FR-UPD-29–31). */
+  diag: {
+    uiError: (error: UiError) => call('diag_ui_error', error),
+    report: () => call('diag_report', {}),
+    openLogs: () => call('diag_open_logs', {}),
   },
 };

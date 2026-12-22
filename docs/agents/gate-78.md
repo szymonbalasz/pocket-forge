@@ -1,17 +1,38 @@
 # Gate: improvement batch (#78)
 
-> Status: **open** since 2026-12-22. D1 can be answered now. D2 waits for its spec. Answer the numbered decisions, then "accept the rest" or name the exceptions.
+> Status: **open** since 2026-12-22. D1 and D2 can both be answered now. Answer the numbered decisions, then "accept the rest" or name the exceptions.
 
 ## Decisions
 
 ### D1. Transparent project Export needs a change to ADR 0004
 [ADR 0004](../architecture/adr/0004-large-image-strategy.md) says exports are RGB8, because battlemaps are opaque. So a token exported from its project gets a grey background, and only a single file keeps its transparency (FR-EXP-32).
 
-- **A. Let a project export keep transparency (pick).** PNG and WebP keep it when the base image has it. Maps don't change. Those exports need about a third more memory.
+- **A. Let a project export keep transparency (pick).** PNG and WebP keep it when the base image has it, and a checkbox turns it off. Maps don't change. Those exports need about a third more memory, and one more copy of the image when the base is a WebP or an interlaced PNG.
 - B. Keep the ADR. Tokens keep their transparency only through Export as on a single file, which leaves out accepted edits and the target size.
 
+**Built** on `build/alpha-export`, CI green. It merges when you accept; the ADR text is `proposed-alpha-export.md` on that branch. A before and after picture is in the working area (#69), `briefs/78-alpha-export-before-after.png`.
+
+**One more choice, only with A.** An edit that draws over the token's outline is cut off there, and the app says so.
+
+- **A1. Say it before the export (pick).** The export plan reads the edits, and sometimes the base image, once each time the layers change.
+- A2. Check only when the export starts. It needs no extra memory while you edit, but you hear of it too late to act.
+
 ### D2. Token and item presets
-The spec isn't written yet. It comes after the shared spend flow is merged.
+The spec is [token-item-presets](../specs/token-item-presets.md), with 15 questions and a pick for each (§15). A preset fills in the New image tab and the export settings in one step: helper ticks, shape, background, reference packs, format and px per square. Tokens also get a *creature size* of ½ to 4 squares, which sets the size of the exported file.
+
+- **A. Accept the picks (pick).** These shape the build most:
+
+| Question | Pick | Otherwise |
+|---|---|---|
+| 01 | Applying a preset copies its values. Editing the preset later changes no project | A live link, which would also change finished projects |
+| 03 | A new token or item starts with a preset, chosen in the name dialog. This changes #60, where every helper starts unticked | "No preset" until you pick one |
+| 04 | Creature size belongs to the project, so one preset serves every creature | It's part of the preset, so you need one preset per size |
+| 02 | Your own presets stay on the machine where you made them, like your helpers | In the synced library, where your helpers aren't |
+| 13–15 | Export, New image and Asset project get the small changes listed in §8 | Fewer changes, but the size is kept in two places and each new token takes one more step |
+
+- B. Accept, except for the ones you name.
+
+**It needs D1 = A.** Without transparent Export, a token at its creature size comes out over grey.
 
 ## Accept the remaining picks as written
 Open since 2026-11-10. I found no answer in the decisions log, the specs or the code.
@@ -23,7 +44,8 @@ Open since 2026-11-10. I found no answer in the decisions log, the specs or the 
 | FR-PRM-32 (how the chat backend is chosen) and the code differ | Change the spec to match the code |
 | The status bar says "Mask saved" after a pick | Keep it |
 | A test for one chat window at a time needs Tauri's mock runtime, a new dev feature | Drop it: the chat has been a docked panel since #61 |
-| Glossary: *quarantine* (spool), *Fetch again*, *unconfirmed submit*, and *Promote* / *held* / *Withdraw* (#78) | Add them |
+| Glossary: *quarantine* (spool), *Fetch again*, *unconfirmed submit*, *Promote* / *held* / *Withdraw*, *Log file*, *Diagnostics*, *outline* and *walk* (#78) | Add them |
+| Search on Home (FR-PRJ-69): opening a project clears it, creating one clears it, and Ctrl+F does nothing while another text field has focus | Keep all three |
 | A dismissed job whose fetch failed leaves the tracker, so its error can't be seen afterwards | Fine |
 | A References trash file whose move and rollback both failed stays in the trash folder, only logged | Acceptable |
 | "Chat busy in another project" is known only to the UI | Later |
@@ -31,11 +53,12 @@ Open since 2026-11-10. I found no answer in the decisions log, the specs or the 
 | #61's integrator calls: Undo for Discard all is lost on a restart; a dropped base image keeps its file name; New chat ends the backend session | Keep them |
 | File the `image-webp` 16384 px bug upstream (OQ-IMG-12) | Not now |
 
-**Rulings to confirm:** R28–R45, R75–R112 and R119–R153 in [rulings.md](rulings.md). The ones you'd notice most: R101 (quitting closes the project first), R102 (a lost job is never resubmitted by Retry) and R98 (undo leaves the New image draft alone).
+**Rulings to confirm:** R28–R45, R75–R112 and R119–R168 in [rulings.md](rulings.md). The ones you'd notice most: R101 (quitting closes the project first), R102 (a lost job is never resubmitted by Retry) and R98 (undo leaves the New image draft alone).
 
 ## Checks only the owner can do
 - BL-63: the update flow in the installed app, including the Keychain prompt.
 - BL-65: the prompt chat on macOS, started from Finder.
+- BL-69: diagnostics, Mac wording and the search field in the installed app (#78).
 - One real drag from Finder onto the left panel (#61).
 
 ## After your answers

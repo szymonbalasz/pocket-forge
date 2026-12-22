@@ -72,7 +72,7 @@ export function BriefSection(props: {
             placeholder={BRIEF_PLACEHOLDER}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && e.ctrlKey) {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
                 void save();
               }

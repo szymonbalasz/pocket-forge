@@ -49,6 +49,9 @@ pub enum FakeCase {
     TwoProposals,
     /// #77 (FR-PRM-56): the reply ends with one ` ```brief ` block.
     BriefProposal,
+    /// The reply starts with the `[Project]` block the turn carried (FR-PRM-48), word for word,
+    /// so an app walkthrough can read what the chat was told.
+    QuoteProject,
     NotInstalled,
     NotLoggedIn,
     VersionOld,
@@ -80,6 +83,7 @@ impl FromStr for FakeCase {
             "no_proposal" => Self::NoProposal,
             "two_proposals" => Self::TwoProposals,
             "brief_proposal" => Self::BriefProposal,
+            "quote_project" => Self::QuoteProject,
             "not_installed" => Self::NotInstalled,
             "not_logged_in" => Self::NotLoggedIn,
             "version_old" => Self::VersionOld,
@@ -102,6 +106,7 @@ impl fmt::Display for FakeCase {
             Self::NoProposal => "no_proposal",
             Self::TwoProposals => "two_proposals",
             Self::BriefProposal => "brief_proposal",
+            Self::QuoteProject => "quote_project",
             Self::NotInstalled => "not_installed",
             Self::NotLoggedIn => "not_logged_in",
             Self::VersionOld => "version_old",
@@ -334,6 +339,18 @@ pub fn fake_brief(input: &TurnInput) -> String {
     format!("Plan: {said}\nDone: nothing yet.\nNext: follow the plan.")
 }
 
+/// The `[Project]` block of the turn's message, markers included (`quote_project`). The last one:
+/// a replay before it (FR-PRM-60) may hold earlier replies that quote theirs.
+fn project_quote(input: &TurnInput) -> &str {
+    const END: &str = "[/Project]";
+    input
+        .message_text
+        .rfind("[Project]\n")
+        .map(|at| &input.message_text[at..])
+        .and_then(|rest| rest.find(END).map(|end| &rest[..end + END.len()]))
+        .unwrap_or("(no project block)")
+}
+
 /// Deterministic usage: about four characters per token, Sonnet-like prices.
 fn result_line(input: &TurnInput, reply: &str, is_error: bool) -> String {
     let image_bytes: usize = input.images.iter().map(|i| i.bytes.len()).sum();
@@ -373,6 +390,14 @@ pub fn script(case: FakeCase, input: &TurnInput) -> Script {
                 fake_reply(input, 1),
                 fake_brief(input)
             );
+            vec![
+                Step::Line(init_line()),
+                Step::Line(assistant_line(&reply)),
+                Step::Line(result_line(input, &reply, false)),
+            ]
+        }
+        FakeCase::QuoteProject => {
+            let reply = format!("{}\n\n{}", project_quote(input), fake_reply(input, 1));
             vec![
                 Step::Line(init_line()),
                 Step::Line(assistant_line(&reply)),
@@ -447,6 +472,34 @@ mod tests {
         f.set_case(FakeCase::UsageLimit);
         f.open_login_console().unwrap();
         assert_eq!(f.case(), FakeCase::UsageLimit);
+    }
+
+    /// `quote_project` shows the turn's own `[Project]` block, not one quoted in the replay, and
+    /// a release build never uses the fake, whatever the case variable says.
+    #[test]
+    fn fr_prm_39_quote_project_quotes_the_block_it_received() {
+        let input = TurnInput {
+            host: crate::system_prompt::Host::Rgn,
+            message_text: "Assistant: [Project]\nBrief: old\n[/Project]\n\n[Project]\nBrief: \
+                           (none yet)\nMap: 8×8 px\n[/Project]\n\n[Context]\n[/Context]\n\nhi"
+                .into(),
+            user_text: "hi".into(),
+            model_id: None,
+            final_prompt: None,
+            images: Vec::new(),
+        };
+        let case: FakeCase = "quote_project".parse().unwrap();
+        assert_eq!(case.to_string(), "quote_project");
+        let steps = script(case, &input).turns.remove(0);
+        let want = assistant_line(&format!(
+            "[Project]\nBrief: (none yet)\nMap: 8×8 px\n[/Project]\n\n{}",
+            fake_reply(&input, 1)
+        ));
+        assert!(matches!(&steps[1], Step::Line(l) if *l == want));
+
+        let env = |k: &str| (k == crate::backend::ENV_FAKE_CASE).then(|| "quote_project".into());
+        let release = crate::backend::backend_mode(&env, true);
+        assert_eq!(release, Ok(BackendMode::ClaudeCode));
     }
 
     #[test]

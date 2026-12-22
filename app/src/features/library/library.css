@@ -50,6 +50,21 @@
   gap: var(--pf-space-1);
 }
 
+.prj-home-header .prj-home-search {
+  width: 220px;
+  min-width: 0;
+}
+
+.prj-home-no-match {
+  display: flex;
+  align-items: center;
+  gap: var(--pf-space-2);
+}
+
+.prj-home-others {
+  margin: 0;
+}
+
 .prj-home-empty {
   flex: 1;
   display: flex;

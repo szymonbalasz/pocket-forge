@@ -1,0 +1,23 @@
+# Runs walk.yml on branches that touch the walks. A file of its own, so that a branch run never
+# counts as walk.yml's run on a commit (see the note there).
+name: Walk (branch)
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'scripts/walk/**'
+      - 'scripts/lib/**'
+      - '.github/workflows/walk.yml'
+      - '.github/workflows/walk-branch.yml'
+
+concurrency:
+  group: walk-branch-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    uses: ./.github/workflows/walk.yml

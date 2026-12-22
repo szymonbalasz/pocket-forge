@@ -35,6 +35,7 @@ import { useBrief } from './brief';
 import { BriefProposalCard } from './BriefProposalCard';
 import { BriefSection } from './BriefSection';
 import { chatContext } from '../../shared/chatContext';
+import { ariaShortcut } from '../../shared/platform';
 import './chat.css';
 
 type Problem = { code: string; message: string };
@@ -745,7 +746,7 @@ function Composer(props: {
         placeholder="Ask about the prompt…"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && e.ctrlKey) {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
             send();
           }
@@ -775,7 +776,7 @@ function Composer(props: {
             className="primary"
             data-testid="prm-chat-send"
             disabled={!canSend}
-            aria-keyshortcuts="Control+Enter"
+            aria-keyshortcuts={ariaShortcut('Ctrl+Enter')}
             onClick={send}
           >
             Send

@@ -3,6 +3,10 @@
   align-items: center;
 }
 
+.upd-diag {
+  margin-top: var(--pf-space-3);
+}
+
 .upd-status-available {
   color: var(--pf-accent);
   white-space: nowrap;

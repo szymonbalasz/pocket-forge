@@ -1,9 +1,9 @@
 // Capability-driven controls (RGN Appendix A, #37): which UI control each capability control
 // gets, the values sent (FR-RGN-34), resets on remembered or narrowed values (FR-RGN-11/33) and
 // the cost signature that drives the estimate (FR-RGN-12). Pure; no core calls.
-import type { Capabilities, ControlState, ControlsEvaluation } from '../../api';
+import type { Control, EvaluatedControl, Evaluation, ModelControls } from './types';
 
-export type Control = Capabilities['controls'][number];
+export type { Control };
 export type Values = Record<string, unknown>;
 
 /** Appendix A. `none` = never shown (source, mask, reference images). The prompt and seed are
@@ -36,13 +36,13 @@ export function controlKind(c: Control): ControlKind {
 export const isValueControl = (c: Control): boolean =>
   !['none', 'prompt', 'seed'].includes(controlKind(c));
 
-export const promptControl = (caps: Capabilities): Control | undefined =>
+export const promptControl = (caps: ModelControls): Control | undefined =>
   caps.controls.find((c) => controlKind(c) === 'prompt');
-export const seedControl = (caps: Capabilities): Control | undefined =>
+export const seedControl = (caps: ModelControls): Control | undefined =>
   caps.controls.find((c) => controlKind(c) === 'seed');
 
 /** Defaults prefill every control (Appendix A). */
-export function defaultsOf(caps: Capabilities): Values {
+export function defaultsOf(caps: ModelControls): Values {
   const v: Values = {};
   for (const c of caps.controls) if (isValueControl(c)) v[c.name] = c.default ?? null;
   return v;
@@ -84,7 +84,7 @@ export interface Restored {
 /** FR-RGN-11: the defaults with the remembered values over them. The core's evaluation then
  *  resets the ones the capabilities reject and drops unknown names (`fromEvaluation`). */
 export function withRemembered(
-  caps: Capabilities,
+  caps: ModelControls,
   remembered: Values | null | undefined,
 ): Restored {
   const values = { ...defaultsOf(caps), ...(remembered ?? {}) };
@@ -99,10 +99,10 @@ export const controlLabel = (name: string): string => name.replace(/_/g, ' ');
  *  set, wrong type, out of range) takes the core's value with a notice; names this model has no
  *  control for are dropped with a notice. */
 export function fromEvaluation(
-  caps: Capabilities,
+  caps: ModelControls,
   values: Values,
   touched: string[],
-  ev: ControlsEvaluation,
+  ev: Evaluation,
 ): Restored {
   const next = { ...values };
   let t = [...touched];
@@ -126,13 +126,13 @@ export function fromEvaluation(
   return { values: next, touched: t, notices };
 }
 
-export const stateOf = (evaluation: ControlState[] | null, name: string) =>
+export const stateOf = <T extends EvaluatedControl>(evaluation: T[] | null, name: string) =>
   evaluation?.find((e) => e.name === name);
 
 /** Values passed to `rgn_controls_evaluate`: the control values plus the prompt and a pinned
  *  seed under their control names (PRV evaluate takes every value by name). */
 export function evaluateInput(
-  caps: Capabilities,
+  caps: ModelControls,
   values: Values,
   prompt: string,
   seed: number | null,
@@ -147,8 +147,8 @@ export function evaluateInput(
 
 /** FR-RGN-33: visible required controls without a value (the prompt by FR-RGN-09). */
 export function missingRequired(
-  caps: Capabilities,
-  evaluation: ControlState[] | null,
+  caps: ModelControls,
+  evaluation: EvaluatedControl[] | null,
   values: Values,
   prompt: string,
 ): string[] {
@@ -168,8 +168,8 @@ export function missingRequired(
 /** FR-RGN-34: visible controls that are required or changed by the user; untouched optional
  *  ones are omitted so the provider applies its default. Hidden ones are never sent (33). */
 export function sentValues(
-  caps: Capabilities,
-  evaluation: ControlState[] | null,
+  caps: ModelControls,
+  evaluation: EvaluatedControl[] | null,
   values: Values,
   touched: string[],
 ): Values {
@@ -185,17 +185,19 @@ export function sentValues(
   return out;
 }
 
-/** FR-RGN-12: the inputs that change the cost: model, sent size, cost-affecting controls. */
+/** FR-RGN-12, FR-GEN-20: the inputs that change the cost: model, sent size (GEN: or its key, for
+ *  a ratio), cost-affecting controls. */
 export function costSignature(
   modelId: string,
-  sent: { w: number; h: number },
-  caps: Capabilities,
+  sent: { w: number; h: number } | string,
+  caps: ModelControls,
   sentControls: Values,
 ): string {
   const costly = caps.controls
     .filter((c) => c.cost_affecting)
     .map((c) => `${c.name}=${JSON.stringify(sentControls[c.name] ?? null)}`);
-  return `${modelId}|${sent.w}x${sent.h}|${costly.join(',')}`;
+  const size = typeof sent === 'string' ? sent : `${sent.w}x${sent.h}`;
+  return `${modelId}|${size}|${costly.join(',')}`;
 }
 
 /** Snaps a numeric value to the control's step from its min (Appendix A "step snapping"). */

@@ -138,6 +138,9 @@
     "allow-prm-brief-get",
     "allow-prm-brief-put",
     "allow-prm-chat-brief-accept",
+    "allow-diag-ui-error",
+    "allow-diag-report",
+    "allow-diag-open-logs",
     "allow-app-update-check",
     "allow-app-update-install",
     "core:window:allow-request-user-attention"

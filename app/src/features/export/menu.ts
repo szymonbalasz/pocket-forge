@@ -14,6 +14,7 @@ import {
   type ExportFormat,
   type ExportSettingsInput,
 } from '../../api';
+import { revealLabel } from '../../shared/platform';
 import { projectStore } from '../../store/project';
 import { exportStore } from './store';
 import { errorText, fileNameOf } from './view';
@@ -390,7 +391,7 @@ export const menuExport = {
       set({
         seq: at,
         phase: 'failed',
-        label: 'Open in Explorer',
+        label: revealLabel(),
         exportId: null,
         fraction: 0,
         canceling: false,

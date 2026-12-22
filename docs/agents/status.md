@@ -11,16 +11,21 @@ At most 5 worker sessions at once. Workers are interactive Claude Code sessions 
 | 1 now | BL-60: read the show deadline before the event | `fix/show-deadline` | merged |
 | 1 now | BL-59 (a): the open sweep keeps fresh chat temp files | `fix/chat-temp-sweep` | merged (a and b, R154) |
 | 1 now | macOS CI split, `pf-core` on Windows, dependency audit, lock bumps, hygiene in `check` | `fix/ci-balance` | merged |
+| 1 now | Only `main` saves the CI caches | `fix/ci-cache` | merged (R162) |
 | 1 now | Release hold and promote ([ADR 0007](../architecture/adr/0007-release-promotion.md)) | `build/release-hold` | merged; two dry runs behaved as specified |
-| 2 spike | BL-61: can Playwright drive the real app over CDP on the Windows runner? | `spike/ci-cdp` | passed, 9 of 9 launches (R155); the branch goes when the harness merges |
-| 2 | The walkthrough harness and its first two walks | `build/ci-walk` | building |
+| 2 spike | BL-61: can Playwright drive the real app over CDP on the Windows runner? | `spike/ci-cdp` | passed, 9 of 9 launches (R155); the branch is deleted, its findings are in the guide |
+| 2 | The walkthrough harness and three walks: core loop, prompt chat, Home and Settings | `build/ci-walk` | merged (R166), after three green runs in a row |
+| 2 | BL-51: a save writes the waiting draft and mask first | `fix/save-flush` | merged (R164) |
 | 1 | Folder copies outside the state lock | `fix/copy-lock` | merged (R157) |
-| 1 | Log file and Copy diagnostics | `build/diagnostics` | building |
-| 1 | Library search (index only if a measurement says so) | `build/library-search` | building |
-| 1 | Mac wording on macOS | `fix/mac-wording` | building |
-| 1 | One spend flow for Region edit and New image | `build/spend-flow` | last of lane 1, nothing else in those stores meanwhile |
-| 3 gate | Transparent project Export (needs an ADR 0004 change) | `build/alpha-export` | building on the branch; the merge waits for the owner |
-| 3 gate | Token and item presets: spec | `spec/token-item-presets` | after the spend flow; the build waits for the owner |
+| 1 | Log file and Copy diagnostics | `build/diagnostics` | merged (R159) |
+| 1 | Library search (measured: no index needed) | `build/library-search` | merged (R160) |
+| 1 | Mac wording on macOS | `fix/mac-wording` | merged (R161) |
+| 1 | One spend flow for Region edit and New image | `build/spend-flow` | merged (R165) |
+| 1 | What the save fix, the shared spend flow and the review turned up: BL-75, BL-76, BL-80 | `fix/generate-followups` | merged (R167) |
+| 2 | Shorter Windows CI jobs, yanked crates: BL-78, part of BL-77 | `fix/ci-windows` | merged (R168) |
+| 2 | A walk for choosing and changing the library folder: BL-79 | `build/walk-library` | merged, after three green runs in a row |
+| 3 gate | Transparent project Export (needs an ADR 0004 change) | `build/alpha-export` | built, CI green; the merge waits for the owner (D1) |
+| 3 gate | Token and item presets: spec | `spec/token-item-presets` | merged, in review; the build waits for the owner (D2) |
 | — | Docs cleanup, gate doc with the 2026-11-10 owner questions | `main` | orchestrator |
 
-**Reserved FR numbers:** FR-UPD-23–26 release hold · FR-UPD-27–32 log file and diagnostics · FR-EXP-36–39 transparent Export · FR-PRJ-67–70 library search · FR-PRJ-71–72 folder copies.
+**Reserved FR numbers:** FR-EXP-36–39 transparent Export (on its branch). The batch's other numbers are in their specs.

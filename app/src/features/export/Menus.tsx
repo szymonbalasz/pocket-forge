@@ -12,6 +12,7 @@ import {
   type MenuItem,
 } from '../../shared/ContextMenu';
 import { projectHasImage } from '../../shared/generateTabs';
+import { revealLabel } from '../../shared/platform';
 import { useProjectState } from '../../store/project';
 import { menuExport, useMenuToast } from './menu';
 import { exportStore, useExportState } from './store';
@@ -97,7 +98,7 @@ export function PackImageMenu({ path, children }: { path: string; children: Reac
 
 /** "Open in Explorer" for a card or the panel name's menu (FR-PRJ-59). */
 export function revealEntry(path: string): MenuItem {
-  return { id: 'reveal', label: 'Open in Explorer', onSelect: () => void menuExport.reveal(path) };
+  return { id: 'reveal', label: revealLabel(), onSelect: () => void menuExport.reveal(path) };
 }
 
 export type { MenuEntry };

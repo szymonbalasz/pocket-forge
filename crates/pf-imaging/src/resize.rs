@@ -7,8 +7,9 @@
 //! BL-06). The pass order matches the crate's own for u8 pixels (vertical first), so the output
 //! is pixel-identical to a single `Resizer::resize` call.
 
-use fast_image_resize::images::{Image, ImageRef};
-use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use fast_image_resize::images::{TypedImage, TypedImageRef};
+use fast_image_resize::pixels::{U8x3, U8x4};
+use fast_image_resize::{FilterType, PixelTrait, ResizeAlg, ResizeOptions, Resizer};
 use image::{RgbImage, RgbaImage};
 
 use crate::compose::{ComposeError, try_vec};
@@ -52,13 +53,12 @@ fn resize_rgba_with(
             *c = ((u32::from(*c) * a + 127) / 255) as u8;
         }
     }
-    let kind = PixelType::U8x4;
     // Vertical first, as for RGB8. A pass that changes nothing is skipped.
     if src_h != height {
-        px = one_pass(&px, (src_w, src_h), (src_w, height), kind, alloc)?;
+        px = one_pass::<U8x4>(&px, (src_w, src_h), (src_w, height), alloc)?;
     }
     if src_w != width {
-        px = one_pass(&px, (src_w, height), (width, height), kind, alloc)?;
+        px = one_pass::<U8x4>(&px, (src_w, height), (width, height), alloc)?;
     }
     for p in px.as_chunks_mut::<4>().0 {
         let a = u32::from(p[3]);
@@ -90,46 +90,51 @@ fn resize_with(
         out.copy_from_slice(image.as_raw());
         return RgbImage::from_raw(width, height, out).ok_or(EncodeError::OutOfMemory);
     }
-    let kind = PixelType::U8x3;
     let out = if src_w == width || src_h == height {
-        one_pass(image.as_raw(), (src_w, src_h), (width, height), kind, alloc)?
+        one_pass::<U8x3>(image.as_raw(), (src_w, src_h), (width, height), alloc)?
     } else {
         // Vertical pass first (src_w × height), then horizontal, as the crate does for u8.
-        let tmp = one_pass(image.as_raw(), (src_w, src_h), (src_w, height), kind, alloc)?;
-        one_pass(&tmp, (src_w, height), (width, height), kind, alloc)?
+        let tmp = one_pass::<U8x3>(image.as_raw(), (src_w, src_h), (src_w, height), alloc)?;
+        one_pass::<U8x3>(&tmp, (src_w, height), (width, height), alloc)?
     };
     RgbImage::from_raw(width, height, out).ok_or(EncodeError::OutOfMemory)
 }
 
 /// A resize that changes only one axis (or none), so `Resizer` needs no scratch buffer. RGBA8
 /// pixels are already premultiplied, so every channel is resampled alike.
-fn one_pass(
+///
+/// `resize_typed`, not `resize`: the untyped call compiles the SIMD code of all 13 pixel types
+/// into this crate, which made it the slowest one to build (BL-78). Only `U8x3` and `U8x4` are
+/// used here.
+fn one_pass<P: PixelTrait>(
     src: &[u8],
     (src_w, src_h): (u32, u32),
     (width, height): (u32, u32),
-    kind: PixelType,
     alloc: Alloc<'_>,
 ) -> Result<Vec<u8>, EncodeError> {
     debug_assert!(src_w == width || src_h == height);
     let failed = |e: &dyn std::fmt::Display| EncodeError::Failed(format!("resize: {e}"));
-    let src = ImageRef::new(src_w, src_h, src, kind).map_err(|e| failed(&e))?;
+    let src = TypedImageRef::<P>::from_buffer(src_w, src_h, src).map_err(|e| failed(&e))?;
     let len = (width as usize)
         .checked_mul(height as usize)
-        .and_then(|n| n.checked_mul(kind.size()))
+        .and_then(|n| n.checked_mul(size_of::<P>()))
         .ok_or(EncodeError::OutOfMemory)?;
-    let buf = alloc(len)?;
-    let mut dst = Image::from_vec_u8(width, height, buf, kind).map_err(|e| failed(&e))?;
+    let mut buf = alloc(len)?;
+    let mut dst = TypedImage::<P>::from_buffer(width, height, &mut buf).map_err(|e| failed(&e))?;
     let options = ResizeOptions::new()
         .resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3))
         .use_alpha(false);
     Resizer::new()
-        .resize(&src, &mut dst, &options)
+        .resize_typed(&src, &mut dst, &options)
         .map_err(|e| failed(&e))?;
-    Ok(dst.into_vec())
+    Ok(buf)
 }
 
 #[cfg(test)]
 mod tests {
+    use fast_image_resize::PixelType;
+    use fast_image_resize::images::{Image, ImageRef};
+
     use super::*;
 
     #[test]

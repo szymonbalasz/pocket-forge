@@ -657,7 +657,8 @@ export interface Commands {
   /** `force`: close although a save is still pending (FR-PRJ-21, `unsaved` otherwise). */
   project_close: [{ force?: boolean }, Record<string, never>];
   project_get: [{ project_id?: string }, ProjectSnapshot | null];
-  project_put_draft: [{ draft: DraftInput }, { seq: number }];
+  /** `project_id`: another project open by then → `unknown_id`, nothing written (FR-PRJ-19). */
+  project_put_draft: [{ draft: DraftInput; project_id?: string }, { seq: number }];
   project_save_revision: [{ label?: string }, RevisionEntry];
   project_list_revisions: [{ project_id?: string }, RevisionEntry[]];
   edt_image_open: [{ project_id: string; image_id: string; max_side?: number }, ImageOpen];
@@ -921,6 +922,20 @@ export interface Commands {
   /** MCP §9 (slice 1): Agent connections in Settings. */
   mcp_settings_get: [Record<string, never>, McpSettings];
   mcp_settings_set: [{ enabled: boolean }, McpSettings];
+  /** FR-UPD-29: an error the UI met, for the log. `logged` is false past the session's cap. */
+  diag_ui_error: [UiError, { logged: boolean }];
+  /** FR-UPD-30: the text Copy diagnostics puts on the clipboard. */
+  diag_report: [Record<string, never>, { text: string }];
+  /** FR-UPD-31: opens the log folder, and nothing else. */
+  diag_open_logs: [Record<string, never>, Record<string, never>];
+}
+
+/** `diag_ui_error`'s input (FR-UPD-29). The core cuts long text. */
+export interface UiError {
+  kind: 'error' | 'unhandled_rejection' | 'react';
+  message: string;
+  stack?: string;
+  component_stack?: string;
 }
 
 export type CommandName = keyof Commands;

@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { ApiError } from '../../api';
 import {
   prjMock,
   samplePrjSeed,
@@ -9,6 +10,7 @@ import {
   type PrjMockState,
 } from '../../api/mocks/prj';
 import { installTestCore } from '../../api/mocks/testCore';
+import { setPlatformForTest } from '../../shared/platform';
 import { projectStore } from '../../store/project';
 import { ProjectPanel } from './ProjectPanel';
 import { ProjectStatus } from './ProjectStatus';
@@ -50,7 +52,10 @@ beforeEach(() => {
   projectStore.reset();
   rgnJob.id = null;
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setPlatformForTest(null);
+});
 
 test('FR-PRJ-48 FR-PRJ-12 the panel lists Working and the user folders on open', async () => {
   await openCrypt({
@@ -136,6 +141,41 @@ test('FR-PRJ-23 History lists revisions newest first; Save with a label and Rest
   });
 });
 
+test('FR-PRJ-23 FR-PRJ-19 History’s Save and Ctrl+S write what a panel holds back first; if that fails there is no revision', async () => {
+  await openCrypt();
+  const order: string[] = [];
+  const base = core.handlersSnapshot();
+  core.useHandlers({
+    ...base,
+    project_save_revision: (i) => {
+      order.push(`revision:${String(i.label ?? '')}`);
+      return base.project_save_revision!(i);
+    },
+  });
+  let refuse = false;
+  const off = projectStore.addFlush(async () => {
+    await Promise.resolve();
+    order.push('draft');
+    if (refuse) throw new Error('disk full');
+  });
+  const state = () => screen.getByTestId('prj-status-save').dataset.state;
+  try {
+    fireEvent.change(screen.getByTestId('prj-panel-history-label'), { target: { value: 'moss' } });
+    fireEvent.click(screen.getByTestId('prj-panel-history-save'));
+    await waitFor(() => expect(order).toEqual(['draft', 'revision:moss']));
+    await waitFor(() => expect(state()).toBe('saved'));
+    refuse = true;
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(state()).toBe('failed'));
+    fireEvent.click(screen.getByTestId('prj-panel-history-save'));
+    await waitFor(() => expect(order).toHaveLength(4));
+    await waitFor(() => expect(state()).toBe('failed'));
+    expect(order.slice(2)).toEqual(['draft', 'draft']);
+  } finally {
+    off();
+  }
+});
+
 test('FR-PRJ-23 Ctrl+S with nothing changed reports no changes', async () => {
   await openCrypt();
   fireEvent.keyDown(window, { key: 's', ctrlKey: true });
@@ -143,6 +183,15 @@ test('FR-PRJ-23 Ctrl+S with nothing changed reports no changes', async () => {
     expect(screen.getByTestId('prj-status-save').dataset.state).toBe('unchanged'),
   );
   expect(core.names()).toContain('project_save_revision');
+});
+
+test('FR-PRJ-23 FR-PRJ-59 Save’s tooltip names the shortcut the platform’s way', async () => {
+  await openCrypt();
+  expect(screen.getByTestId('prj-panel-history-save').title).toBe('Save a revision (Ctrl+S)');
+  cleanup();
+  setPlatformForTest('mac');
+  await openCrypt();
+  expect(screen.getByTestId('prj-panel-history-save').title).toBe('Save a revision (⌘S)');
 });
 
 test('FR-PRJ-23 History Save with nothing changed says so next to the button', async () => {
@@ -854,6 +903,52 @@ test('FR-PRJ-55 one image dropped on Working becomes the bottom image as one rev
   expect(projectStore.get().project?.layers[0]?.kind).toBe('base');
   const head = screen.getAllByTestId('prj-panel-history-item')[0]!;
   await waitFor(() => expect(head.dataset.reason).toBe('accept'));
+});
+
+test('FR-PRJ-55 FR-PRJ-19 a drop on Working writes what a panel holds back first; if that fails nothing is dropped and the reason shows', async () => {
+  await openCrypt();
+  let dropsBefore = -1;
+  let refuse = true;
+  const off = projectStore.addFlush(async () => {
+    await Promise.resolve();
+    dropsBefore = dropCalls().length;
+    if (refuse) throw new ApiError({ code: 'locked', message: 'the project file is locked' });
+  });
+  try {
+    await dropOn('working', ['D:/art/a.png']);
+    expect((await notice('working')).textContent).toBe('The project file is locked.');
+    expect((await notice('working')).dataset.kind).toBe('error');
+    expect(dropCalls()).toEqual([]);
+    expect(projectStore.get().project?.layers[0]?.kind).toBe('original');
+
+    refuse = false;
+    await dropOn('working', ['D:/art/a.png']);
+    await waitFor(async () =>
+      expect((await notice('working')).textContent).toBe('New image dropped: a.png.'),
+    );
+    expect(dropCalls()).toHaveLength(1);
+    expect(dropsBefore, 'the write came first').toBe(0);
+  } finally {
+    off();
+  }
+});
+
+test('FR-PRJ-55 FR-PRJ-19 a drop still writing the draft when another project opens drops nothing there, nor does one queued behind it', async () => {
+  await openCrypt();
+  let end: (() => void) | null = null;
+  const off = projectStore.addFlush(() => (end ? null : new Promise<void>((r) => (end = r))));
+  try {
+    await dropOn('working', ['D:/art/a.png']);
+    await dropOn('working', ['D:/art/b.png']); // queued behind it
+    await act(() => projectStore.open(`${LIB}/Maps/Harbour`));
+    expect(projectStore.get().project?.name).toBe('Harbour');
+    await act(async () => end!());
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(dropCalls()).toEqual([]);
+    expect(screen.queryByTestId('prj-panel-working-drop-notice')).toBeNull();
+  } finally {
+    off();
+  }
 });
 
 test('FR-PRJ-55 Working refuses more than one file, a running job, a read-only project and a file that is not an image, changing nothing', async () => {

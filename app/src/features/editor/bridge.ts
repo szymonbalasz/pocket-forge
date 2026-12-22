@@ -2,6 +2,7 @@
 // and handlers, and the compare source. EDT renders both in its own slots; the picker calls no
 // core command itself (FR-EDT-25).
 import { api, type MaskRef } from '../../api';
+import { projectStore, type Flush } from '../../store/project';
 import type { MaskSync } from './maskHandoff';
 import {
   editorStore,
@@ -68,6 +69,26 @@ export function setActiveMaskSync(s: MaskSync | null): void {
  *  with the core's error (`locked`, `conflict`, `io`) when the submit fails. */
 export function flushMask(): Promise<MaskRef | null> {
   return activeSync ? activeSync.flush() : Promise.resolve(null);
+}
+
+/** FR-PRJ-19: a mask change still waiting for its submit is written before a save, and before the
+ *  project closes (a failed one still lets it close). Returns the removal of both. */
+export function saveMaskFirst(sync: () => MaskSync | null): () => void {
+  const flush: Flush = () => {
+    const s = sync();
+    return s?.pending ? s.flush().then(() => undefined) : null;
+  };
+  const offFlush = projectStore.addFlush(flush);
+  const offGuard = projectStore.addCloseGuard((proceed) => {
+    const writing = flush();
+    if (!writing) return true;
+    void writing.catch(() => undefined).then(proceed);
+    return false;
+  });
+  return () => {
+    offFlush();
+    offGuard();
+  };
 }
 
 /** The validated region (R18) for RGN to fit and send; null while there is none. */

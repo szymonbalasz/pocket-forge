@@ -102,6 +102,10 @@ export async function mockCore(page: Page, seed: MockSeed = defaultSeed): Promis
       // spec overrides them (and app_info) and emits `app:update-progress` itself.
       app_update_check: () => fail('disabled', 'updates are off in this build'),
       app_update_install: () => fail('disabled', 'updates are off in this build'),
+      // FR-UPD-29–31: the log takes UI errors; Copy diagnostics and Open log folder answer.
+      diag_ui_error: () => ({ logged: true }),
+      diag_report: () => ({ text: 'Pocket Forge diagnostics\nVersion: 0.1.0 (local build)\n' }),
+      diag_open_logs: () => ({}),
       // MCP slice 1: Settings → Agent connections, off.
       mcp_settings_get: () => ({
         enabled: false,

@@ -1,0 +1,96 @@
+# The app walkthroughs (docs/guides/walkthrough.md, BL-61): scripts drive the real debug build on
+# Windows, with the fake provider and the fake chat.
+#
+# The promote check (FR-UPD-24) takes a passed run of THIS file on a release's commit as proof
+# that the app was walked. So a run here must not pass without walking:
+#   - main starts it by `push`, so the run belongs to the commit that was pushed;
+#   - only a docs-only push to main skips the walks, by ci.yml's own rule, and such a push gets no
+#     release (scripts/walk/walk.test.mjs keeps the two rules the same);
+#   - branches run it through walk-branch.yml, so their runs are not runs of this file.
+name: Walk
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+# No `concurrency`: a run on main is never cancelled or replaced.
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Fail fast if a real provider call is ever attempted (AGENTS §3.7).
+  PF_PROVIDER: fake
+
+jobs:
+  changes:
+    name: Changes (docs-only?)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # The same lines as in ci.yml. Change both.
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+          REF: ${{ github.ref_name }}
+        run: |
+          if [ "$REF" = "main" ] && [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -q '^0*$'; then
+            base="$BEFORE"
+          else
+            base=$(git merge-base origin/main HEAD)
+          fi
+          files=$(git diff --name-only "$base" HEAD || echo "unknown")
+          echo "$files"
+          if [ -z "$files" ] || echo "$files" | grep -qvE '^docs/|\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+      - run: node --test scripts/walk/walk.test.mjs
+
+  # Same job id and cache key as ci.yml's `windows`, so the build restores main's cache. It never
+  # saves one: ci.yml owns it.
+  windows:
+    name: Walkthroughs (Windows)
+    needs: changes
+    if: needs.changes.outputs.code == 'true' || github.ref != 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # As in ci.yml's `windows` job: another value is another cache key.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+          save-if: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Tauri build (debug, no installer; builds the frontend first)
+        run: pnpm exec tauri build --debug --no-bundle
+        working-directory: app
+      - name: Walk the app
+        run: node scripts/walk/run.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walk-attempt-${{ github.run_attempt }}
+          path: .pf-dev/walk/
+          include-hidden-files: true
+          retention-days: 14

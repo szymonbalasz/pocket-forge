@@ -13,8 +13,9 @@ import {
   subscribeDialogs as watchDialogs,
   windowHeld,
 } from '../../shared/dialogs';
-import type { ConfirmPlan } from './confirm';
-import { rgn, type UiError } from './store';
+import type { ConfirmPlan } from '../../shared/spend/confirm';
+import type { UiError } from '../../shared/spend/errors';
+import { rgn } from './store';
 
 export interface AgentConfirmState {
   /** Waiting requests, oldest first; the first one is shown when no other dialog is open. */
