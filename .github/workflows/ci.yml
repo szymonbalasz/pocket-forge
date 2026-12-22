@@ -202,7 +202,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows
-          save-if: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -237,7 +237,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-core
-          save-if: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Tests (pf-core, pf-provider, pf-chat)
         run: cargo test -p pf-core -p pf-provider -p pf-chat --locked
         env:
