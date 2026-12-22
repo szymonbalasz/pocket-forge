@@ -8,13 +8,13 @@ At most 5 worker sessions at once. Workers are interactive Claude Code sessions 
 
 | Lane | Task | Branch | State |
 |---|---|---|---|
-| 1 now | BL-60: read the show deadline before the event | `fix/show-deadline` | next |
-| 1 now | BL-59 (a): the open sweep keeps fresh chat temp files | `fix/chat-temp-sweep` | next |
-| 1 now | macOS CI split, `pf-core` on Windows, dependency audit, lock bumps, hygiene in `check` | `fix/ci-balance` | next |
-| 1 now | Release hold and promote ([ADR 0007](../architecture/adr/0007-release-promotion.md)) | `build/release-hold` | next |
-| 2 spike | BL-61: can Playwright drive the real app over CDP on the Windows runner? | `spike/ci-cdp` | next |
+| 1 now | BL-60: read the show deadline before the event | `fix/show-deadline` | merged |
+| 1 now | BL-59 (a): the open sweep keeps fresh chat temp files | `fix/chat-temp-sweep` | in CI |
+| 1 now | macOS CI split, `pf-core` on Windows, dependency audit, lock bumps, hygiene in `check` | `fix/ci-balance` | in CI |
+| 1 now | Release hold and promote ([ADR 0007](../architecture/adr/0007-release-promotion.md)) | `build/release-hold` | in CI |
+| 2 spike | BL-61: can Playwright drive the real app over CDP on the Windows runner? | `spike/ci-cdp` | trial run in CI |
 | 2 | The walkthrough harness and its first two walks | `build/ci-walk` | waits for the spike |
-| 1 | Folder copies outside the state lock | `fix/copy-lock` | waits for a slot |
+| 1 | Folder copies outside the state lock | `fix/copy-lock` | building |
 | 1 | Log file and Copy diagnostics | `build/diagnostics` | waits for a slot |
 | 1 | Library search (index only if a measurement says so) | `build/library-search` | waits for a slot |
 | 1 | Mac wording on macOS | `fix/mac-wording` | waits for a slot |
