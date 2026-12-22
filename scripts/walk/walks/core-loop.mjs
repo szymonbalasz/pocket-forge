@@ -360,6 +360,11 @@ export default {
     step('Everything is still there', async (w) => {
       const { check, ui, state } = w;
       await ui.openMap(NAME);
+      check.eq(
+        'the status says Mask saved at once',
+        await ui.attr('edt-mask-status', 'data-state'),
+        'saved',
+      );
       const { region } = state;
       await check.until(
         'the region',
