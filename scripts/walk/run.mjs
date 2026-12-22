@@ -15,6 +15,7 @@ import { summary } from './lib/summary.mjs';
 import { Ui } from './lib/ui.mjs';
 import coreLoop from './walks/core-loop.mjs';
 import homeAndSettings from './walks/home-and-settings.mjs';
+import libraryFolder from './walks/library-folder.mjs';
 import promptChat from './walks/prompt-chat.mjs';
 
 /** Every walk, in the order they run. A new walk is one file and one line here. */
@@ -22,6 +23,7 @@ const WALKS = {
   'core-loop': coreLoop,
   'prompt-chat': promptChat,
   'home-and-settings': homeAndSettings,
+  'library-folder': libraryFolder,
 };
 
 const names = process.argv.slice(2).filter((a) => a !== '--');
