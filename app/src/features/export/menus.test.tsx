@@ -29,6 +29,9 @@ const LIB = 'C:/pf-mock/library';
 const CRYPT = `${LIB}/Maps/Crypt`;
 const HARBOUR = `${LIB}/Maps/Harbour`;
 let mock: PrjMockState;
+/** Events the mock sends late. A test waits for its own before it ends, or they reach the next
+ *  test as an agent's export. */
+let late: Promise<void>[] = [];
 
 const plan = (webp: string | null = null): ExportPlan => ({
   width: 512,
@@ -80,7 +83,8 @@ async function setup(
     project_prefetch_original: () => ({ ready: true }),
     export_start: () => ({ export_id: `01JEXP${String(++n).padStart(20, '0')}` }),
     export_cancel: (i) => {
-      setTimeout(() => core.emit('export:canceled', { export_id: i.export_id }), 5);
+      const canceled = () => core.emit('export:canceled', { export_id: i.export_id });
+      late.push(new Promise((r) => setTimeout(r, 5)).then(canceled));
       return {};
     },
     ...extra,
@@ -119,7 +123,9 @@ beforeEach(() => {
   exportStore.reset();
   menuExport.reset();
 });
-afterEach(() => {
+afterEach(async () => {
+  await act(() => Promise.all(late));
+  late = [];
   cleanup();
   setPlatformForTest(null);
 });
@@ -307,6 +313,10 @@ test('FR-EXP-32 an image file’s menu exports into exports/ and saves as; other
     source: `${CRYPT}/references/statue.png`,
     dest: 'D:/out/statue.jpg',
   });
+  // Its events are timed: wait for the last, or they reach the next test as an agent's export.
+  await waitFor(() =>
+    expect(screen.getByTestId('exp-toast-path').textContent).toBe('D:/out/statue.jpg'),
+  );
 });
 
 test('FR-EXP-32 a pack image has Save as and Open in Explorer, no Export as', async () => {
