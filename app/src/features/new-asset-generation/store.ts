@@ -26,6 +26,18 @@ import {
 } from '../../api';
 import { isFolderMovedError, projectStore, type CloseGuard } from '../../store/project';
 import { reportJobRequested } from '../../shared/jobsRequested';
+import { withinConfirmed, type ConfirmPlan } from '../../shared/spend/confirm';
+import {
+  evaluateInput,
+  fromEvaluation,
+  missingRequired,
+  sentValues,
+  withRemembered,
+  type Values,
+} from '../../shared/spend/controls';
+import { errorText, uiErrorFrom, type UiError } from '../../shared/spend/errors';
+import { EstimateDebouncer } from '../../shared/spend/estimate';
+import { createLatest } from '../../shared/spend/latest';
 import {
   referencesBlocker,
   referencesCostKey,
@@ -35,20 +47,7 @@ import {
   restoreReferences,
   settleReferences,
 } from '../references';
-import {
-  errorText,
-  EstimateDebouncer,
-  evaluateInput,
-  fromEvaluation,
-  missingRequired,
-  refreshJobs,
-  sentValues,
-  withinConfirmed,
-  withRemembered,
-  type ConfirmPlan,
-  type UiError,
-  type Values,
-} from '../region-edit';
+import { refreshJobs } from '../region-edit';
 import { clampGrid, clampLongSide, longSideLimits, sizeFor, sizeKey, type GenResult } from './size';
 
 export type EstimateStatus = 'idle' | 'waiting' | 'loading' | 'ready' | 'error';
@@ -161,19 +160,11 @@ function set(patch: Partial<GenState> | ((s: GenState) => Partial<GenState>)): v
   for (const l of listeners) l();
 }
 
-const uiError = (e: unknown): UiError =>
-  e instanceof ApiError
-    ? {
-        code: (e.detail as { provider?: { code?: string } } | undefined)?.provider?.code ?? e.code,
-        message: e.message,
-        ...(e.field ? { field: e.field } : {}),
-      }
-    : { code: 'ui', message: String(e) };
+const uiError = uiErrorFrom((e) => e instanceof ApiError);
 
 /** The last value of each async load wins. */
-const tokens: Record<string, number> = {};
-const nextToken = (k: string) => (tokens[k] = (tokens[k] ?? 0) + 1);
-const isCurrent = (k: string, t: number) => tokens[k] === t;
+const latest = createLatest();
+const { next: nextToken, isCurrent } = latest;
 
 const debouncer = new EstimateDebouncer((sig) => void runEstimate(sig));
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
@@ -637,7 +628,7 @@ export const gen = {
     // As RGN: an edit still waiting for its save goes with the project (never into another).
     if (draftTimer) clearTimeout(draftTimer);
     draftTimer = null;
-    for (const k of Object.keys(tokens)) nextToken(k);
+    latest.dropAll();
     state = initial;
     reportJobRequested('gen', false);
     for (const l of listeners) l();

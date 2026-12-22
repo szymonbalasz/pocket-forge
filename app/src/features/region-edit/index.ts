@@ -21,27 +21,12 @@ registerSettingsSection({
 });
 
 // Shared with GEN's New image tab (new-asset-generation §6): the capability control renderer
-// (Appendix A), its pure helpers, the estimate debounce, the spend confirm and the job runner's
-// state (one active job per project, FR-GEN-22).
+// (Appendix A), the spend confirm dialog and the job runner's state (one active job per project,
+// FR-GEN-22). What both flows compute is in shared/spend/.
 export { ControlField } from './ControlField';
 export { Hint } from './Hint';
-export {
-  controlKind,
-  costSignature,
-  evaluateInput,
-  fromEvaluation,
-  isValueControl,
-  missingRequired,
-  sentValues,
-  stateOf,
-  withRemembered,
-  type Control,
-  type Values,
-} from './controls';
-export { EstimateDebouncer } from './estimate';
 export { SpendConfirm, type SpendConfirmProps } from './ConfirmDialog';
-export { withinConfirmed, type ConfirmPlan, type SpendEstimate } from './confirm';
-export { amountLabel, costLabel, errorText } from './format';
-export { useActiveJobId, refreshJobs, type UiError } from './store';
+export { amountLabel, costLabel } from './format';
+export { useActiveJobId, refreshJobs } from './store';
 // FR-PRJ-55 (#61): PRJ's panel drops an image on Working through the pick path.
 export { dropNewImage, PATCHES_KEPT, type DropResult } from './store';

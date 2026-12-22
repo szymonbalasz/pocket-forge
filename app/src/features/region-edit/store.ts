@@ -30,6 +30,19 @@ import {
 } from '../../api';
 import { generateTab, NEW_IMAGE_TAB, REGION_TAB } from '../../shared/generateTabs';
 import { reportJobRequested } from '../../shared/jobsRequested';
+import { withinConfirmed, type ConfirmPlan } from '../../shared/spend/confirm';
+import {
+  costSignature,
+  evaluateInput,
+  missingRequired,
+  fromEvaluation,
+  withRemembered,
+  sentValues,
+  type Values,
+} from '../../shared/spend/controls';
+import { errorText, uiErrorFrom, type UiError } from '../../shared/spend/errors';
+import { EstimateDebouncer } from '../../shared/spend/estimate';
+import { createLatest } from '../../shared/spend/latest';
 import {
   folderMoved,
   isFolderMovedError,
@@ -56,25 +69,7 @@ import {
   restoreReferences,
   settleReferences,
 } from '../references';
-import { withinConfirmed, type ConfirmPlan } from './confirm';
-import {
-  costSignature,
-  evaluateInput,
-  missingRequired,
-  fromEvaluation,
-  withRemembered,
-  sentValues,
-  type Values,
-} from './controls';
-import { EstimateDebouncer } from './estimate';
-import { errorText } from './format';
 import { defaultSelection, isActive, iterationCandidates, orderRows } from './tracker';
-
-export interface UiError {
-  code: string;
-  message: string;
-  field?: string;
-}
 
 export interface LiveJob {
   state: JobState;
@@ -227,19 +222,11 @@ function set(patch: Partial<RgnState> | ((s: RgnState) => Partial<RgnState>)): v
   for (const l of listeners) l();
 }
 
-const uiError = (e: unknown): UiError =>
-  e instanceof ApiError
-    ? {
-        code: (e.detail as { provider?: { code?: string } } | undefined)?.provider?.code ?? e.code,
-        message: e.message,
-        ...(e.field ? { field: e.field } : {}),
-      }
-    : { code: 'ui', message: String(e) };
+const uiError = uiErrorFrom((e) => e instanceof ApiError);
 
 /** The last value of each async load wins: a token per kind drops stale answers. */
-const tokens: Record<string, number> = {};
-const nextToken = (k: string) => (tokens[k] = (tokens[k] ?? 0) + 1);
-const isCurrent = (k: string, t: number) => tokens[k] === t;
+const latest = createLatest();
+const { next: nextToken, isCurrent } = latest;
 
 const debouncer = new EstimateDebouncer((sig) => void runEstimate(sig));
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1239,7 +1226,7 @@ export const rgn = {
     accepting = acceptingKey = null; // another project's accept doesn't hold this one's
     acceptRefused = false;
     retuning = Promise.resolve();
-    for (const k of Object.keys(tokens)) nextToken(k);
+    latest.dropAll();
     if (state.projectId) editorBridge.setCandidates(null);
     state = { ...initial, maskPainted: state.maskPainted }; // EDT's, not the project's
     reportJobRequested('rgn', false);

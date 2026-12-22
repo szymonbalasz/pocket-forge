@@ -8,6 +8,8 @@ import { RadioGroup, Select, Switch } from 'radix-ui';
 
 import { pickPaths } from '../../api';
 import { chatContext } from '../../shared/chatContext';
+import { isValueControl, stateOf } from '../../shared/spend/controls';
+import { errorText } from '../../shared/spend/errors';
 import { useProjectState } from '../../store/project';
 import { PromptBlock } from '../prompt-helper';
 import { openProviderSettings } from '../provider';
@@ -17,10 +19,7 @@ import {
   ControlField,
   costLabel,
   Hint,
-  errorText,
-  isValueControl,
   SpendConfirm,
-  stateOf,
   useActiveJobId,
 } from '../region-edit';
 import {

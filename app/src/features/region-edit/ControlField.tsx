@@ -4,7 +4,7 @@ import { useEffect, useState, type KeyboardEvent } from 'react';
 import { Select, Slider, Switch } from 'radix-ui';
 
 import type { ControlState } from '../../api';
-import { controlKind, controlLabel, snap, type Control } from './controls';
+import { controlKind, controlLabel, snap, type Control } from '../../shared/spend/controls';
 import { Hint } from './Hint';
 
 const NONE = '__none__';
