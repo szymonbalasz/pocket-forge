@@ -65,6 +65,9 @@ jobs:
     if: needs.changes.outputs.code == 'true' || github.ref != 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      # As in ci.yml's `windows` job: another value is another cache key.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
       - name: Rust toolchain (rust-toolchain.toml)

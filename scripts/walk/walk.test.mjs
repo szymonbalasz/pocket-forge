@@ -205,6 +205,18 @@ test('FR-UPD-24 walk.yml and ci.yml share one docs-only rule', () => {
   assert.ok(!ci.script.slice(walk.script.length).some((l) => l.includes('code=')));
 });
 
+test('BL-78 the walks build with the variables of the ci.yml job whose cache they restore', () => {
+  // rust-cache puts CARGO_* into its key, so another value would start every walk cold.
+  const cargoEnv = (name) => {
+    const text = workflow(name);
+    const job = text.slice(text.indexOf('\n  windows:\n')).split('\n    steps:\n')[0];
+    return [text.split('\njobs:\n')[0], job].map((t) => t.match(/^ +CARGO_\w+: .+$/gm));
+  };
+  const [top, job] = cargoEnv('ci.yml');
+  assert.ok(top.length && job.length);
+  assert.deepEqual(cargoEnv('walk.yml'), [top, job]);
+});
+
 test('FR-UPD-24 only a docs-only push to main skips the walks', () => {
   const text = workflow('walk.yml');
   // `push` to main and nothing that gives a run to another commit; branches use another file.

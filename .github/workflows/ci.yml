@@ -190,6 +190,11 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      # Line tables are enough for a panic's file and line and for backtraces. Full debug info
+      # makes the build slower and the cache a third bigger (BL-78). walk.yml restores
+      # this job's cache, so it needs the same value.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
       - name: Rust toolchain (rust-toolchain.toml)
@@ -210,19 +215,21 @@ jobs:
       - name: Smoke (launch, UI reaches the core, exit)
         run: node scripts/tauri-smoke.mjs --no-build
       - run: cargo test -p pocket-forge --locked
-      - name: pf-provider OS credential store test (Windows only, FR-PRV-06)
-        run: cargo test -p pf-provider --locked fr_prv_06
-      - name: pf-chat tests on Windows (Job Object, process tree; R89)
-        run: cargo test -p pf-chat --locked
 
-  # pf-core on Windows (BL-46): its cfg(windows) tests and Windows file-handle behaviour (a folder
-  # rename or delete with a file still open). No Tauri, so no frontend build.
+  # The crates without Tauri on Windows, so no frontend build: pf-core (BL-46: its cfg(windows)
+  # tests and Windows file-handle behaviour, such as a folder rename or delete with a file still
+  # open), pf-provider (the OS credential store, FR-PRV-06) and pf-chat (Job Object, process tree;
+  # R89). One command, so they share one set of dependencies.
   windows-core:
-    name: Windows pf-core tests
+    name: Windows pf-core, pf-provider, pf-chat tests
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
+    env:
+      # Line tables are enough for a panic's file and line and for backtraces. Full debug info
+      # makes the build slower and the cache a third bigger (BL-78).
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
       - name: Rust toolchain (rust-toolchain.toml)
@@ -231,7 +238,13 @@ jobs:
         with:
           key: windows-core
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test -p pf-core --locked
+      - name: Tests (pf-core, pf-provider, pf-chat)
+        run: cargo test -p pf-core -p pf-provider -p pf-chat --locked
+        env:
+          # The default temp folder is on C:, where the tests' many small synced writes take two to
+          # three times as long as on D: (BL-78).
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
 
   # macOS (owner's dev machine), three parallel jobs (GitHub runs at most five macOS jobs at once):
   # clippy, the app (build + smoke + tests) and the crates' tests. Tests cover the crates with macOS
