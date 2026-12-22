@@ -140,6 +140,41 @@ test('FR-PRJ-23 History lists revisions newest first; Save with a label and Rest
   });
 });
 
+test('FR-PRJ-23 FR-PRJ-19 History’s Save and Ctrl+S write what a panel holds back first; if that fails there is no revision', async () => {
+  await openCrypt();
+  const order: string[] = [];
+  const base = core.handlersSnapshot();
+  core.useHandlers({
+    ...base,
+    project_save_revision: (i) => {
+      order.push(`revision:${String(i.label ?? '')}`);
+      return base.project_save_revision!(i);
+    },
+  });
+  let refuse = false;
+  const off = projectStore.addFlush(async () => {
+    await Promise.resolve();
+    order.push('draft');
+    if (refuse) throw new Error('disk full');
+  });
+  const state = () => screen.getByTestId('prj-status-save').dataset.state;
+  try {
+    fireEvent.change(screen.getByTestId('prj-panel-history-label'), { target: { value: 'moss' } });
+    fireEvent.click(screen.getByTestId('prj-panel-history-save'));
+    await waitFor(() => expect(order).toEqual(['draft', 'revision:moss']));
+    await waitFor(() => expect(state()).toBe('saved'));
+    refuse = true;
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(state()).toBe('failed'));
+    fireEvent.click(screen.getByTestId('prj-panel-history-save'));
+    await waitFor(() => expect(order).toHaveLength(4));
+    await waitFor(() => expect(state()).toBe('failed'));
+    expect(order.slice(2)).toEqual(['draft', 'draft']);
+  } finally {
+    off();
+  }
+});
+
 test('FR-PRJ-23 Ctrl+S with nothing changed reports no changes', async () => {
   await openCrypt();
   fireEvent.keyDown(window, { key: 's', ctrlKey: true });

@@ -78,6 +78,9 @@ export class MaskSync {
   /** BL-31: set while the stored mask is being reloaded; resolved by `markLoaded` / `resume`. */
   private held: { done: Promise<void>; release: () => void } | null = null;
 
+  /** Set by `markLoaded`: the next change is the load itself, not an edit. */
+  private loading = false;
+
   constructor(private readonly deps: MaskSyncDeps) {}
 
   /** BL-31 (Keep other): the store now holds another mask, being reloaded. A hard cancel: the
@@ -107,7 +110,8 @@ export class MaskSync {
     this.changed();
   }
 
-  /** The mask loaded on reopen is what the store holds: no submit until it changes (FR-EDT-19). */
+  /** The mask loaded on reopen is what the store holds: no submit until it changes (FR-EDT-19).
+   *  Call it right before the controller's `load`. */
   markLoaded(mask: MaskBuffer | null, maskId: string | null): void {
     const h = this.held;
     this.held = null;
@@ -120,13 +124,16 @@ export class MaskSync {
         }
       : null;
     this.refresh();
+    this.loading = true;
   }
 
   /** Any content change (dabs, fill, clear, region, undo, stroke end): restart the debounce.
-   *  Called per dab, so O(1): the exact comparison waits for the timer or a flush. */
+   *  Called per dab, so O(1): the exact comparison waits for the timer or a flush. The load after
+   *  `markLoaded` compares at once: an unchanged mask says saved, one its region changed is sent. */
   changed(): void {
     if (this.disposed || this.held) return;
-    this.refresh(false);
+    this.refresh(this.loading);
+    this.loading = false;
     if (!this.deps.buffer() || this.deps.readOnly()) return;
     if (this.deps.version() === this.savedVersion) return;
     this.schedule();

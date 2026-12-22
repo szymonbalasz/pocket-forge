@@ -199,17 +199,27 @@ describe('mask hand-off', () => {
     stored.data.fill(9);
     r.sync.markLoaded(stored, 'M0');
     r.ctl.load(region, stored);
+    // At once, not after the 2 s debounce: nothing changed, so it never says unsaved (FR-EDT-28).
+    expect(r.statuses).toEqual([{ kind: 'saved' }]);
+    expect(r.sync.pending).toBe(false);
     await vi.advanceTimersByTimeAsync(MASK_SUBMIT_DEBOUNCE_MS * 2);
     expect(r.sent).toHaveLength(0);
-    expect(r.sync.current).toEqual({ kind: 'saved' });
+    expect(r.statuses).toEqual([{ kind: 'saved' }]);
     expect(await r.sync.flush()).toEqual({ mask_id: 'M0', rect: region.inner });
 
     const s = rig();
     s.sync.markLoaded(stored, 'M0');
     s.ctl.load({ ...region, inner: { ...region.inner, x: 20 } }, stored);
+    expect(s.sync.current).toEqual({ kind: 'unsaved', reason: 'pending' });
     await vi.advanceTimersByTimeAsync(MASK_SUBMIT_DEBOUNCE_MS);
     expect(s.sent).toHaveLength(1);
     expect(s.sent[0]!.rect.x).toBe(20);
+
+    // Only the load is compared at once: the first stroke after it is an edit as before.
+    stroke(r.ctl, 12, 30);
+    expect(r.sync.current).toEqual({ kind: 'unsaved', reason: 'pending' });
+    await vi.advanceTimersByTimeAsync(MASK_SUBMIT_DEBOUNCE_MS);
+    expect(r.sent).toHaveLength(1);
   });
 });
 
