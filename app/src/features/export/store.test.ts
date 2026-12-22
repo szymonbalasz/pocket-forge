@@ -176,6 +176,15 @@ describe('export store', () => {
     expect(h.exp.prefetchOriginal).toHaveBeenCalledTimes(2);
   });
 
+  test('FR-EXP-37 another project starts without the last one’s checkbox', async () => {
+    h.exp.plan.mockResolvedValue(plan({ transparent: true }));
+    await bound();
+    expect(exportStore.get().transparent).toBe(true);
+    h.exp.plan.mockResolvedValue(plan({ transparent: null }));
+    await exportStore.bind('p2');
+    expect(exportStore.get().transparent).toBe(false);
+  });
+
   test('FR-EXP-28 a prefetch that says ready, or fails, is honoured', async () => {
     h.exp.prefetchOriginal.mockResolvedValueOnce({ ready: true });
     await bound();

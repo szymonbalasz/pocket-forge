@@ -8,8 +8,9 @@ use std::sync::Arc;
 use image::RgbImage;
 use pf_imaging::{RgbaRows, edits_outside_outline};
 
-use super::run::layer_stack;
+use super::run::{is_drawn_patch, layer_stack};
 use super::settings::PlanWarning;
+use crate::context::FsAttributes;
 use crate::manifest::Layer;
 
 /// What the check reads, taken under the state lock.
@@ -23,9 +24,17 @@ pub(super) struct OutlineCheck {
 }
 
 impl OutlineCheck {
-    /// Whether an edit lies clearly outside the outline; `None` if a file can't be read (the
-    /// export says so, FR-EXP-22).
-    pub fn run(&self) -> Option<bool> {
+    /// Whether an edit lies clearly outside the outline; `None` if a file is only in the cloud (a
+    /// plan never downloads) or can't be read (the export says so, FR-EXP-22).
+    pub fn run(&self, fs: &dyn FsAttributes) -> Option<bool> {
+        let patches = self.layers.iter().filter(|l| is_drawn_patch(l));
+        let files = patches.filter_map(|l| Some(self.project_dir.join(l.file.as_deref()?)));
+        if files
+            .chain([self.base.clone()])
+            .any(|f| fs.is_cloud_only(&f))
+        {
+            return None;
+        }
         let stack = layer_stack(&self.project_dir, &self.original, &self.layers, || Ok(())).ok()?;
         RgbaRows::open(&self.base)
             .and_then(|rows| edits_outside_outline(&stack, rows))

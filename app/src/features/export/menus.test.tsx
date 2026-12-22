@@ -304,6 +304,10 @@ test('FR-EXP-32 an image file’s menu exports into exports/ and saves as; other
     source: `${CRYPT}/references/statue.png`,
     dest: 'D:/out/statue.jpg',
   });
+  // Its events are timed: wait for the last, or they reach the next test as an agent's export.
+  await waitFor(() =>
+    expect(screen.getByTestId('exp-toast-path').textContent).toBe('D:/out/statue.jpg'),
+  );
 });
 
 test('FR-EXP-32 a pack image has Save as and Open in Explorer, no Export as', async () => {
@@ -468,11 +472,12 @@ test('FR-EXP-38 the plan, and its outline warning, follow the layers', async () 
   const snap = projectStore.get().project!;
   const get = vi.spyOn(api.project, 'get');
   try {
-    // An accept adds a layer; the project is read again.
+    // An accept commits a new head with one more layer; the window reads the project again.
     outside = true;
     const patch = { ...snap.layers[0]!, id: '01JPATCH000000000000000001', kind: 'patch' as const };
-    get.mockResolvedValue({ ...snap, layers: [...snap.layers, patch] });
-    await act(() => projectStore.reload());
+    const head_revision = '01JHEAD0000000000000000001';
+    get.mockResolvedValue({ ...snap, head_revision, layers: [...snap.layers, patch] });
+    await act(async () => core.emit('project:committed', { seq: 9, head_revision }));
     await waitFor(() =>
       expect(screen.getByTestId('exp-panel-warnings').textContent).toContain('outside the outline'),
     );

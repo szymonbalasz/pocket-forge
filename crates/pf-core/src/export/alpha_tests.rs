@@ -381,6 +381,28 @@ fn fr_exp_38_golden_g_an_edit_across_the_outline_is_cut_there_and_warns() {
     assert_eq!(t.last_event("export:failed")["code"], "layer_unreadable");
 }
 
+#[test]
+fn fr_exp_38_the_plan_never_downloads_a_file_to_check_it() {
+    let fs = Arc::new(crate::context::FakeFsAttributes::default());
+    let t = setup_file("tokens", "Shield.png", &png(token()), |ctx| {
+        ctx.fs = Box::new(fs.clone());
+    });
+    let (patch, x, y) = axe_patch(190, 244);
+    let id = t.add_layer(&patch, x, y);
+    let base = t.core.state().project.as_ref().unwrap().base_path();
+    let (calls, s) = (
+        fs.hydrate_calls.load(Ordering::SeqCst),
+        settings(None, None, "png"),
+    );
+    for file in [base.unwrap(), t.project.join(layer_file(id))] {
+        fs.cloud_only.lock().unwrap().insert(file.clone());
+        assert!(!t.warns(s.clone()), "{}", file.display());
+        fs.cloud_only.lock().unwrap().remove(&file);
+    }
+    assert_eq!(fs.hydrate_calls.load(Ordering::SeqCst), calls);
+    assert!(t.warns(s));
+}
+
 // ------------------------------------------------------------------ FR-EXP-39
 
 #[test]

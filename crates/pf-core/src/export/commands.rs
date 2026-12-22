@@ -101,7 +101,7 @@ impl Command for ExportPlan {
         if !s.keeps_alpha(s.format, alpha) {
             return Ok(plan);
         }
-        let Some(check) = outline_check(core, p) else {
+        let Some(check) = outline_check(p) else {
             return Ok(plan);
         };
         let known = exp
@@ -111,7 +111,7 @@ impl Command for ExportPlan {
             .map(|(_, outside)| *outside);
         drop(state);
         let outside = known.or_else(|| {
-            let outside = check.run()?;
+            let outside = check.run(&*core.ctx.fs)?;
             core.state().exp.outside = Some((check.key.clone(), outside));
             Some(outside)
         });
@@ -122,18 +122,15 @@ impl Command for ExportPlan {
     }
 }
 
-/// The FR-EXP-38 check for the open project's stack, or `None` with no patch to check, or with a
-/// base file that is only in the cloud (a plan never downloads).
-fn outline_check(core: &Core, p: &OpenProject) -> Option<OutlineCheck> {
-    let base = p.base_path()?;
-    let patches = p.manifest.layers.iter().any(run::is_drawn_patch);
-    if !patches || core.ctx.fs.is_cloud_only(&base) {
+/// The FR-EXP-38 check for the open project's stack, or `None` with no patch to check.
+fn outline_check(p: &OpenProject) -> Option<OutlineCheck> {
+    if !p.manifest.layers.iter().any(run::is_drawn_patch) {
         return None;
     }
     Some(OutlineCheck {
         key: run::layers_hash(&p.manifest.layers),
         project_dir: p.dir.clone(),
-        base,
+        base: p.base_path()?,
         original: p.decoded.ready()?,
         layers: p.manifest.layers.clone(),
     })
