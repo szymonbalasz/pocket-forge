@@ -402,20 +402,17 @@ export default {
         () => ui.id('edt-picker-item').count(),
         3,
       );
-      const s = await ui.stage();
-      const { w: iw, h: ih } = state.image;
-      const scale = Math.min(s.w / iw, s.h / ih);
-      const [left, top] = [(s.w - iw * scale) / 2, (s.h - ih * scale) / 2];
-      const whole = {
-        left,
-        top,
-        right: left + iw * scale,
-        bottom: top + ih * scale,
-      };
       await check.until(
         'the whole map is on the canvas, centred, to a pixel',
-        async () => mapOn(await ui.pixels(s)),
-        (box) => Object.keys(whole).every((side) => Math.abs(box[side] - whole[side]) <= 1),
+        async () => {
+          const s = await ui.stage();
+          const { w: iw, h: ih } = state.image;
+          const scale = Math.min(s.w / iw, s.h / ih);
+          const [left, top] = [(s.w - iw * scale) / 2, (s.h - ih * scale) / 2];
+          const fit = { left, top, right: left + iw * scale, bottom: top + ih * scale };
+          return { fit, map: mapOn(await ui.pixels(s)) };
+        },
+        ({ fit, map }) => Object.keys(fit).every((side) => Math.abs(map[side] - fit[side]) <= 1),
         { every: 250 },
       );
       const now = manifest(w);
