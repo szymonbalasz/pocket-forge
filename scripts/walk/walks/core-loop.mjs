@@ -17,6 +17,10 @@ const ROOM = { x: 120, y: 1940, w: 390, h: 250 };
 
 const manifest = (w) => readJson(join(w.state.dir, 'project.json'));
 
+const mask = (w, id) => readPng(join(w.state.dir, '.pforge', 'masks', `${id}.png`));
+/** Its fully painted pixels. */
+const white = (png) => png.rgb.filter((v) => v === 255).length / 3;
+
 /** The screen rect of the region at Fit. */
 async function regionRect(w) {
   const { ui, state } = w;
@@ -167,16 +171,16 @@ export default {
       await ui.saved();
       const { draft } = manifest(w);
       check.eq('the draft on disk has the region', draft.region.inner, state.region);
-      const mask = readPng(join(state.dir, '.pforge', 'masks', `${draft.mask_id}.png`));
+      const saved = mask(w, draft.mask_id);
       check.eq(
         'its mask has the size of the region',
-        [mask.width, mask.height],
+        [saved.width, saved.height],
         [state.region.w, state.region.h],
       );
-      const white = mask.rgb.filter((v) => v === 255).length / 3;
+      const count = white(saved);
       check.ok(
         'part of it is painted, not all',
-        white > 0 && white < mask.width * mask.height * 0.9,
+        count > 0 && count < saved.width * saved.height * 0.9,
       );
     }),
 
@@ -313,6 +317,30 @@ export default {
       );
       check.eq('it is the current one', saved.head_revision, saved.revisions.at(-1).id);
       check.eq('the draft has the new prompt', saved.draft.final_prompt, NEXT);
+    }),
+
+    step('Paint a stroke and save at once', async (w) => {
+      const { app, check, ui, state } = w;
+      const before = manifest(w);
+      const view = await ui.fit(state.image);
+      await app.page.keyboard.press('b');
+      const { x, y, w: rw, h: rh } = state.region;
+      await ui.drag([view.at(x + rw * 0.1, y + rh * 0.2), view.at(x + rw * 0.1, y + rh * 0.8)]);
+      await app.page.keyboard.press('Control+s');
+      const saved = await check.until(
+        'Ctrl+S makes one more revision',
+        () => manifest(w),
+        (m) => m.revisions.length > before.revisions.length,
+      );
+      check.eq('only one', saved.revisions.length, before.revisions.length + 1);
+      const revision = readJson(
+        join(state.dir, '.pforge', 'revisions', `${saved.head_revision}.json`),
+      );
+      check.ok('it points at a new mask', revision.draft.mask_id !== before.draft.mask_id);
+      check.ok(
+        'which has the stroke',
+        white(mask(w, revision.draft.mask_id)) > white(mask(w, before.draft.mask_id)),
+      );
       await ui.saved();
       state.saved = manifest(w);
       state.model = await ui.text('rgn-panel-model');
