@@ -330,6 +330,21 @@ export function spendCases(a: SpendAdapter): void {
       expect(cost()).toBe(1);
     });
 
+    test('FR-RGN-12 FR-GEN-20 an input change while an estimate runs: its late error is dropped', async () => {
+      await ready();
+      const held = holdEstimates();
+      act(() => a.setCount(3));
+      await pass(DEBOUNCE_MS);
+      expect(held).toHaveLength(1);
+      act(() => a.setCount(4));
+      await held[0]!.fail({ code: 'io', message: 'late' });
+      expect(a.state().estimate).toMatchObject({ status: 'waiting', error: null });
+      await pass(DEBOUNCE_MS);
+      expect(held).toHaveLength(2);
+      await held[1]!.answer();
+      await waitFor(() => expect(cost()).toBe(4));
+    });
+
     test('FR-RGN-12 FR-GEN-20 back to an earlier input: only the estimate asked last counts', async () => {
       await ready();
       const held = holdEstimates();
@@ -391,6 +406,17 @@ export function spendCases(a: SpendAdapter): void {
       await waitFor(() => expect(a.state().estimate.status).toBe('idle'));
       await held[0]!.answer();
       expect(a.state().estimate).toMatchObject({ status: 'idle', result: null });
+    });
+
+    test('§7 offline while an estimate runs: its late error is dropped', async () => {
+      await ready();
+      const held = holdEstimates();
+      act(() => a.setCount(3));
+      await pass(DEBOUNCE_MS);
+      setOnline(false);
+      await waitFor(() => expect(a.state().estimate.status).toBe('idle'));
+      await held[0]!.fail({ code: 'io', message: 'late' });
+      expect(a.state().estimate).toMatchObject({ status: 'idle', error: null });
     });
 
     test('§7 offline at the submit: the error is shown and nothing is sent again', async () => {

@@ -119,7 +119,8 @@ export function createSpendFlow<S extends SpendState, D>(host: SpendHost<S, D>):
         spend: { spend: result.spend, cap: result.cap, threshold: result.threshold },
       });
     } catch (e) {
-      if (!latest.isCurrent('estimate', t)) return;
+      // Late, as an answer is: the inputs changed, or no estimate is possible any more.
+      if (!latest.isCurrent('estimate', t) || debouncer.signature !== sig) return;
       host.noteFailure(e);
       const error = host.uiError(e);
       set({ estimate: { status: 'error', result: null, error, signature: sig } });
