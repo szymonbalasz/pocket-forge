@@ -5,7 +5,7 @@
 // `useFolder` and `browseTo` are the only ways here to confirm one, and both refuse a folder
 // outside the walk's own: on a person's machine a slip would touch their real library.
 import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { titledMap } from '../lib/fixture.mjs';
 import { step } from '../lib/steps.mjs';
@@ -21,7 +21,7 @@ const field = (w) => w.ui.id('prj-setup-root-path');
 const cards = (w) => w.ui.id('prj-home-card-name').allInnerTexts();
 
 const guard = (w, folder) =>
-  w.check.ok(`${folder} is inside the walk's own folder`, isInside(w.dir, folder));
+  w.check.ok(`${basename(folder)} is inside the walk's own folder`, isInside(w.dir, folder));
 
 /** Types `folder` over what the chooser's field holds, and confirms it. */
 async function useFolder(w, folder) {
