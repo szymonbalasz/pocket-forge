@@ -745,12 +745,23 @@ export interface Commands {
   library_trash_list: [{ section: Section }, LibraryTrashItem[]];
   library_trash_restore: [{ id: string }, { path: string }];
   project_folder_list: [{ folder: ProjectFolder }, FolderFile[]];
-  project_folder_add: [{ folder: ProjectFolder; paths: string[] }, FolderFile[]];
+  /** FR-PRJ-71: `canceled` when the project was closed meanwhile (the files that landed stay). */
+  project_folder_add: [
+    { project_id?: string; folder: ProjectFolder; paths: string[] },
+    FolderFile[],
+  ];
   /** FR-PRJ-55 (#61): one image dropped on Working becomes the base image (one `accept`
-   *  revision, like a pick); `file` = `working/<file name>`. */
+   *  revision, like a pick); `file` = `working/<file name>`; `parent_revision` = the head it
+   *  replaced (FR-PRJ-72). */
   project_base_from_file: [
     { path: string },
-    { layer_id: string; revision_id: string; file: string; patches_dropped: number },
+    {
+      layer_id: string;
+      revision_id: string;
+      file: string;
+      patches_dropped: number;
+      parent_revision: string;
+    },
   ];
   project_trash_list: [Record<string, never>, TrashItem[]];
   project_trash_restore: [{ item_id: string }, Record<string, never>];

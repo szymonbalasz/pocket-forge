@@ -606,6 +606,7 @@ export function prjMock(
         file = `${sanitize(stem(name))} (${i})${ext}`;
       working.push({ name: file, bytes: 4096, mtime: seed.now, image: true });
       const revs = p.revisions as RevisionEntry[];
+      const parent = revs.at(-1)?.id ?? '';
       const rev: RevisionEntry = {
         id: nextRev(),
         seq: revs.length,
@@ -623,6 +624,7 @@ export function prjMock(
         revision_id: rev.id,
         file: `working/${file}`,
         patches_dropped: 0,
+        parent_revision: parent,
       };
     },
     project_trash_list: () => [...((open()?.trash as TrashItem[]) ?? [])],

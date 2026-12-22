@@ -387,10 +387,11 @@ pub struct DiskUsage {
 }
 
 /// Bytes per category from file metadata only: never opens a file, so a cloud-only file is
-/// never hydrated (FR-PRJ-17, 33).
-pub fn disk_usage(p: &OpenProject) -> DiskUsage {
+/// never hydrated (FR-PRJ-17, 33). Walks the project in `dir`, without the state lock
+/// (FR-PRJ-71).
+pub(crate) fn usage_bytes(dir: &Path) -> UsageBytes {
     let mut b = UsageBytes::default();
-    walk(&p.dir, "", &mut |rel, bytes| {
+    walk(dir, "", &mut |rel, bytes| {
         let slot = match category(rel) {
             Category::Original => &mut b.original,
             Category::Layers => &mut b.layers,
@@ -404,9 +405,14 @@ pub fn disk_usage(p: &OpenProject) -> DiskUsage {
         };
         *slot += bytes;
     });
+    b
+}
+
+/// The Storage panel's answer for `p`, with `bytes` from [`usage_bytes`].
+pub(crate) fn disk_usage(p: &OpenProject, bytes: UsageBytes) -> DiskUsage {
     DiskUsage {
-        total: b.total(),
-        bytes: b,
+        total: bytes.total(),
+        bytes,
         trash_count: p.manifest.trash.len(),
         next_purge: p.manifest.trash.iter().map(purge_at).min(),
     }
