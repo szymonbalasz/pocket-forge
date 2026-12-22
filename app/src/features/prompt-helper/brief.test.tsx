@@ -59,6 +59,21 @@ test('FR-PRM-53 collapsed: "Brief" and the first line, or "No brief yet"', async
   expect(id('prm-chat-brief-toggle').getAttribute('aria-expanded')).toBe('false');
 });
 
+test('FR-PRM-53 Ctrl+Enter and Cmd+Return save the brief', async () => {
+  setup({ chat: { consent: true } });
+  render(<ChatPanel />);
+  await waitFor(() => expect(id('prm-chat-brief-toggle')).toBeTruthy());
+  fireEvent.click(id('prm-chat-brief-toggle'));
+  let saves = 0;
+  for (const modifier of [{ ctrlKey: true }, { metaKey: true }]) {
+    fireEvent.change(text(), { target: { value: `A crypt ${saves}.` } });
+    fireEvent.keyDown(text(), { key: 'Enter', ...modifier });
+    saves += 1;
+    await waitFor(() => expect(fake.callsOf('prm_brief_put')).toHaveLength(saves));
+    await waitFor(() => expect(button('prm-chat-brief-save').disabled).toBe(true));
+  }
+});
+
 test('FR-PRM-53 expanded: textarea, count, Save and Cancel; the open state is remembered', async () => {
   setup({ chat: { consent: true } });
   render(<ChatPanel />);

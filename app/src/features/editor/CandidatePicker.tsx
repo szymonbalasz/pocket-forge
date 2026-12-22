@@ -6,6 +6,7 @@
 // exports or reveals its file.
 import { useEffect, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react';
 
+import { shortcut } from '../../shared/platform';
 import { IconCheck, IconCompare, IconStar, IconTrash } from '../../shell/icons';
 import { FileMenu } from '../export';
 import { dispatchShortcut, noMouseFocus, type ShortcutMap } from './shortcuts';
@@ -224,7 +225,7 @@ export function EditorPicker() {
           </button>
         </Tip>
       )}
-      <Tip text="Accept the selected candidate (Enter)" side="top">
+      <Tip text={`Accept the selected candidate (${shortcut('Enter')})`} side="top">
         <button
           type="button"
           className="primary"

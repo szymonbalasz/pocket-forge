@@ -15,6 +15,7 @@ import {
   IconUndo,
 } from '../../shell/icons';
 import { projectHasImage } from '../../shared/generateTabs';
+import { shortcut } from '../../shared/platform';
 import { useProjectState } from '../../store/project';
 import { actions } from './actions';
 import { noMouseFocus } from './shortcuts';
@@ -30,8 +31,8 @@ function UndoRedo() {
       <Tip
         text={
           undo.depth
-            ? `Undo ${undo.label ?? ''} (Ctrl+Z) · ${undo.depth} step${undo.depth === 1 ? '' : 's'} left`
-            : 'Nothing to undo (Ctrl+Z)'
+            ? `Undo ${undo.label ?? ''} (${shortcut('Ctrl+Z')}) · ${undo.depth} step${undo.depth === 1 ? '' : 's'} left`
+            : `Nothing to undo (${shortcut('Ctrl+Z')})`
         }
       >
         <button
@@ -46,7 +47,7 @@ function UndoRedo() {
           <IconUndo />
         </button>
       </Tip>
-      <Tip text="Redo (Ctrl+Shift+Z)">
+      <Tip text={`Redo (${shortcut('Ctrl+Shift+Z')})`}>
         <button
           type="button"
           className="edt-tool"
@@ -136,7 +137,7 @@ export function EditorToolbar() {
           {brushSize}
         </span>
       </Tip>
-      <Tip text="Hardness (Shift+[ and Shift+])">
+      <Tip text={`Hardness (${shortcut('Shift+[')} and ${shortcut('Shift+]')})`}>
         <span
           className="edt-value tabular"
           data-testid="edt-toolbar-hardness"

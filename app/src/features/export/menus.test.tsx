@@ -16,6 +16,7 @@ import { BUSY_NOTICE, menuExport } from './menu';
 import { exportStore } from './store';
 import { startState } from './view';
 import { ContextMenu } from '../../shared/ContextMenu';
+import { setPlatformForTest } from '../../shared/platform';
 
 const core = installTestCore();
 (globalThis as unknown as Record<string, unknown>).ResizeObserver ??= class {
@@ -118,7 +119,10 @@ beforeEach(() => {
   exportStore.reset();
   menuExport.reset();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setPlatformForTest(null);
+});
 
 test('FR-EXP-30 Export as on the canvas starts with format_override and the panel’s settings, and the toast ends with the path', async () => {
   await setup();
@@ -405,6 +409,40 @@ test('FR-PRJ-59 Open in Explorer entries reveal the folder; a refusal shows in t
   expect((await screen.findByTestId('exp-toast-error')).textContent).toBe(
     'The file is gone (moved or deleted?)',
   );
+});
+
+test('FR-PRJ-59 the reveal entry and its failure toast say Show in Finder on macOS, Open in Explorer elsewhere', async () => {
+  for (const [platform, label] of [
+    ['mac', 'Show in Finder'],
+    ['other', 'Open in Explorer'],
+  ] as const) {
+    setPlatformForTest(platform);
+    await setup({
+      reveal_in_explorer: () => Promise.reject({ code: 'not_found', message: 'not found' }),
+    });
+    render(
+      <>
+        <ContextMenu testId="card-menu" entries={[revealEntry(CRYPT)]}>
+          <div data-testid="card" />
+        </ContextMenu>
+        <PackImageMenu path={`${LIB}/a.png`}>
+          <div data-testid="image" />
+        </PackImageMenu>
+        <MenuToastView />
+      </>,
+    );
+    openMenu('image');
+    expect((await screen.findByTestId('ref-pack-image-menu-reveal')).textContent).toBe(label);
+    fireEvent.keyDown(screen.getByTestId('ref-pack-image-menu'), { key: 'Escape' });
+    openMenu('card');
+    const entry = await screen.findByTestId('card-menu-reveal');
+    expect(entry.textContent).toBe(label);
+    fireEvent.click(entry);
+    await screen.findByTestId('exp-toast-error');
+    expect(document.querySelector('.exp-toast-title')!.textContent).toBe(label);
+    act(() => menuExport.dismiss());
+    cleanup();
+  }
 });
 
 test('FR-EXP-34 walk-mcp L5 an agent export scrolls the right panel to its line', async () => {

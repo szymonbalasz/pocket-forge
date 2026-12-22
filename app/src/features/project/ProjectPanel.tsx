@@ -23,6 +23,7 @@ import {
 import { AgentRequestBlock } from '../../shared/AgentRequest';
 import { ConfirmAsk } from '../../shared/ConfirmAsk';
 import { ContextMenu } from '../../shared/ContextMenu';
+import { shortcut } from '../../shared/platform';
 import { IconPlus } from '../../shell/icons';
 import { FileMenu, revealEntry } from '../export';
 import { DeleteProjectDialog } from '../library';
@@ -1067,7 +1068,7 @@ function History({ project, revision }: { project: ProjectSnapshot; revision: nu
           type="submit"
           data-testid="prj-panel-history-save"
           disabled={readOnly}
-          title="Save a revision (Ctrl+S)"
+          title={`Save a revision (${shortcut('Ctrl+S')})`}
         >
           Save
         </button>
