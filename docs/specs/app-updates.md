@@ -11,6 +11,8 @@ depends_on: [asset-project, region-edit, new-asset-generation, provider, mcp-end
 ## 1. Summary
 The installed app updates itself from a Settings row: **Check for updates**, then **Install & restart**. CI publishes a public GitHub Release on every green `main` and holds it. The app offers a version only after it is promoted by hand. Install runs the close guards, then downloads the signed archive, checks it, replaces the app bundle and relaunches. The design is settled by [ADR 0006](../architecture/adr/0006-app-updates.md) (accepted, #71), [ADR 0007](../architecture/adr/0007-release-promotion.md) (accepted, #78), #70 and the owner gate (#72). This spec makes it testable. Updates run only in release builds on macOS.
 
+The same Settings section, **App**, also holds the diagnostics (#78): the app keeps a log file in every build, and two buttons copy the diagnostics or open the log folder (FR-UPD-27–32).
+
 ## 2. Scope
 The feature is a new owner row in tier **A**, post-MVP (#70, #72), in [feature-tiers](../feature-tiers.md). The orchestrator adds that row.
 
@@ -20,6 +22,7 @@ The feature is a new owner row in tier **A**, post-MVP (#70, #72), in [feature-t
 - The app offers only versions that were promoted. A promotion needs a passed app walkthrough, or a written reason (ADR 0007).
 - Updates never lose work. The close guards run before anything is downloaded, and Install waits while a job is mid-submit.
 - No test reaches GitHub. No test touches the owner's app or Keychain items (§3.7, §9).
+- A fault seen once can be explained afterwards from the log, also when the app was started from Finder. The log never holds a key, a token, a prompt, chat text or file contents.
 
 ## 4. Non-goals
 - Windows updates (deferred, ADR 0006), and any update in dev or test builds.
@@ -27,11 +30,14 @@ The feature is a new owner row in tier **A**, post-MVP (#70, #72), in [feature-t
 - Rollback to an older version. Withdrawing a version stops offering it; apps that already installed it keep it (FR-UPD-25).
 - Automatic promotion.
 - Notarization or an Apple Developer ID (deferred, #70).
-- MCP tools for updates (ADR 0006).
+- MCP tools for updates (ADR 0006) or for the log (FR-UPD-32).
+- Sending diagnostics anywhere. The owner copies the text and pastes it.
+- An on-screen page for a crashed UI. FR-UPD-29 only logs the error.
 
 ## 5. User stories
 - As a DM, I see "Update available" in the status bar. I open Settings and click **Install & restart**. A few seconds later I'm back on Home, running the new version.
 - As a DM with unsaved changes, I'm asked first. If I cancel, nothing is downloaded or installed.
+- As a DM who saw a fault, I open Settings, click **Copy diagnostics** and paste the text into a bug report.
 
 ## 6. Functional requirements
 | ID | Requirement (testable) |
@@ -62,6 +68,12 @@ The feature is a new owner row in tier **A**, post-MVP (#70, #72), in [feature-t
 | FR-UPD-24 | **Walkthrough check.** It passes when the workflow file `walk.yml` has a successful run on the release's commit. No such workflow, no run, or only failed or unfinished runs mean it doesn't pass, and the refusal says which. A GitHub error other than "not found" stops the workflow.<br>A non-blank `override_reason` overrides this check and no other. The reason goes into the job summary. |
 | FR-UPD-25 | **Withdraw** (ADR 0007). `withdraw` accepts only the version that is latest now. It refuses when there is no lower promoted version. It first turns the release back into a pre-release, then marks the highest lower promoted version latest. The app walkthrough isn't checked. A withdrawn version is held again, so it can be promoted again; a fix ships as a higher version. |
 | FR-UPD-26 | **Safety of the workflow.**<br>- A refusal turns the run red, changes nothing, and lists every failed check on the run page and in the job summary.<br>- `dry_run` runs every check, says what would change, and changes nothing.<br>- A run that isn't a dry run refuses on any branch but `main`.<br>- Inputs reach the shell only through `env`. `version` must be `x.y.z` (a leading `v` is allowed) before anything uses it.<br>- The token can write releases and read workflow runs, nothing else.<br>- Runs queue one at a time and are never cancelled.<br>- After a change, the workflow checks that GitHub's latest release is the expected one, and turns red if it isn't. |
+| FR-UPD-27 | **Log file.** Every build writes its log to `<data-dir>/logs/pocket-forge.log`, next to stderr.<br>- A line that would take the file past 2 MB starts a new file. The old one becomes `pocket-forge.1.log`, up to `pocket-forge.4.log`: five files, about 10 MB in all.<br>- Each start writes one line with the version, the commit (or "local build"), the OS and the process id.<br>- A log write that fails is dropped. It never shows an error, never stops the app and never waits more than 50 ms for another process.<br>- Two app instances on one data folder may write at the same time. Lines stay whole and none is lost by a rotation.<br>- The MCP bridge (`--mcp-stdio`) logs to stderr only.<br>- A start that fails before the window opens is logged too. |
+| FR-UPD-28 | **Panics.** A panic on any thread writes the thread, the message, the location and a backtrace to the log. Then the panic hook that was there before runs. |
+| FR-UPD-29 | **UI errors.** Uncaught errors, unhandled promise rejections and React render errors (caught by an error boundary or not) reach the log through `diag_ui_error`.<br>- The core cuts the message at 1 000 characters and each stack at 4 000.<br>- It logs at most 50 UI errors per app session, then one line saying that later ones are left out.<br>- A failed report is dropped. It never causes another report. |
+| FR-UPD-30 | **Copy diagnostics** (`upd-diag-copy`) puts one text on the clipboard: version, commit, OS, provider mode, MCP state and the last 200 lines of the log, continuing into the older files when the current one is shorter. The home folder shows as `~`. The button then reads "Copied". If the log can't be read, the text says so. If the copy fails, the row shows an error (`upd-diag-error`). |
+| FR-UPD-31 | **Open log folder** (`upd-diag-open`) opens `<data-dir>/logs` through the shell seam (FR-PRJ-59). `diag_open_logs` takes no path, so it can open nothing else. If the folder is missing and can't be made, the row shows the error.<br>Both buttons show in every build, below `upd-row` (`upd-diag`), also when updates are off. |
+| FR-UPD-32 | **Never in the log or the copied text:** the Scenario key, any token, prompt text, chat text or file contents.<br>- Text in double quotes or backticks inside a message is replaced by its length, e.g. `"<18 chars>"`, because parser errors and panics quote the data they failed on. Quoted values of the log's own fields (`command="project_open"`) stay.<br>- A provider failure is logged by its code only: the provider's own text can repeat the prompt.<br>- No MCP tool reads the log or the diagnostics. The three commands are classified as never exposed (FR-MCP-10). |
 
 ## 7. UI/UX notes
 - **Row states:**
@@ -74,10 +86,12 @@ The feature is a new owner row in tier **A**, post-MVP (#70, #72), in [feature-t
   - error: the message and Retry
 - **Hint** under Install: "Running jobs pause and resume when you open their project again."
 - The status-bar segment has low priority and drops first. It is never a toast or a dialog.
+- **Diagnostics** (`upd-diag`), below the row: **Copy diagnostics** and **Open log folder**, with the hint "The last 200 log lines, without prompts, chat or keys."
 - **Offline** shows as the `offline` error. **Provider unavailable** doesn't apply, because updates never call Scenario.
 
 ## 8. Data and file effects
 - Nothing is written to the library, the projects or `settings.json`. The launch check keeps only the found update, in memory.
+- The log writes `<data-dir>/logs/pocket-forge.log`, `pocket-forge.1.log` to `pocket-forge.4.log`, and an empty `pocket-forge.lock` that two instances use to take turns when they rotate. All of them can be deleted at any time; the next line makes them again.
 - The download lives in memory. The install swaps the `.app` bundle at its own path. On APFS this is one atomic `renamex_np` swap, so the path always holds either the old or the new app. Leftover `tauri_current_app*` and `tauri_updated_app*` folders in the temp dir are harmless.
 - MCP's endpoint file is removed on exit, and the new process writes it again (FR-MCP-03).
 - Keychain: the item is untouched. After the update, macOS asks once before the new build reads the item (#70, accepted).
@@ -88,6 +102,9 @@ The feature is a new owner row in tier **A**, post-MVP (#70, #72), in [feature-t
 | `app_info` (pf-core) | — → adds `commit`, `updates` | — |
 | `app_update_check` (Tauri) | — → `up_to_date{current}` \| `available{current, version, notes}` | `disabled`, `offline`, `no_release`, `bad_release` |
 | `app_update_install` (Tauri) | — → does not return (restart) | `disabled`, `not_available`, `offline`, `bad_signature`, `install_failed{message}` |
+| `diag_ui_error` (pf-core) | `{kind: error \| unhandled_rejection \| react, message, stack?, component_stack?}` → `{logged}` | — (long text is cut; past the cap `logged` is false) |
+| `diag_report` (pf-core) | — → `{text}` | — (an unreadable log is named in the text) |
+| `diag_open_logs` (pf-core) | — → `{}` | `io`, `not_found` |
 
 - Event: `app:update-progress{downloaded, total?}`, at most once every 100 ms.
 
@@ -111,12 +128,17 @@ N/A. Updates never call Scenario. The only provider effect is the Keychain promp
 | A version is withdrawn while the app downloads it | The download comes from the tagged asset URL, so it completes and installs. |
 | Offline, GitHub down, or rate limited | `offline` or `no_release` (FR-UPD-06). |
 | Cloud sync conflict or locked file | N/A: only the app bundle is written, not the library. |
+| Read-only or full data folder | The app runs as before and logs to stderr only. Copy diagnostics still gives the facts and says that the log can't be read. |
+| Two app instances on one data folder | Both write to the same log. Only one rotates at a time; the start lines carry the process id. |
+| A rotation can't rename a file (held open on Windows) | Lines go on into the current file, up to twice its size. After that they are dropped until a rename works. |
+| Crash in the middle of a log write | At most the last line is cut. |
 
 ## 12. Performance budget
 - **Check:** answers or fails within 15 s.
 - **Download:** fails after 5 min.
 - **Install to relaunch:** < 5 s on Apple Silicon (spike: the install took 105 ms).
 - **Progress events:** at most one every 100 ms.
+- **Log:** at most about 10 MB on disk. Copy diagnostics reads at most the newest two files.
 - **CI:** `release-mac` takes about 6–9 min warm and has a 30 min timeout (ADR 0006).
 
 ## 13. Test plan
@@ -142,6 +164,14 @@ N/A. Updates never call Scenario. The only provider effect is the Keychain promp
   - updates off → the version only.
 - **CI job:** the version, skip and `latest.json` logic sits in `scripts/release-mac.mjs`, with Node tests (OQ-UPD-08). The orchestrator watches the first held publish.
 - **Promote workflow:** every refusal, the override, the withdraw target and the dry run are pure functions in the same script, with tests (23–26). Tests also read both workflow files: the release job never marks a release latest, and no input is pasted into a shell line. The orchestrator does one dry run after the merge, because GitHub can start the workflow only once it is on `main`.
+- **Diagnostics, Rust (27–32):**
+  - rotation, five files and the total cap; two writers on one folder lose no line;
+  - a data folder where `logs` can't be made;
+  - a panic on a thread, and the earlier hook still runs;
+  - the UI error limits;
+  - the home folder replaced, also with doubled backslashes;
+  - the marker test: a generate job and a chat turn, good and failing, with marker strings in the key, the prompt and the message. None of them is in the log or the copied text.
+- **Diagnostics, Vitest:** the two buttons and their errors; each kind of UI error is reported once, and a failed report causes no other.
 - **Fixtures:**
   - Committed: `fixtures/updater/latest.sample.json`, a public-safe `latest.json` with a dummy signature and the URL `https://github.com/<owner>/<repo>/…`. It is the expected output of the script tests and the fake seam's input.
   - Generated by the walk script under `.pf-dev/` and never committed:
@@ -182,6 +212,7 @@ N/A. Updates never call Scenario. The only provider effect is the Keychain promp
    - the e2e tests.
 4. **Test agent:** the walkthrough, once slices 1–3 are merged. It needs no real release. The owner check follows the first real release.
 5. **Builder, release hold (#78):** the held publish in `release-mac`, and `promote-release.yml` (14, 17, 19, 23–26).
+6. **Builder, diagnostics (#78):** the log file, the panic hook, the UI error report and the two buttons (27–32).
 
 ## 15. Open questions
 | ID | Question | Options (pick in **bold**) | Blocking? | Affects |
