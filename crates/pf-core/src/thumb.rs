@@ -1,7 +1,9 @@
 //! Home-grid thumbnails `.pforge/thumb.jpg` (FR-PRJ-50, OQ-PRJ-13 A): the working image,
 //! ≤ 512 px long side, JPEG q80. Written in the background after creation and after each commit
 //! that changes `layers[]`, temp → rename, outside the commit; it never blocks one. Missing or
-//! older than the last layer change → rebuilt on open.
+//! older than the last layer change → rebuilt on open. A queued job keeps the folder path it was
+//! made with, so it writes only while that folder still holds its project (BL-59, #78): after a
+//! rename another project may have taken the old name.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,7 +15,7 @@ use ulid::Ulid;
 
 use crate::context::{Context, EventSink};
 use crate::fsx;
-use crate::manifest::{LayerKind, Manifest, REVISIONS_DIR, THUMB_FILE};
+use crate::manifest::{LayerKind, MANIFEST_FILE, Manifest, REVISIONS_DIR, THUMB_FILE};
 
 pub const THUMB_MAX_SIDE: u32 = 512;
 pub const THUMB_QUALITY: u8 = 80;
@@ -53,14 +55,34 @@ impl ThumbJob {
         }
     }
 
-    /// Renders and writes the thumbnail. Errors are returned for logging only.
-    pub fn run(&self) -> Result<(), String> {
+    /// True while the job's folder holds its project: `project.json` there has its ID. False
+    /// once the folder is gone or another project took its name (FR-PRJ-50, #78).
+    fn owns_folder(&self) -> Result<bool, String> {
+        #[derive(serde::Deserialize)]
+        struct Owner {
+            project_id: Ulid,
+        }
+        match fsx::read_while_locked(&self.dir.join(MANIFEST_FILE)) {
+            Ok(bytes) => serde_json::from_slice::<Owner>(&bytes)
+                .map(|o| o.project_id == self.project_id)
+                .map_err(|e| e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Renders and writes the thumbnail. False if the folder isn't this project's any more:
+    /// then nothing in it changes. Errors are returned for logging only.
+    pub fn run(&self) -> Result<bool, String> {
         let target = self.dir.join(THUMB_FILE);
         let Some(original) = &self.original else {
             // No image (yet, or again after undoing the first pick, FR-GEN-29).
+            if !self.owns_folder()? {
+                return Ok(false);
+            }
             return match std::fs::remove_file(&target) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-                _ => Ok(()),
+                _ => Ok(true),
             };
         };
         let patches: Vec<_> = self
@@ -80,22 +102,36 @@ impl ThumbJob {
             THUMB_QUALITY,
         )
         .map_err(|e| e.to_string())?;
-        let result = (|| {
+        // Looked at here too, so that not even the temp file lands in another project.
+        if !self.owns_folder()? {
+            return Ok(false);
+        }
+        let written = (|| {
             use std::io::Write;
             let mut f = std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&self.temp)?;
             f.write_all(&jpeg)?;
-            f.sync_all()?;
-            drop(f);
-            fsx::rename_with_retry(&self.temp, &target)
+            f.sync_all()
         })();
-        if let Err(e) = result {
+        let done = written
+            .map_err(|e: std::io::Error| e.to_string())
+            .and_then(|()| self.put_in_place());
+        if !matches!(done, Ok(true)) {
             let _ = std::fs::remove_file(&self.temp);
-            return Err(e.to_string());
         }
-        Ok(())
+        done
+    }
+
+    /// Renames the temp file to the thumbnail, unless the folder was taken over meanwhile.
+    fn put_in_place(&self) -> Result<bool, String> {
+        if !self.owns_folder()? {
+            return Ok(false);
+        }
+        fsx::rename_with_retry(&self.temp, &self.dir.join(THUMB_FILE))
+            .map_err(|e| e.to_string())?;
+        Ok(true)
     }
 }
 
@@ -182,12 +218,83 @@ fn worker(recv: &Receiver<ThumbJob>, events: &dyn EventSink) {
     }
 }
 
-fn finish(events: &dyn EventSink, job: &ThumbJob, result: Result<(), String>) {
+fn finish(events: &dyn EventSink, job: &ThumbJob, result: Result<bool, String>) {
     match result {
-        Ok(()) => events.emit(
+        Ok(true) => events.emit(
             "project:thumb-updated",
             json!({ "project_id": job.project_id }),
         ),
+        Ok(false) => {}
         Err(e) => tracing::warn!(dir = %job.dir.display(), error = %e, "thumbnail not written"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manifest::Kind;
+    use crate::test_support::*;
+
+    /// A thumbnail job of a project that was renamed after it was queued, and the project that
+    /// took the old name since (BL-59, #78).
+    fn taken_over(e: &Env) -> (ThumbJob, PathBuf) {
+        let dir = e.project("Crypt");
+        let job = ThumbJob::new(&e.ctx, &dir, &e.open(&dir).manifest);
+        rename_dir(&dir, &dir.with_file_name("Vault"));
+        let src = e.outside("other/Crypt.png", &png_bytes(40, 30, 200));
+        let items = e.create(Kind::Map, &[src]);
+        let crate::create::CreateItem::Created { path, .. } = &items[0] else {
+            panic!("{items:?}")
+        };
+        assert_eq!(path, &dir, "another project took the old name");
+        (job, dir)
+    }
+
+    #[test]
+    fn fr_prj_50_a_queued_thumbnail_never_lands_in_a_project_that_took_the_name() {
+        let e = env();
+        let (job, other) = taken_over(&e);
+        let before = tree(&other);
+        Thumbnails::new(&e.ctx).request(job.clone());
+        assert_eq!(tree(&other), before, "nothing is written into it");
+        assert!(
+            !e.events
+                .names()
+                .contains(&"project:thumb-updated".to_owned()),
+            "and nothing says so"
+        );
+        // Not even a temp file for a moment: one that can't be created would be an error.
+        let blocked = ThumbJob {
+            temp: other.join("no-such-folder").join("t"),
+            ..job
+        };
+        assert_eq!(blocked.run(), Ok(false));
+    }
+
+    #[test]
+    fn fr_prj_50_a_folder_taken_over_after_the_temp_write_keeps_its_own_thumbnail() {
+        let e = env();
+        let (job, other) = taken_over(&e);
+        let thumb = other.join(THUMB_FILE);
+        std::fs::write(&thumb, b"its own").unwrap();
+        std::fs::write(&job.temp, b"the renamed project's").unwrap();
+        assert_eq!(job.put_in_place(), Ok(false));
+        assert_eq!(std::fs::read(&thumb).unwrap(), b"its own");
+    }
+
+    #[test]
+    fn fr_prj_50_a_job_with_no_image_never_removes_another_projects_thumbnail() {
+        let e = env();
+        let (mut job, other) = taken_over(&e);
+        job.original = None;
+        let thumb = other.join(THUMB_FILE);
+        std::fs::write(&thumb, b"its own").unwrap();
+        assert_eq!(job.run(), Ok(false));
+        assert!(thumb.is_file());
+        // In its own folder it still does (FR-GEN-03).
+        job.dir = other.with_file_name("Vault");
+        std::fs::write(job.dir.join(THUMB_FILE), b"stale").unwrap();
+        assert_eq!(job.run(), Ok(true));
+        assert!(!job.dir.join(THUMB_FILE).exists());
     }
 }
