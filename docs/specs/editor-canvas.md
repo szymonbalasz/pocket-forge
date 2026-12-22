@@ -33,7 +33,7 @@ Tier S ([feature-tiers](../feature-tiers.md)): *Zoom, pan, view at intended disp
 ## 6. Functional requirements
 | ID | Requirement (testable) |
 |---|---|
-| FR-EDT-01 | On open, the view fits the whole original, centred, inside the viewport. |
+| FR-EDT-01 | On open, the view fits the whole original, centred, inside the viewport. While the view is still the one Fit made (at open, by `Ctrl+0` or the Fit button), it follows the size of the canvas: the iteration tracker, the picker, a side panel or the window may change it. After a zoom, a pan, Actual pixels or Display size it stays where it is. It never moves by itself during a drag on the canvas (a pan, a region, a stroke, the split divider): a view that is still Fit's follows once the pointer is up. A new bottom image (FR-GEN-29) starts at Fit again. |
 | FR-EDT-02 | Wheel zoom is anchored at the cursor. One notch (`deltaY` 100) scales by 2^¼. The image point under the cursor moves ≤ 0.5 device px after 2000 notches. Scale is clamped to [0.5 × fit, 32 device px per image px]. |
 | FR-EDT-03 | Pan works with Space+drag, middle-drag or the pan tool (`H`). At least 64 CSS px of the image always stays inside the viewport. |
 | FR-EDT-04 | Presets: **Fit** (`Ctrl+0`), **Actual pixels** (`Ctrl+1`, 1 image px = 1 device px) and **Display size** (`Ctrl+2`, 1 image px = target ÷ source px per square **CSS** px, R23). Both values come from `export_get_settings` and refresh on `export:settings-changed` (FR-EXP-26). Display size is disabled, with a tooltip, until both exist (R6). The readout shows image px : device px as a percentage. |
