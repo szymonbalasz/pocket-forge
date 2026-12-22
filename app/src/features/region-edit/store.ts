@@ -29,7 +29,7 @@ import {
 } from '../../api';
 import { generateTab, NEW_IMAGE_TAB, REGION_TAB } from '../../shared/generateTabs';
 import { reportJobRequested } from '../../shared/jobsRequested';
-import { withinConfirmed, type ConfirmPlan } from '../../shared/spend/confirm';
+import type { ConfirmPlan } from '../../shared/spend/confirm';
 import {
   costSignature,
   evaluateInput,
@@ -44,6 +44,7 @@ import {
   createSpendFlow,
   NO_ESTIMATE,
   type EstimateState,
+  type SpendFlow,
   type SpendState,
 } from '../../shared/spend/flow';
 import { createLatest } from '../../shared/spend/latest';
@@ -220,7 +221,7 @@ const uiError = uiErrorFrom((e) => e instanceof ApiError);
 const latest = createLatest();
 const { next: nextToken, isCurrent } = latest;
 
-const flow = createSpendFlow<RgnState, JobDraft>({
+const flow: SpendFlow = createSpendFlow<RgnState, JobDraft>({
   get: () => state,
   set,
   latest,
@@ -233,8 +234,41 @@ const flow = createSpendFlow<RgnState, JobDraft>({
   confirmFollowsEstimate: true,
   noteFailure: noteFolderMoved,
   referenceUnavailable: () => refreshReferences(),
+  getSpend: () => api.region.getSpend(),
+  setSpend: (limits) => api.region.setSpend(limits),
+  // R7: EDT submits the live mask first, so the job sends exactly what the DM sees.
+  beforeSubmit: async (draft) => {
+    const ref = await flushMask();
+    if (!ref) return draft;
+    set({ maskId: ref.mask_id });
+    return { ...draft, mask_id: ref.mask_id };
+  },
+  submit: (input) => api.region.submit(input),
+  submitted: (jobId, shown) => ({
+    selectedJobId: jobId,
+    selectedCandidateId: null,
+    preview: null,
+    promptRetry: null, // FR-PRM-10: the badges were about the retried job
+    live: {
+      ...state.live,
+      [jobId]: state.live[jobId] ?? {
+        state: 'submitted',
+        progress: 0,
+        cost: shown.cost,
+        error: null,
+        longRunning: false,
+        startedAt: Date.now(),
+      },
+    },
+  }),
+  afterSubmit: () => {
+    editorBridge.setCompare(null);
+    settleReferences(); // the Retry flags are history now (FR-REF-26)
+    return Promise.all([refreshIterations(), loadSpend(), refreshProject()]);
+  },
+  submitFailed: () => void refreshIterations(),
 });
-const { schedule } = flow;
+const { schedule, loadSpend } = flow;
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
 let previewTimer: ReturnType<typeof setTimeout> | null = null;
 let probeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -464,14 +498,6 @@ async function loadBlendText(): Promise<void> {
     if (state.projectId === pid) set({ blendText: b.for_project });
   } catch {
     // The preview shows the typed prompt only; the core still appends at submit.
-  }
-}
-
-async function loadSpend(): Promise<void> {
-  try {
-    set({ spend: await api.region.getSpend() });
-  } catch {
-    // The confirm dialog asks again (FR-RGN-16).
   }
 }
 
@@ -1301,101 +1327,10 @@ export const rgn = {
     set({ notices: [] });
   },
 
-  async openConfirm(): Promise<void> {
-    if (submitBlocker(state)) return;
-    await loadSpend();
-    set({ confirmOpen: true, confirmError: null, submitError: null });
-  },
-
-  closeConfirm(): void {
-    set({ confirmOpen: false, confirmError: null });
-  },
-
-  /** Confirm-dialog OK: store the spend settings if asked, then submit (FR-RGN-13..17). */
-  async confirm(plan: ConfirmPlan): Promise<void> {
-    const s = state;
-    const draft = currentDraft(s);
-    const est = s.estimate.result;
-    if (!draft || !est || !plan.canConfirm) return;
-    set({ submitting: true, confirmError: null });
-    try {
-      if (plan.saveSpend) {
-        const spend = await api.region.setSpend(plan.saveSpend);
-        set({ spend });
-      }
-      // R7: EDT submits the live mask first, so the job sends exactly what the DM sees.
-      const ref = await flushMask();
-      if (ref) set({ maskId: ref.mask_id });
-      const sent = ref ? { ...draft, mask_id: ref.mask_id } : draft;
-      const submit = (estimateId: string) =>
-        api.region.submit({
-          draft: sent,
-          estimate_id: estimateId,
-          confirmations: plan.confirmations,
-        });
-      let job_id: string;
-      try {
-        ({ job_id } = await submit(est.estimate_id));
-      } catch (e) {
-        // BL-36: the estimate expired while the dialog was open. Estimate again; submit only
-        // when the new one stays within what was confirmed, else show the confirm again.
-        if (uiError(e).code !== 'estimate_stale') throw e;
-        const fresh = await api.region.estimate(state.projectId!, sent);
-        set({
-          estimate: { status: 'ready', result: fresh, error: null, signature: flow.signature() },
-          spend: { spend: fresh.spend, cap: fresh.cap, threshold: fresh.threshold },
-        });
-        if (!withinConfirmed(fresh, plan)) {
-          set({
-            submitting: false,
-            confirmError: {
-              code: 'estimate_changed',
-              message:
-                'The estimate changed while this dialog was open. Check it and confirm again.',
-            },
-          });
-          return;
-        }
-        ({ job_id } = await submit(fresh.estimate_id));
-      }
-      set((cur) => ({
-        submitting: false,
-        confirmOpen: false,
-        selectedJobId: job_id,
-        selectedCandidateId: null,
-        preview: null,
-        promptRetry: null, // FR-PRM-10: the badges were about the retried job
-        live: {
-          ...cur.live,
-          [job_id]: cur.live[job_id] ?? {
-            state: 'submitted',
-            progress: 0,
-            cost: est.cost,
-            error: null,
-            longRunning: false,
-            startedAt: Date.now(),
-          },
-        },
-      }));
-      editorBridge.setCompare(null);
-      settleReferences(); // the Retry flags are history now (FR-REF-26)
-      await Promise.all([refreshIterations(), loadSpend(), refreshProject()]);
-    } catch (e) {
-      const err = uiError(e);
-      if (err.code === 'over_spend_cap' || err.code === 'confirmation_missing') {
-        await loadSpend();
-        set({ submitting: false, confirmError: err });
-        return;
-      }
-      set({ submitting: false, confirmOpen: false, submitError: err });
-      noteFolderMoved(e);
-      if (err.code === 'estimate_stale') flow.forceEstimate();
-      // FR-REF-21: a ticked reference is gone; the block shows which, and the next edit or
-      // resolve re-estimates.
-      if (err.code === 'reference_unavailable') refreshReferences();
-      void refreshIterations();
-    }
-  },
+  openConfirm: (): Promise<void> => flow.openConfirm(submitBlocker(state)),
+  closeConfirm: (): void => flow.closeConfirm(),
+  /** Confirm-dialog OK (FR-RGN-13..17). */
+  confirm: (plan: ConfirmPlan): Promise<void> => flow.confirm(plan),
 
   async cancelJob(jobId: string): Promise<void> {
     try {

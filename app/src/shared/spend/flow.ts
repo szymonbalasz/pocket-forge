@@ -1,11 +1,13 @@
 // The spend flow of a generate tab, once for Region edit (RGN) and New image (GEN): when an
-// estimate is asked and which answer counts (FR-RGN-12, FR-GEN-20). The state stays in the
-// feature's store; the flow reads and patches it through the host. What differs between the two
-// tabs (what a draft holds, what changes its cost) is the host's.
+// estimate is asked and which answer counts (FR-RGN-12, FR-GEN-20), and confirm → submit with the
+// limits and the one re-estimate (FR-RGN-13–16, FR-GEN-21/22). The state stays in the feature's
+// store; the flow reads and patches it through the host. What differs between the two tabs (what
+// a draft holds, what changes its cost, what a new job updates) is the host's.
+import { withinConfirmed, type ConfirmPlan } from './confirm';
 import type { UiError } from './errors';
 import { EstimateDebouncer } from './estimate';
 import type { Latest } from './latest';
-import type { SpendEstimate, SpendLimits } from './types';
+import type { SpendEstimate, SpendLimits, SpendNeed } from './types';
 
 export type EstimateStatus = 'idle' | 'waiting' | 'loading' | 'ready' | 'error';
 
@@ -54,17 +56,35 @@ export interface SpendHost<S extends SpendState, D> {
   noteFailure(e: unknown): void;
   /** `reference_unavailable`: a file to send is gone; the tab shows which (FR-REF-21). */
   referenceUnavailable(): void;
+  getSpend(): Promise<SpendLimits>;
+  setSpend(limits: { cap: number; threshold: number }): Promise<SpendLimits>;
+  /** The draft as it is sent, once the limits are stored (RGN: the live mask, R7). */
+  beforeSubmit?(draft: D): Promise<D>;
+  submit(input: {
+    draft: D;
+    estimate_id: string;
+    confirmations: SpendNeed[];
+  }): Promise<{ job_id: string }>;
+  /** What else changes, in the same step, as the dialog closes on a new job. `shown` is the
+   *  estimate that was confirmed. */
+  submitted(jobId: string, shown: EstimateOf<S>): Partial<S>;
+  /** Then: what the tab reads again. */
+  afterSubmit(): Promise<unknown>;
+  /** The submit failed and the dialog closed: the jobs are read again. */
+  submitFailed(): void;
 }
 
 export interface SpendFlow {
   /** Call after every change: a new cost signature estimates 500 ms later. */
   schedule(): void;
-  /** Estimates again for the same inputs. */
-  forceEstimate(): void;
   /** Forgets the signature, so the next `schedule` estimates whatever it is. */
   resetEstimate(): void;
-  /** The signature last scheduled. */
-  signature(): string | null;
+  loadSpend(): Promise<void>;
+  /** Opens the confirm, with the limits read again, unless `blocker` says why not. */
+  openConfirm(blocker: string | null): Promise<void>;
+  closeConfirm(): void;
+  /** The dialog's OK: stores the spend settings if asked, then submits. */
+  confirm(plan: ConfirmPlan): Promise<void>;
 }
 
 export function createSpendFlow<S extends SpendState, D>(host: SpendHost<S, D>): SpendFlow {
@@ -107,10 +127,85 @@ export function createSpendFlow<S extends SpendState, D>(host: SpendHost<S, D>):
     }
   }
 
+  async function loadSpend(): Promise<void> {
+    try {
+      set({ spend: await host.getSpend() });
+    } catch {
+      // The confirm asks again (FR-RGN-16).
+    }
+  }
+
+  async function openConfirm(blocker: string | null): Promise<void> {
+    if (blocker) return;
+    await loadSpend();
+    set({ confirmOpen: true, confirmError: null, submitError: null });
+  }
+
+  /** Submits under the confirmed plan. BL-36: the estimate may have expired while the dialog was
+   *  open. Then it is asked again, once, and submitted only while it stays within what was
+   *  confirmed (FR-RGN-13). Null = the confirm shows again with the new estimate. */
+  async function submitConfirmed(
+    draft: D,
+    estimateId: string,
+    plan: ConfirmPlan,
+  ): Promise<string | null> {
+    const submit = async (id: string) =>
+      (await host.submit({ draft, estimate_id: id, confirmations: plan.confirmations })).job_id;
+    try {
+      return await submit(estimateId);
+    } catch (e) {
+      if (host.uiError(e).code !== 'estimate_stale') throw e;
+    }
+    const fresh = await host.estimate(draft);
+    set({
+      estimate: { status: 'ready', result: fresh, error: null, signature: debouncer.signature },
+      spend: { spend: fresh.spend, cap: fresh.cap, threshold: fresh.threshold },
+    });
+    if (withinConfirmed(fresh, plan)) return submit(fresh.estimate_id);
+    set({
+      submitting: false,
+      confirmError: {
+        code: 'estimate_changed',
+        message: 'The estimate changed while this dialog was open. Check it and confirm again.',
+      },
+    });
+    return null;
+  }
+
+  async function confirm(plan: ConfirmPlan): Promise<void> {
+    const draft = host.draft();
+    const shown = host.get().estimate.result as EstimateOf<S> | null;
+    if (!draft || !shown || !plan.canConfirm) return;
+    set({ submitting: true, confirmError: null });
+    try {
+      if (plan.saveSpend) set({ spend: await host.setSpend(plan.saveSpend) });
+      const sent = host.beforeSubmit ? await host.beforeSubmit(draft) : draft;
+      const jobId = await submitConfirmed(sent, shown.estimate_id, plan);
+      if (jobId === null) return;
+      host.set({ ...host.submitted(jobId, shown), submitting: false, confirmOpen: false });
+      await host.afterSubmit();
+    } catch (e) {
+      const err = host.uiError(e);
+      if (err.code === 'over_spend_cap' || err.code === 'confirmation_missing') {
+        await loadSpend();
+        set({ submitting: false, confirmError: err });
+        return;
+      }
+      set({ submitting: false, confirmOpen: false, submitError: err });
+      host.noteFailure(e);
+      // Stale a second time: no further retry; the user submits again (FR-RGN-13).
+      if (err.code === 'estimate_stale') debouncer.force();
+      if (err.code === 'reference_unavailable') host.referenceUnavailable();
+      host.submitFailed();
+    }
+  }
+
   return {
     schedule,
-    forceEstimate: () => debouncer.force(),
     resetEstimate: () => debouncer.reset(),
-    signature: () => debouncer.signature,
+    loadSpend,
+    openConfirm,
+    closeConfirm: () => set({ confirmOpen: false, confirmError: null }),
+    confirm,
   };
 }

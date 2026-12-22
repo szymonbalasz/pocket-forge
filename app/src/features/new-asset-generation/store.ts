@@ -25,7 +25,7 @@ import {
 } from '../../api';
 import { isFolderMovedError, projectStore, type CloseGuard } from '../../store/project';
 import { reportJobRequested } from '../../shared/jobsRequested';
-import { withinConfirmed, type ConfirmPlan } from '../../shared/spend/confirm';
+import type { ConfirmPlan } from '../../shared/spend/confirm';
 import {
   evaluateInput,
   fromEvaluation,
@@ -39,6 +39,7 @@ import {
   createSpendFlow,
   NO_ESTIMATE,
   type EstimateState,
+  type SpendFlow,
   type SpendState,
 } from '../../shared/spend/flow';
 import { createLatest } from '../../shared/spend/latest';
@@ -158,7 +159,7 @@ const uiError = uiErrorFrom((e) => e instanceof ApiError);
 const latest = createLatest();
 const { next: nextToken, isCurrent } = latest;
 
-const flow = createSpendFlow<GenState, GenJobDraft>({
+const flow: SpendFlow = createSpendFlow<GenState, GenJobDraft>({
   get: () => state,
   set,
   latest,
@@ -171,8 +172,24 @@ const flow = createSpendFlow<GenState, GenJobDraft>({
   confirmFollowsEstimate: false,
   noteFailure: noteFolderMoved,
   referenceUnavailable,
+  getSpend: () => api.region.getSpend(),
+  setSpend: (limits) => api.region.setSpend(limits),
+  submit: (input) => api.gen.submit(input),
+  submitted: () => ({
+    sketchFlag: null,
+    promptRetry: null, // FR-PRM-10: the badges were about the retried job
+    // Walk-gen L4: earlier notices (Retry's, a dropped control's, a discard's) are done.
+    info: null,
+    notices: [],
+  }),
+  afterSubmit: () => {
+    projectStore.setTrashNotice(null);
+    settleReferences('gen');
+    return Promise.all([refreshJobs(), loadSpend()]);
+  },
+  submitFailed: () => void refreshJobs(),
 });
-const { schedule } = flow;
+const { schedule, loadSpend } = flow;
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
 let unsubscribe: (() => void) | null = null;
 
@@ -329,14 +346,6 @@ async function refreshProvider(): Promise<void> {
     // Unknown status: the estimate's errors say what is wrong.
   }
   schedule();
-}
-
-async function loadSpend(): Promise<void> {
-  try {
-    set({ spend: await api.region.getSpend() });
-  } catch {
-    // The confirm asks again.
-  }
 }
 
 /** FR-GEN-14: `structure/` images (FR-REF-01 rules), sorted by name. */
@@ -715,76 +724,11 @@ export const gen = {
     set({ notices: [], info: null });
   },
 
-  async openConfirm(activeJob: string | null): Promise<void> {
-    if (submitBlocker(state, activeJob)) return;
-    await loadSpend();
-    set({ confirmOpen: true, confirmError: null, submitError: null });
-  },
-
-  closeConfirm(): void {
-    set({ confirmOpen: false, confirmError: null });
-  },
-
-  /** Confirm OK (FR-GEN-21/22): store the spend settings if asked, then submit. */
-  async confirm(plan: ConfirmPlan): Promise<void> {
-    const draft = currentDraft(state);
-    const est = state.estimate.result;
-    if (!draft || !est || !plan.canConfirm) return;
-    set({ submitting: true, confirmError: null });
-    try {
-      if (plan.saveSpend) set({ spend: await api.region.setSpend(plan.saveSpend) });
-      const submit = (estimateId: string) =>
-        api.gen.submit({ draft, estimate_id: estimateId, confirmations: plan.confirmations });
-      try {
-        await submit(est.estimate_id);
-      } catch (e) {
-        // BL-36: the estimate expired while the dialog was open.
-        if (uiError(e).code !== 'estimate_stale') throw e;
-        const fresh = await api.gen.estimate(draft);
-        set({
-          estimate: { status: 'ready', result: fresh, error: null, signature: flow.signature() },
-          spend: { spend: fresh.spend, cap: fresh.cap, threshold: fresh.threshold },
-        });
-        if (!withinConfirmed(fresh, plan)) {
-          set({
-            submitting: false,
-            confirmError: {
-              code: 'estimate_changed',
-              message:
-                'The estimate changed while this dialog was open. Check it and confirm again.',
-            },
-          });
-          return;
-        }
-        await submit(fresh.estimate_id);
-      }
-      // FR-PRM-10: the badges were about the retried job.
-      set({
-        submitting: false,
-        confirmOpen: false,
-        sketchFlag: null,
-        promptRetry: null,
-        // Walk-gen L4: earlier notices (Retry's, a dropped control's, a discard's) are done.
-        info: null,
-        notices: [],
-      });
-      projectStore.setTrashNotice(null);
-      settleReferences('gen');
-      await Promise.all([refreshJobs(), loadSpend()]);
-    } catch (e) {
-      const err = uiError(e);
-      if (err.code === 'over_spend_cap' || err.code === 'confirmation_missing') {
-        await loadSpend();
-        set({ submitting: false, confirmError: err });
-        return;
-      }
-      set({ submitting: false, confirmOpen: false, submitError: err });
-      noteFolderMoved(e);
-      if (err.code === 'estimate_stale') flow.forceEstimate();
-      if (err.code === 'reference_unavailable') referenceUnavailable();
-      void refreshJobs();
-    }
-  },
+  openConfirm: (activeJob: string | null): Promise<void> =>
+    flow.openConfirm(submitBlocker(state, activeJob)),
+  closeConfirm: (): void => flow.closeConfirm(),
+  /** Confirm OK (FR-GEN-21/22). */
+  confirm: (plan: ConfirmPlan): Promise<void> => flow.confirm(plan),
 
   /** FR-GEN-32: pre-fill the tab from a generate job, then estimate → confirm again. */
   async retry(jobId: string): Promise<void> {
