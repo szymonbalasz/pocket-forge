@@ -330,6 +330,21 @@ export function spendCases(a: SpendAdapter): void {
       expect(cost()).toBe(1);
     });
 
+    test('FR-RGN-12 FR-GEN-20 back to an earlier input: only the estimate asked last counts', async () => {
+      await ready();
+      const held = holdEstimates();
+      for (const n of [3, 4, 3]) {
+        act(() => a.setCount(n));
+        await pass(DEBOUNCE_MS);
+      }
+      expect(held).toHaveLength(3);
+      // The same inputs as the last one, but asked before it.
+      await held[0]!.answer();
+      expect(a.state().estimate).toMatchObject({ status: 'loading', result: null });
+      await held[2]!.answer();
+      await waitFor(() => expect(cost()).toBe(3));
+    });
+
     test('a failed estimate blocks Generate until an input changes', async () => {
       await ready();
       const h = handlers();
