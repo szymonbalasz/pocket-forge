@@ -1,8 +1,8 @@
 // What the walks share on the page. Input goes through Playwright's mouse, keyboard and locator
 // actions only: no dispatchEvent, no element.click(), no handler called through evaluate.
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, join, relative, sep } from 'node:path';
 
 import { decodePng } from '../../lib/png.mjs';
 
@@ -10,6 +10,25 @@ export const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 export const sha256 = (path) =>
   `sha256:${createHash('sha256').update(readFileSync(path)).digest('hex')}`;
 export const filesIn = (dir) => (existsSync(dir) ? readdirSync(dir).sort() : []);
+
+/** Whether `path` is an existing folder or file below `dir`, with links followed. */
+export function isInside(dir, path) {
+  if (!isAbsolute(path) || !existsSync(path)) return false;
+  const way = relative(realpathSync(dir), realpathSync(path));
+  return way !== '' && way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
+/** Everything below `dir`: a folder as `name/`, a file with its size and hash. */
+export const tree = (dir) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .map((e) => {
+      const path = join(e.parentPath, e.name);
+      const name = relative(dir, path).replaceAll(sep, '/');
+      if (e.isDirectory()) return `${name}/`;
+      const bytes = readFileSync(path);
+      return `${name} ${bytes.length} ${createHash('sha256').update(bytes).digest('hex')}`;
+    })
+    .sort();
 
 /** The page's helpers, bound to the running app (a restart makes a new page). */
 export class Ui {
