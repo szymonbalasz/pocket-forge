@@ -302,7 +302,7 @@ export function spendCases(a: SpendAdapter): void {
       expect(spent()).toBe(2);
     });
 
-    test('FR-RGN-17 FR-GEN-22 a second confirm while the first one runs, or after it, does nothing', async () => {
+    test('FR-RGN-13 FR-RGN-17 FR-GEN-22 a second confirm while the first one runs, or after it, does nothing', async () => {
       await ready();
       await openConfirm();
       const est = a.state().estimate.result!;
