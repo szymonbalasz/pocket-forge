@@ -245,3 +245,32 @@ test('OQ-EXP-09 closing during an export asks inline, in warning colour, answers
   await expect(ask).toBeHidden();
   await expect(page.getByTestId('exp-panel-progress')).toBeVisible();
 });
+
+test('FR-EXP-37 Keep transparency shows for a transparent image, on, and explains JPEG', async ({
+  page,
+}) => {
+  await openExport(page, { transparent: true });
+  await expandExport(page);
+  const box = page.getByTestId('exp-panel-alpha');
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await page.getByTestId('exp-panel-format-jpeg').click();
+  await expect(box).toBeDisabled();
+  await expect(box).not.toBeChecked();
+  await expect(page.getByTestId('exp-panel-alpha-reason')).toHaveText(
+    "JPEG can't store transparency",
+  );
+  // The saved value is unchanged by the format.
+  await page.getByTestId('exp-panel-format-webp').click();
+  await expect(box).toBeChecked();
+  await expect(box).toBeEnabled();
+});
+
+test('FR-EXP-37 an opaque image has no Keep transparency checkbox', async ({ page }) => {
+  await openExport(page);
+  await expandExport(page);
+  await expect(start(page)).toBeEnabled();
+  await expect(page.getByTestId('exp-panel-alpha')).toBeHidden();
+});

@@ -104,6 +104,17 @@
   display: flex;
 }
 
+.exp-alpha {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.exp-alpha[data-disabled] > span:first-of-type {
+  opacity: 0.45;
+}
+
 .exp-format {
   display: inline-flex;
   align-items: center;

@@ -11,6 +11,7 @@ import { useProjectState } from '../../store/project';
 import { MenuToastView } from './Menus';
 import { exportStore, useExportState, type AgentExport } from './store';
 import {
+  alphaBox,
   closeQuestion,
   fileNameOf,
   formatBytes,
@@ -211,7 +212,19 @@ export function ExportPanel() {
     return () => cancelAnimationFrame(id);
   }, [s.focusTick]);
 
+  // An accept, a pick, an undo or a hidden layer changes what an export writes, and so the plan
+  // (FR-EXP-38).
+  const stack = JSON.stringify(project?.layers.map((l) => [l.id, l.visible, l.opacity]) ?? []);
+  const planned = useRef({ projectId, stack });
+  useEffect(() => {
+    const was = planned.current;
+    planned.current = { projectId, stack };
+    if (projectId && was.projectId === projectId && was.stack !== stack)
+      void exportStore.refreshPlan();
+  }, [projectId, stack]);
+
   const { form, plan, run } = s;
+  const alpha = alphaBox(form, s.transparent);
   const hasSource = formHasSource(form);
   const err = (f: FieldName) => (s.fieldError?.field === f ? s.fieldError.message : null);
   const start = startState({
@@ -379,6 +392,24 @@ export function ExportPanel() {
                 );
               })}
             </RadioGroup.Root>
+            {alpha && (
+              <label className="exp-alpha" data-disabled={alpha.reason ? '' : undefined}>
+                <input
+                  type="checkbox"
+                  checked={alpha.checked}
+                  disabled={!!alpha.reason}
+                  aria-description={alpha.reason ?? undefined}
+                  data-testid="exp-panel-alpha"
+                  onChange={(e) => void exportStore.edit({ keepAlpha: e.target.checked })}
+                />
+                <span>Keep transparency</span>
+                {alpha.reason && (
+                  <span className="small muted" data-testid="exp-panel-alpha-reason">
+                    {alpha.reason}
+                  </span>
+                )}
+              </label>
+            )}
           </fieldset>
 
           {project && (

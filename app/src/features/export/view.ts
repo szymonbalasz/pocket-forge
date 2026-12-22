@@ -17,6 +17,8 @@ export interface ExportForm {
   rows: string;
   target: string;
   format: ExportFormat;
+  /** Keep transparency (FR-EXP-37); null = never set, which means on. */
+  keepAlpha: boolean | null;
 }
 
 export const emptyForm: ExportForm = {
@@ -26,6 +28,7 @@ export const emptyForm: ExportForm = {
   rows: '',
   target: '',
   format: 'png',
+  keepAlpha: null,
 };
 
 const text = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v));
@@ -39,7 +42,18 @@ export function formOf(s: ExportSettings): ExportForm {
     rows: text(s.grid?.rows),
     target: text(s.target_px_per_square),
     format: s.format ?? 'png',
+    keepAlpha: s.keep_alpha ?? null,
   };
+}
+
+/** The Keep transparency checkbox (FR-EXP-37), or null for a project it isn't shown for. */
+export function alphaBox(
+  form: ExportForm,
+  transparent: boolean,
+): { checked: boolean; reason: string | null } | null {
+  if (!transparent) return null;
+  if (form.format === 'jpeg') return { checked: false, reason: "JPEG can't store transparency" };
+  return { checked: form.keepAlpha ?? true, reason: null };
 }
 
 export type FieldName = 'source' | 'cols' | 'rows' | 'target';
@@ -97,6 +111,8 @@ export function settingsOf(
       },
       target_px_per_square: hasSource ? (v.target ?? null) : null,
       format: form.format,
+      // Never set stays unsaved (FR-EXP-37).
+      ...(form.keepAlpha === null ? {} : { keep_alpha: form.keepAlpha }),
     },
   };
 }

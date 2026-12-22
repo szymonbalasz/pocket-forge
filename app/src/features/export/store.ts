@@ -62,6 +62,8 @@ export interface ExportState {
   fieldError: FieldError | null;
   plan: ExportPlan | null;
   planError: string | null;
+  /** The project's base image has transparent pixels, by the last plan that knew (FR-EXP-37). */
+  transparent: boolean;
   original: OriginalState;
   run: ExportRun | null;
   done: Events['export:done'] | null;
@@ -88,6 +90,7 @@ const initial: ExportState = {
   fieldError: null,
   plan: null,
   planError: null,
+  transparent: false,
   original: { kind: 'loading' },
   run: null,
   done: null,
@@ -189,6 +192,23 @@ function agentEvent(exportId: string, patch: Partial<AgentExport>): boolean {
   return true;
 }
 
+/** Keeps a plan. FR-EXP-39: it knows whether the image is transparent only once that is decoded,
+ *  so a base image that changed since the last decode is asked for again. */
+function setPlan(plan: ExportPlan): void {
+  set({ plan, ...(plan.transparent === null ? {} : { transparent: plan.transparent }) });
+  const { original, projectId, expanded } = state;
+  if (!projectId || plan.transparent !== null || original.kind !== 'ready') return;
+  prefetched = null;
+  set({ original: { kind: 'loading' } });
+  if (expanded) void prefetch(projectId);
+}
+
+/** The image is decoded: Start is enabled, and a plan that waited for it is made again. */
+function originalReady(): void {
+  set({ original: { kind: 'ready' } });
+  if (state.plan?.transparent === null) void exportStore.refreshPlan();
+}
+
 const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
 async function prefetch(projectId: string): Promise<void> {
@@ -196,8 +216,7 @@ async function prefetch(projectId: string): Promise<void> {
   prefetched = projectId;
   try {
     const r = await api.export.prefetchOriginal();
-    if (state.projectId === projectId && r && r.ready === true)
-      set({ original: { kind: 'ready' } });
+    if (state.projectId === projectId && r && r.ready === true) originalReady();
   } catch (e) {
     if (state.projectId !== projectId) return;
     // Not for good: the next expand or Start asks again (FR-EXP-28).
@@ -237,7 +256,7 @@ export const exportStore = {
     }
     listening ??= (async () => {
       await onEvent('project:original-ready', () => {
-        if (state.projectId) set({ original: { kind: 'ready' } });
+        if (state.projectId) originalReady();
       });
       // R104: the decode failed, so original-ready won't come.
       await onEvent('project:original-failed', (p) => {
@@ -367,7 +386,8 @@ export const exportStore = {
       }
       const plan = await api.export.plan(parsed.settings);
       if (stale()) return;
-      set({ settings: parsed.settings, plan, planError: null, fieldError: null });
+      set({ settings: parsed.settings, planError: null, fieldError: null });
+      setPlan(plan);
     } catch (e) {
       if (stale()) return;
       const err = codeOf(e);
@@ -381,13 +401,15 @@ export const exportStore = {
     }
   },
 
-  /** Re-plans with the accepted settings (after an export, the file exists). */
+  /** Re-plans with the accepted settings (after an export, the file exists; after the layer stack
+   *  changed, FR-EXP-38). */
   async refreshPlan(): Promise<void> {
     const { settings, projectId } = state;
     if (!settings || !projectId) return;
     try {
       const plan = await api.export.plan(settings);
-      if (state.projectId === projectId && state.settings === settings) set({ plan });
+      if (state.projectId !== projectId || state.settings !== settings) return;
+      setPlan(plan);
     } catch {
       // The next edit re-plans.
     }

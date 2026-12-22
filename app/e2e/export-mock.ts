@@ -37,6 +37,8 @@ export interface ExportSeed {
   webpFallback: boolean;
   /** `export:done.record_saved` (§11). */
   recordSaved: boolean;
+  /** The base image has transparent pixels (FR-EXP-36). */
+  transparent: boolean;
 }
 
 export const CRYPT = { w: 4200, h: 5600 };
@@ -55,6 +57,7 @@ export const defaultExportSeed: ExportSeed = {
   failRunTimes: 1,
   webpFallback: false,
   recordSaved: true,
+  transparent: false,
 };
 
 interface EvalInput {
@@ -104,6 +107,7 @@ function evalPlan({ settings, w, h, name, existing }: EvalInput): EvalResult {
         path,
         exists: existing[path] ?? null,
         est_peak_mib: est,
+        transparent: false,
         warnings,
       },
     };
@@ -191,7 +195,11 @@ export async function openExport(page: Page, seed: Partial<ExportSeed> = {}): Pr
       };
       h.export_plan = async (input) => {
         const r = await run(input.settings as Rec);
-        return r.ok ? r.plan : Promise.reject(r.error);
+        if (!r.ok) return Promise.reject(r.error);
+        // Known once the image is decoded (FR-EXP-39).
+        return seed.transparent
+          ? { ...r.plan, transparent: st.originalReady ? true : null }
+          : r.plan;
       };
       h.project_prefetch_original = () => {
         if (seed.originalReadyMs !== null)

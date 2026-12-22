@@ -399,6 +399,9 @@ export interface ExportSettingsInput {
   grid: ExportGrid;
   target_px_per_square: number | null;
   format: ExportFormat;
+  /** Keep the base image's transparency (FR-EXP-37). Left out = the project's current value; never
+   *  set = on. */
+  keep_alpha?: boolean;
 }
 
 /** `export_get_settings` / `export_set_settings` result: the settings plus the derived source
@@ -420,6 +423,8 @@ export interface ExportPlan {
   path: string;
   exists: { bytes: number; mtime: string } | null;
   est_peak_mib: number;
+  /** Whether the base image has transparent pixels; null until it is decoded (FR-EXP-39). */
+  transparent: boolean | null;
   warnings: { code: string; message: string }[];
 }
 
