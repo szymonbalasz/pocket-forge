@@ -7,6 +7,7 @@ A **walk** is a script that uses the real debug app like a person: real mouse an
 | [`core-loop`](../../scripts/walk/walks/core-loop.mjs) | [Vision](../vision.md) MVP steps 1–7: open, mask, generate, accept, save, reopen, export |
 | [`prompt-chat`](../../scripts/walk/walks/prompt-chat.mjs) | Project context, edit log, brief and its proposals, History, a restart in the middle of a chat |
 | [`home-and-settings`](../../scripts/walk/walks/home-and-settings.mjs) | Search on Home, Copy diagnostics, Open log folder |
+| [`library-folder`](../../scripts/walk/walks/library-folder.mjs) | The library folder: choose it at first start, change it in Settings, change back |
 
 ## Run it
 

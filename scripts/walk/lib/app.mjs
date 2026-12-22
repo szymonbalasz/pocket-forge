@@ -55,7 +55,9 @@ function setPolicy(value) {
   if (value && r.status !== 0) throw new Error(`can't write the WebView2 policy: ${r.stderr}`);
 }
 
-/** One walk's app: its own empty data and library folders, kept over restarts. */
+/** One walk's app: its own empty data and library folders, kept over restarts. `env` is the walk's
+ *  own environment; a variable set to `undefined` there is left out (`spawn` skips it), also when
+ *  this process has it. */
 export class App {
   constructor(dir, env = {}) {
     this.dir = dir;

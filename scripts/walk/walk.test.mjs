@@ -2,7 +2,15 @@
 //   node --test scripts/walk/walk.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -11,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { diffAround, everyOther, locate } from './lib/pixels.mjs';
 import { checker, runWalk, slug, step } from './lib/steps.mjs';
 import { cell, summary } from './lib/summary.mjs';
+import { isInside, tree } from './lib/ui.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const workflow = (name) => readFileSync(join(root, '.github', 'workflows', name), 'utf8');
@@ -181,6 +190,60 @@ test('BL-61 locate finds the one place a screenshot shows', () => {
   const doubled = image(20, 20, (x, y) => noise((x >> 1) + 12, (y >> 1) + 9));
   assert.deepEqual(everyOther(doubled).rgb, shot.rgb);
 });
+
+// ---- folders
+
+/** Runs `f` with an empty folder. */
+function withFolder(f) {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-walk-folder-'));
+  try {
+    f(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("BL-79 only a folder inside the walk's own may become a library", () =>
+  withFolder((top) => {
+    const own = join(top, 'walk');
+    for (const d of ['walk/library', 'walk-2', 'real'])
+      mkdirSync(join(top, d), { recursive: true });
+    assert.ok(isInside(own, join(own, 'library')));
+    assert.ok(isInside(own, join(own, 'library', '..', 'library')));
+    for (const bad of [
+      own,
+      top,
+      join(top, 'walk-2'),
+      `${own}/../real`,
+      join(own, 'missing'),
+      'library',
+      '',
+    ])
+      assert.equal(isInside(own, bad), false, bad);
+    symlinkSync(join(top, 'real'), join(own, 'link'), 'junction');
+    assert.equal(isInside(own, join(own, 'link')), false, 'a link that leads out');
+  }));
+
+test('BL-79 tree tells any change of a folder', () =>
+  withFolder((dir) => {
+    mkdirSync(join(dir, 'Maps', '.pforge'), { recursive: true });
+    const file = join(dir, 'Maps', '.pforge', 'a');
+    writeFileSync(file, 'one');
+    const before = tree(dir);
+    assert.deepEqual(
+      before.map((l) => l.split(' ').slice(0, 2).join(' ')),
+      ['Maps/', 'Maps/.pforge/', 'Maps/.pforge/a 3'],
+    );
+    writeFileSync(file, 'two');
+    assert.notDeepEqual(tree(dir), before, 'the same size, other bytes');
+    writeFileSync(file, 'one');
+    assert.deepEqual(tree(dir), before);
+    renameSync(file, `${file}b`);
+    assert.notDeepEqual(tree(dir), before, 'another name');
+    renameSync(`${file}b`, file);
+    mkdirSync(join(dir, 'Tokens'));
+    assert.notDeepEqual(tree(dir), before, 'a new empty folder');
+  }));
 
 // ---- walk.yml's docs-only rule
 
