@@ -71,7 +71,7 @@
 | Pick (GEN, FR-GEN-27) | `working/NNN <slug> NN.<ext>` (write-once copy; an existing file with the same hash is reused, one with other bytes gets ` (2)`) + revision → manifest → `job.json` (`closed`, first pick only) | manifest rename | as accept; an unreferenced `working/` copy is harmless and `working/` is never swept |
 
 - Before every manifest write: compare on-disk `commit{seq, install_id}` with the last loaded/written values (FR-PRJ-35).
-- On open: delete `*.pf-tmp-*`; move files in `.pforge/` referenced by **no** manifest field, revision or job file to the trash (`kind: orphan`). `thumb.jpg` and `project.v<N>.json` are known files. User-owned folders, and files the app didn't name, are never swept (FR-PRJ-47).
+- On open: delete `*.pf-tmp-*` (in `exports/` and `.pforge/chat/` only those ≥ 1 h old, FR-PRJ-20); move files in `.pforge/` referenced by **no** manifest field, revision or job file to the trash (`kind: orphan`). `thumb.jpg` and `project.v<N>.json` are known files. User-owned folders, and files the app didn't name, are never swept (FR-PRJ-47).
 - Superseded draft masks (referenced by no draft, job or revision) go to the trash at the next commit (R7).
 
 ## 4. Records

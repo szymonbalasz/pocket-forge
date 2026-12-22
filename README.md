@@ -2,7 +2,7 @@
 
 A desktop asset studio for preparing D&D sessions. It generates, refines, organises and reuses campaign artwork (battlemaps, tokens, item art) through deliberate, controlled AI-assisted iteration.
 
-**Status:** pre-alpha. The skeleton runs: import an image, open it as an asset project, pan and zoom, save and reopen.
+**Status:** pre-1.0. The main loop works end to end: import an image or generate one, edit a masked region through Scenario, compare the results, accept one as a patch layer, and export a file for your VTT. There are also reference packs, prompt helpers, an opt-in prompt chat, and an MCP endpoint that lets an outside agent use the running app.
 
 ## Develop
 
@@ -24,6 +24,6 @@ Build conventions: [AGENTS.md §9](AGENTS.md#9-build-conventions).
 - How the project is built: [docs/process.md](docs/process.md)
 - Contributor and agent rules: [AGENTS.md](AGENTS.md)
 
-Planned platforms: Windows first, then macOS. Development already works on both, and CI builds and tests both.
+Platforms: published builds are for macOS on Apple silicon, with updates from inside the app. CI also builds and tests Windows, which has no published build yet.
 
 Licence: [MIT](LICENSE).

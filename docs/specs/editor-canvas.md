@@ -10,7 +10,7 @@ depends_on: [asset-project, export]
 
 ## 1. Summary
 The editor canvas shows an asset project's **original** and its **layers** at full fidelity, with zoom and pan up to 16k px (#11, #30). There the DM selects a **region**, paints its **mask**, and compares and picks **candidates**.
-It implements [ADR 0003](../architecture/adr/0003-canvas-library.md): Konva, one app-owned **view** transform, a **tile pyramid** served over a custom URI scheme, and a region-sized mask canvas. It covers MVP scenario steps 1, 2 and 4 ([vision](../vision.md)). Revised per the [phase 1b rulings](../agents/rulings-phase1b.md).
+It implements [ADR 0003](../architecture/adr/0003-canvas-library.md): Konva, one app-owned **view** transform, a **tile pyramid** served over a custom URI scheme, and a region-sized mask canvas. It covers MVP scenario steps 1, 2 and 4 ([vision](../vision.md)). Revised per the [phase 1b rulings](../agents/rulings.md).
 
 ## 2. Scope
 Tier S ([feature-tiers](../feature-tiers.md)): *Zoom, pan, view at intended display size* · *Paint and adjust masks* (brush, erase, hardness; the tier-S "feather" is RGN's blend control, R27) · *Candidate comparison (before/after, pick)*, the UI components only · *Undo within a session* (KQ-16) · the region pointer tool (R18) · layer **display**. Ownership follows the [phase 1b seams](../agents/seams-phase1b.md).

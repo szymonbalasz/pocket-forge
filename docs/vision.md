@@ -1,6 +1,6 @@
 # Vision
 
-> Status: **accepted** at the phase 1a gate (2026-11-07). Change it only with the owner's OK.
+> Status: **accepted** at the phase 1a gate (2026-11-07); the two lines about AI follow #58 since 2026-12-22 (#78). Change it only with the owner's OK.
 
 ## Positioning
 
@@ -33,7 +33,7 @@ Pocket Forge turns that into **repeatable production**. The prompt helper become
 - **Reference roles stay distinct.** A style reference never dictates layout or replaces a character's identity.
 - **Honest controls.** The app shows only the controls the selected model actually supports.
 - **Visible cost.** Generation cost and job status are always shown. Retries are bounded and under the user's control.
-- **No AI beyond the provider.** The app assembles and shows prompts and never writes them for you (#9).
+- **You decide the prompt.** The app assembles the final prompt and shows it before anything is sent. The opt-in prompt chat can propose one, and nothing is used without your click (#58).
 - **No browser, no server to manage.** It is an installed app. Its UI may use web technology inside the app window.
 
 ## Non-goals
@@ -42,7 +42,7 @@ Pocket Forge turns that into **repeatable production**. The prompt helper become
 - It is not a general-purpose image editor. It has a focused, practical toolset.
 - No hosted service, accounts or cloud sync of its own. Sync comes from the folder the user picks.
 - No multi-user collaboration.
-- No in-app AI assistant (prompt drafting, critique) (#9).
+- No AI in the app besides the provider and the opt-in prompt chat (#58). An outside agent can use the app through the MCP endpoint (#66).
 - No integration with external notes or vault tools (#12).
 
 ## Success criteria
