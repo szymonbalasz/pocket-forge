@@ -6,8 +6,15 @@ use crate::context::Context;
 use crate::error::{CoreError, CoreResult};
 use crate::settings::Settings;
 
-/// Opens Explorer at `path`, which must be inside a library root once `..` and links are
-/// resolved (`outside_library`; a missing path → `not_found`). A folder opens itself; a file
+/// The file manager's name in messages.
+const FILE_MANAGER: &str = if cfg!(target_os = "macos") {
+    "Finder"
+} else {
+    "Explorer"
+};
+
+/// Opens Explorer (Finder on macOS) at `path`, which must be inside a library root once `..` and
+/// links are resolved (`outside_library`; a missing path → `not_found`). A folder opens itself; a file
 /// opens its folder with the file selected. Only a failed spawn is an error (`io`). Nothing is
 /// read, so it works on read-only, conflicted and unreadable projects alike.
 pub fn reveal(ctx: &Context, settings: &Settings, path: &Path) -> CoreResult<()> {
@@ -16,7 +23,7 @@ pub fn reveal(ctx: &Context, settings: &Settings, path: &Path) -> CoreResult<()>
     ctx.shell.reveal(&real, select).map_err(|e| {
         CoreError::new(
             crate::error::ErrorCode::Io,
-            format!("starting Explorer: {e}"),
+            format!("starting {FILE_MANAGER}: {e}"),
         )
     })
 }
@@ -24,11 +31,11 @@ pub fn reveal(ctx: &Context, settings: &Settings, path: &Path) -> CoreResult<()>
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use serde_json::json;
 
-    use crate::context::{Context, RecordingShell, Shell};
+    use crate::context::{Context, RecordingShell, Shell, opener_command};
     use crate::core::Core;
     use crate::error::ErrorCode;
     use crate::time::Timestamp;
@@ -42,12 +49,17 @@ mod tests {
     }
 
     fn setup() -> T {
+        let shell = Arc::new(RecordingShell::default());
+        setup_with(shell.clone(), shell)
+    }
+
+    /// `used` is the shell the core gets; `shell` is the one `T` reads.
+    fn setup_with(used: Arc<dyn Shell>, shell: Arc<RecordingShell>) -> T {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = Context::deterministic(dir.path().join("data"), Timestamp(1_800_000_000_000));
         let lib = dir.path().join("lib");
         ctx.library_override = Some(lib.clone());
-        let shell = Arc::new(RecordingShell::default());
-        ctx.shell = shell.clone();
+        ctx.shell = used;
         let core = Core::new(ctx).unwrap();
         let outside = dir.path().join("elsewhere");
         std::fs::create_dir_all(&outside).unwrap();
@@ -140,6 +152,47 @@ mod tests {
             crate::context::explorer_args(&p, false),
             vec![p.display().to_string()]
         );
+    }
+
+    /// Records what the real shell would spawn on macOS (or Linux), without spawning it.
+    struct OpenerShell {
+        macos: bool,
+        calls: Mutex<Vec<(&'static str, Vec<PathBuf>)>>,
+    }
+
+    impl Shell for OpenerShell {
+        fn reveal(&self, path: &std::path::Path, select: bool) -> std::io::Result<()> {
+            let call = opener_command(self.macos, path, select);
+            self.calls.lock().unwrap().push(call);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn fr_prj_59_finder_selects_a_file_and_opens_a_folder() {
+        for macos in [true, false] {
+            let shell = Arc::new(OpenerShell {
+                macos,
+                calls: Mutex::default(),
+            });
+            let t = setup_with(shell.clone(), Arc::default());
+            let project = t.lib.join("Maps").join("Crypt");
+            std::fs::create_dir_all(&project).unwrap();
+            let file = project.join("a statue.png");
+            std::fs::write(&file, b"png").unwrap();
+            reveal(&t, &project).unwrap();
+            reveal(&t, &file).unwrap();
+            let (dir, file) = (PathBuf::from(real(&project)), PathBuf::from(real(&file)));
+            let want = if macos {
+                vec![
+                    ("open", vec![dir]),
+                    ("open", vec![PathBuf::from("-R"), file]),
+                ]
+            } else {
+                vec![("xdg-open", vec![dir.clone()]), ("xdg-open", vec![dir])]
+            };
+            assert_eq!(*shell.calls.lock().unwrap(), want);
+        }
     }
 
     #[test]

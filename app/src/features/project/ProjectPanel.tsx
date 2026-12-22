@@ -23,6 +23,7 @@ import {
 import { AgentRequestBlock } from '../../shared/AgentRequest';
 import { ConfirmAsk } from '../../shared/ConfirmAsk';
 import { ContextMenu } from '../../shared/ContextMenu';
+import { shortcut } from '../../shared/platform';
 import { IconPlus } from '../../shell/icons';
 import { FileMenu, revealEntry } from '../export';
 import { DeleteProjectDialog } from '../library';
@@ -100,11 +101,21 @@ interface DropNotice {
 type DropOutcome = Omit<DropNotice, 'at'>;
 
 /** Codes that refuse the whole drop on a user folder (not one file of it). */
-const WHOLE_DROP_ERRORS = new Set(['read_only', 'no_project', 'unknown_folder', 'ipc']);
+const WHOLE_DROP_ERRORS = new Set([
+  'read_only',
+  'no_project',
+  'unknown_folder',
+  'ipc',
+  // The project was closed, or another one opened, during the drop (FR-PRJ-71).
+  'canceled',
+  'unknown_id',
+]);
 
 /** References / Structure / Parts: each file is copied in through `project_folder_add`
- *  (FR-PRJ-47: its naming, dedupe and errors), one at a time so one bad file skips only itself. */
+ *  (FR-PRJ-47: its naming, dedupe and errors), one at a time so one bad file skips only itself. Every file
+ *  names the project, so none lands in one opened meanwhile. */
 async function dropInFolder(
+  projectId: string,
   folder: ProjectFolder,
   label: string,
   paths: string[],
@@ -114,7 +125,7 @@ async function dropInFolder(
   let refused: string | null = null;
   for (const path of paths) {
     try {
-      await api.project.folderAdd(folder, [path]);
+      await api.project.folderAdd(folder, [path], projectId);
       added.push(dropName(path));
     } catch (e) {
       const { code, message } = errorOf(e);
@@ -179,14 +190,16 @@ function usePanelDrop(readOnly: boolean): {
       setOver(null);
       if (e.type !== 'drop') return;
       const at = sectionAt(e.position);
-      if (!at || e.paths.length === 0) return;
+      const projectId = projectStore.get().project?.project_id;
+      if (!at || !projectId || e.paths.length === 0) return;
       const run: Promise<DropOutcome> = readOnly
         ? Promise.resolve({ kind: 'error', text: workingDropError('', 'read_only', '') })
         : at === 'working'
           ? dropOnWorking(e.paths)
-          : dropInFolder(at, SECTION_LABEL[at], e.paths);
+          : dropInFolder(projectId, at, SECTION_LABEL[at], e.paths);
       void run.then((n) => {
-        if (alive) setNotice({ ...n, at });
+        // Not in the panel of a project opened meanwhile.
+        if (alive && projectStore.get().project?.project_id === projectId) setNotice({ ...n, at });
       });
     })
       .then((u) => (alive ? (unlisten = u) : u()))
@@ -1055,7 +1068,7 @@ function History({ project, revision }: { project: ProjectSnapshot; revision: nu
           type="submit"
           data-testid="prj-panel-history-save"
           disabled={readOnly}
-          title="Save a revision (Ctrl+S)"
+          title={`Save a revision (${shortcut('Ctrl+S')})`}
         >
           Save
         </button>

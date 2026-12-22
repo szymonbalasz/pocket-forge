@@ -952,10 +952,9 @@ export function dropNewImage(path: string): Promise<DropResult> {
 async function dropNow(path: string): Promise<DropResult> {
   let out: DropResult;
   try {
-    // The head right now (the RGN store may not follow this project yet): the undo parent.
-    const parent = (await api.project.get())?.head_revision ?? null;
     const r = await ownBaseWrite(() => api.project.baseFromFile(path));
-    if (parent) pushUndo(pickUndoEntry(parent, r.revision_id, 'Drop new image'));
+    // The core names the parent: something else may have been committed during the copy.
+    pushUndo(pickUndoEntry(r.parent_revision, r.revision_id, 'Drop new image'));
     out = { ok: true, file: r.file, patchesDropped: r.patches_dropped ?? 0 };
     if (state.preview) set({ preview: null });
     editorBridge.setCompare(null);

@@ -745,12 +745,23 @@ export interface Commands {
   library_trash_list: [{ section: Section }, LibraryTrashItem[]];
   library_trash_restore: [{ id: string }, { path: string }];
   project_folder_list: [{ folder: ProjectFolder }, FolderFile[]];
-  project_folder_add: [{ folder: ProjectFolder; paths: string[] }, FolderFile[]];
+  /** FR-PRJ-71: `canceled` when the project was closed meanwhile (the files that landed stay). */
+  project_folder_add: [
+    { project_id?: string; folder: ProjectFolder; paths: string[] },
+    FolderFile[],
+  ];
   /** FR-PRJ-55 (#61): one image dropped on Working becomes the base image (one `accept`
-   *  revision, like a pick); `file` = `working/<file name>`. */
+   *  revision, like a pick); `file` = `working/<file name>`; `parent_revision` = the head it
+   *  replaced (FR-PRJ-72). */
   project_base_from_file: [
     { path: string },
-    { layer_id: string; revision_id: string; file: string; patches_dropped: number },
+    {
+      layer_id: string;
+      revision_id: string;
+      file: string;
+      patches_dropped: number;
+      parent_revision: string;
+    },
   ];
   project_trash_list: [Record<string, never>, TrashItem[]];
   project_trash_restore: [{ item_id: string }, Record<string, never>];
@@ -905,6 +916,20 @@ export interface Commands {
   /** MCP §9 (slice 1): Agent connections in Settings. */
   mcp_settings_get: [Record<string, never>, McpSettings];
   mcp_settings_set: [{ enabled: boolean }, McpSettings];
+  /** FR-UPD-29: an error the UI met, for the log. `logged` is false past the session's cap. */
+  diag_ui_error: [UiError, { logged: boolean }];
+  /** FR-UPD-30: the text Copy diagnostics puts on the clipboard. */
+  diag_report: [Record<string, never>, { text: string }];
+  /** FR-UPD-31: opens the log folder, and nothing else. */
+  diag_open_logs: [Record<string, never>, Record<string, never>];
+}
+
+/** `diag_ui_error`'s input (FR-UPD-29). The core cuts long text. */
+export interface UiError {
+  kind: 'error' | 'unhandled_rejection' | 'react';
+  message: string;
+  stack?: string;
+  component_stack?: string;
 }
 
 export type CommandName = keyof Commands;

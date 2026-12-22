@@ -155,7 +155,7 @@ All other writes come from existing core commands, with their crash safety. The 
 | `rgn_job_submit`, `gen_job_submit`, `gen_candidate_pick` | RGN, GEN (OQ-MCP-31, FR-RGN-50, FR-GEN-37, 38) | with `origin: "agent"`: `job_pending{job_id}` while a fetched job the agent didn't submit is unresolved; `gen_candidate_pick` also gets `origin`, `drop_patches` and `patches_present{count}` (FR-MCP-27) |
 | `rgn_job_cancel` | RGN (#67, FR-RGN-50) | `origin`; with `origin: "agent"`, a job without `origin: "agent"` → `not_agent_job{job_id}` (FR-MCP-28) |
 | `gen_job_submit` | GEN (OQ-MCP-22, FR-GEN-37) | `origin`, with the same confirmation rule |
-| `project_get`, `project_folder_list`, `project_folder_add`, `project_list_revisions` | PRJ (OQ-MCP-19, FR-PRJ-63) | optional `project_id`, checked under the command's lock (FR-MCP-12) |
+| `project_get`, `project_folder_list`, `project_folder_add`, `project_list_revisions` | PRJ (OQ-MCP-19, FR-PRJ-63) | optional `project_id`, checked under the command's lock (FR-MCP-12); `project_folder_add` then copies without the lock, only into that project's folder (FR-PRJ-71) |
 | `rgn_iterations_list`, `rgn_job_cancel`, `rgn_candidate_star`, `rgn_candidate_discard`, `rgn_candidate_accept` | RGN (OQ-MCP-20, FR-RGN-54) | optional `project_id`, checked the same way (`rgn_job_cancel` today also finds jobs of projects that aren't open, `jobs.rs:49–62`) |
 | `rgn_iterations_list` | RGN (FR-RGN-52, 53) | rows gain `origin`, and `request{final_prompt, model_id, controls}` on agent jobs (null otherwise) for FR-MCP-29 |
 | `gen_candidate_pick` | GEN (OQ-MCP-22, FR-GEN-38) | optional `project_id` |

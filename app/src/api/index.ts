@@ -27,6 +27,7 @@ import type {
   RectPx,
   RefRole,
   Section,
+  UiError,
 } from './types';
 
 export type * from './types';
@@ -320,8 +321,13 @@ export const api = {
     rename: (path: string, name: string) => call('project_rename', { path, name }),
     delete: (path: string) => call('project_delete', { path }),
     folderList: (folder: ProjectFolder) => call('project_folder_list', { folder }),
-    folderAdd: (folder: ProjectFolder, paths: string[]) =>
-      call('project_folder_add', { folder, paths }),
+    /** `projectId`: refuse unless that project is the open one (FR-PRJ-63). */
+    folderAdd: (folder: ProjectFolder, paths: string[], projectId?: string) =>
+      call('project_folder_add', {
+        ...(projectId === undefined ? {} : { project_id: projectId }),
+        folder,
+        paths,
+      }),
     baseFromFile: (path: string) => call('project_base_from_file', { path }),
     trashList: () => call('project_trash_list', {}),
     trashRestore: (itemId: string) => call('project_trash_restore', { item_id: itemId }),
@@ -548,5 +554,11 @@ export const api = {
   mcp: {
     settingsGet: () => call('mcp_settings_get', {}),
     settingsSet: (enabled: boolean) => call('mcp_settings_set', { enabled }),
+  },
+  /** Diagnostics (FR-UPD-29–31). */
+  diag: {
+    uiError: (error: UiError) => call('diag_ui_error', error),
+    report: () => call('diag_report', {}),
+    openLogs: () => call('diag_open_logs', {}),
   },
 };

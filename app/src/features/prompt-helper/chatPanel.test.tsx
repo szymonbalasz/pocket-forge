@@ -15,6 +15,7 @@ import { installChatSink } from './chatSink';
 import { resetDockStore } from './dock';
 import { chatContext } from '../../shared/chatContext';
 import { setDockRoom } from '../../shared/dockRoom';
+import { setPlatformForTest } from '../../shared/platform';
 import { projectStore } from '../../store/project';
 import { mockPrm, TestHost } from './testUtils';
 
@@ -25,6 +26,7 @@ afterEach(() => {
   cleanup();
   fake.uninstall();
   vi.restoreAllMocks();
+  setPlatformForTest(null);
 });
 
 function setup(seed: PrmMockSeed, project: ProjectSnapshot | null = baseSnapshot()): void {
@@ -118,6 +120,21 @@ test('FR-PRM-27 without an attached prompt block Send is disabled with the reaso
   expect(screen.queryByTestId('prm-chat-blocked-elsewhere')).toBeNull();
   expect(screen.queryByTestId('prm-chat-blocked-offline')).toBeNull();
   expect(id('prm-chat-host').textContent).toBe('No prompt block');
+});
+
+test('FR-PRM-27 Cmd+Return sends as Ctrl+Enter does; plain Enter doesn’t', async () => {
+  setPlatformForTest('mac');
+  setup({ chat: { consent: true } });
+  await api.chat.contextPublish(PID, 'rgn', { final_prompt: 'a kitchen' });
+  render(<ChatPanel />);
+  await waitFor(() => expect(id('prm-chat-host').textContent).toBe('Region edit'));
+  expect(id('prm-chat-send').getAttribute('aria-keyshortcuts')).toBe('Meta+Enter');
+  await type('make this a kitchen');
+  fireEvent.keyDown(input(), { key: 'Enter' });
+  expect(input().value).toBe('make this a kitchen');
+  fireEvent.keyDown(input(), { key: 'Enter', metaKey: true });
+  await waitFor(() => expect(screen.getAllByTestId('prm-chat-proposal')).toHaveLength(1));
+  expect(input().value).toBe('');
 });
 
 test('FR-PRM-27 FR-PRM-28 FR-PRM-29 send streams the reply; Replace and Copy on the proposal', async () => {

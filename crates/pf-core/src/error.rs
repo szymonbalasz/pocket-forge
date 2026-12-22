@@ -309,6 +309,18 @@ impl CoreError {
         CoreError::new(code, format!("{context}: {e}"))
     }
 
+    /// The message for the log (FR-UPD-32). A provider failure's own text can repeat the prompt,
+    /// so only its code goes in.
+    pub fn log_message(&self) -> &str {
+        let failure = self.code == ErrorCode::Provider
+            && self.detail["provider"]["code"] == "provider_failure";
+        if failure {
+            "provider_failure"
+        } else {
+            &self.message
+        }
+    }
+
     pub fn internal(message: impl Into<String>) -> Self {
         CoreError::new(ErrorCode::Internal, message)
     }
@@ -350,5 +362,17 @@ mod tests {
         let e: CoreError = pf_provider::ProviderError::Offline.into();
         assert_eq!(e.code, ErrorCode::Provider);
         assert_eq!(e.detail["provider"]["code"], "offline");
+    }
+
+    #[test]
+    fn fr_upd_32_a_provider_failure_is_logged_by_its_code_only() {
+        let e: CoreError = pf_provider::ProviderError::ProviderFailure {
+            hint: "refused: a mossy floor".into(),
+        }
+        .into();
+        assert!(e.message.contains("a mossy floor"), "the UI still says why");
+        assert_eq!(e.log_message(), "provider_failure");
+        let e: CoreError = pf_provider::ProviderError::Offline.into();
+        assert_eq!(e.log_message(), "the provider can't be reached");
     }
 }

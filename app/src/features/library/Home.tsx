@@ -1,18 +1,20 @@
 // The home grid (asset-project §7, FR-PRJ-03, 49): shown in the canvas slot while no project is
 // open. Project cards of the selected section, + New, a full-area drop zone and paste. Also the
 // first-run root picker and the "Library unavailable" banner (FR-PRJ-01, 02).
-import { useEffect, useRef, useState } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { DropdownMenu, Popover } from 'radix-ui';
 
-import { onFileDrop, pickPaths, type Section } from '../../api';
+import { onFileDrop, pickPaths, type ProjectCard, type Section } from '../../api';
 import { dateLabel } from '../../shared/dates';
 import { useHomeView } from '../../shared/home';
 import { IconPlus } from '../../shell/icons';
 import { projectStore, useProjectState } from '../../store/project';
 import { NewProjectDialog } from '../new-asset-generation';
 import { Card } from './Card';
-import { SECTIONS } from './format';
+import { editedLabel, SECTIONS } from './format';
 import { isTextTarget, parsePastedPaths } from './paste';
+import { matches, searchWords } from './search';
+import { OtherSections, SearchField } from './SearchField';
 import { libraryStore, useLibraryState } from './store';
 import { fileName, reasonLabel, summarise } from './summary';
 import './library.css';
@@ -30,9 +32,19 @@ function HomeView() {
   const { error, busy, opening } = useProjectState();
   const [over, setOver] = useState(false);
   const section = SECTIONS.find((s) => s.id === lib.section)!;
+  const searchField = useRef<HTMLInputElement>(null);
+  // The field updates at once; the cards follow, so typing never waits for a big section.
+  const query = useDeferredValue(lib.query);
+  const words = useMemo(() => searchWords(query), [query]);
+  const shown = useMemo(
+    () => (words.length ? lib.cards?.filter((c) => matches(c.name, words)) : lib.cards) ?? null,
+    [lib.cards, words],
+  );
 
   useEffect(() => {
     void libraryStore.init();
+    // FR-PRJ-69: the search goes when Home does (a project opens, References shows).
+    return () => libraryStore.setQuery('');
   }, []);
 
   // Native file drops on the window (FR-PRJ-03, 07): image files and folders.
@@ -137,13 +149,14 @@ function HomeView() {
       <header className="prj-home-header">
         <h1 data-testid="prj-home-title">{section.label}</h1>
         <span className="pf-spacer" />
+        {!unavailable && <SearchField input={searchField} />}
         <NewButton
           disabled={unavailable || !!lib.creating}
           section={lib.section}
           taken={lib.cards?.map((c) => c.name) ?? []}
         />
       </header>
-      {lib.cards && lib.cards.length === 0 && !unavailable && (
+      {lib.cards && lib.cards.length === 0 && !words.length && !unavailable && (
         <div className="prj-home-empty" data-testid="prj-home-empty">
           <p>
             Drop an image to start {/^[aeiou]/.test(section.noun) ? 'an' : 'a'} {section.noun}
@@ -154,12 +167,26 @@ function HomeView() {
           </p>
         </div>
       )}
-      {lib.cards && lib.cards.length > 0 && (
-        <ul className="prj-grid" data-testid="prj-home-grid">
-          {lib.cards.map((c) => (
-            <Card key={c.id} card={c} />
-          ))}
-        </ul>
+      {shown && shown.length === 0 && words.length > 0 && !unavailable && (
+        <div className="prj-home-no-match" data-testid="prj-home-no-match" role="status">
+          <span>
+            No {section.label.toLowerCase()} match “{query.trim()}”.
+          </span>
+          <button
+            type="button"
+            data-testid="prj-home-search-clear"
+            onClick={() => {
+              libraryStore.setQuery('');
+              searchField.current?.focus();
+            }}
+          >
+            Clear
+          </button>
+        </div>
+      )}
+      {shown && shown.length > 0 && <Grid cards={shown} />}
+      {lib.cards && !unavailable && (
+        <OtherSections words={words} onPick={() => searchField.current?.focus()} />
       )}
       <TrashList />
       {busy && opening && (
@@ -176,6 +203,17 @@ function HomeView() {
     </div>
   );
 }
+
+/** The cards. Drawn again only for a new listing or search, not for each letter typed. */
+const Grid = memo(function Grid({ cards }: { cards: ProjectCard[] }) {
+  return (
+    <ul className="prj-grid" data-testid="prj-home-grid">
+      {cards.map((c) => (
+        <Card key={c.id} card={c} edited={editedLabel(c.last_edited)} />
+      ))}
+    </ul>
+  );
+});
 
 /** Recently deleted (FR-PRJ-58): the section's projects in the library trash, with Restore.
  *  Shown under the grid only while there are any. */

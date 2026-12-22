@@ -16,6 +16,7 @@ import { BUSY_NOTICE, menuExport } from './menu';
 import { exportStore } from './store';
 import { startState } from './view';
 import { ContextMenu } from '../../shared/ContextMenu';
+import { setPlatformForTest } from '../../shared/platform';
 
 const core = installTestCore();
 (globalThis as unknown as Record<string, unknown>).ResizeObserver ??= class {
@@ -28,6 +29,9 @@ const LIB = 'C:/pf-mock/library';
 const CRYPT = `${LIB}/Maps/Crypt`;
 const HARBOUR = `${LIB}/Maps/Harbour`;
 let mock: PrjMockState;
+/** Events the mock sends late. A test waits for its own before it ends, or they reach the next
+ *  test as an agent's export. */
+let late: Promise<void>[] = [];
 
 const plan = (webp: string | null = null): ExportPlan => ({
   width: 512,
@@ -79,7 +83,8 @@ async function setup(
     project_prefetch_original: () => ({ ready: true }),
     export_start: () => ({ export_id: `01JEXP${String(++n).padStart(20, '0')}` }),
     export_cancel: (i) => {
-      setTimeout(() => core.emit('export:canceled', { export_id: i.export_id }), 5);
+      const canceled = () => core.emit('export:canceled', { export_id: i.export_id });
+      late.push(new Promise((r) => setTimeout(r, 5)).then(canceled));
       return {};
     },
     ...extra,
@@ -118,7 +123,12 @@ beforeEach(() => {
   exportStore.reset();
   menuExport.reset();
 });
-afterEach(cleanup);
+afterEach(async () => {
+  await act(() => Promise.all(late));
+  late = [];
+  cleanup();
+  setPlatformForTest(null);
+});
 
 test('FR-EXP-30 Export as on the canvas starts with format_override and the panel’s settings, and the toast ends with the path', async () => {
   await setup();
@@ -303,6 +313,10 @@ test('FR-EXP-32 an image file’s menu exports into exports/ and saves as; other
     source: `${CRYPT}/references/statue.png`,
     dest: 'D:/out/statue.jpg',
   });
+  // Its events are timed: wait for the last, or they reach the next test as an agent's export.
+  await waitFor(() =>
+    expect(screen.getByTestId('exp-toast-path').textContent).toBe('D:/out/statue.jpg'),
+  );
 });
 
 test('FR-EXP-32 a pack image has Save as and Open in Explorer, no Export as', async () => {
@@ -405,6 +419,40 @@ test('FR-PRJ-59 Open in Explorer entries reveal the folder; a refusal shows in t
   expect((await screen.findByTestId('exp-toast-error')).textContent).toBe(
     'The file is gone (moved or deleted?)',
   );
+});
+
+test('FR-PRJ-59 the reveal entry and its failure toast say Show in Finder on macOS, Open in Explorer elsewhere', async () => {
+  for (const [platform, label] of [
+    ['mac', 'Show in Finder'],
+    ['other', 'Open in Explorer'],
+  ] as const) {
+    setPlatformForTest(platform);
+    await setup({
+      reveal_in_explorer: () => Promise.reject({ code: 'not_found', message: 'not found' }),
+    });
+    render(
+      <>
+        <ContextMenu testId="card-menu" entries={[revealEntry(CRYPT)]}>
+          <div data-testid="card" />
+        </ContextMenu>
+        <PackImageMenu path={`${LIB}/a.png`}>
+          <div data-testid="image" />
+        </PackImageMenu>
+        <MenuToastView />
+      </>,
+    );
+    openMenu('image');
+    expect((await screen.findByTestId('ref-pack-image-menu-reveal')).textContent).toBe(label);
+    fireEvent.keyDown(screen.getByTestId('ref-pack-image-menu'), { key: 'Escape' });
+    openMenu('card');
+    const entry = await screen.findByTestId('card-menu-reveal');
+    expect(entry.textContent).toBe(label);
+    fireEvent.click(entry);
+    await screen.findByTestId('exp-toast-error');
+    expect(document.querySelector('.exp-toast-title')!.textContent).toBe(label);
+    act(() => menuExport.dismiss());
+    cleanup();
+  }
 });
 
 test('FR-EXP-34 walk-mcp L5 an agent export scrolls the right panel to its line', async () => {

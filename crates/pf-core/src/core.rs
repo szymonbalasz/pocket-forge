@@ -67,6 +67,8 @@ pub struct Core {
     pub(crate) create_cancel: AtomicBool,
     /// One creation at a time, so two batches never race for a name.
     pub(crate) create_lock: Mutex<()>,
+    /// Copies into the open project, which don't hold the state lock (FR-PRJ-71, 72).
+    pub(crate) copies: crate::copies::Copies,
     /// REF's session memory: header probes and prepared references (FR-REF-23). Has its own
     /// locks; never needs the state lock.
     pub refs: crate::references::RefSession,
@@ -79,6 +81,8 @@ pub struct Core {
     pub show_waits: crate::waits::Waits<crate::project::show::ShowAnswer>,
     /// The MCP endpoint's status and switch (FR-MCP-02, 08): its own locks, never the state lock.
     pub mcp: crate::mcp::McpRuntime,
+    /// What the diagnostics remember of this session (FR-UPD-29).
+    pub diag: crate::diag::DiagRuntime,
 }
 
 impl Core {
@@ -106,15 +110,19 @@ impl Core {
             served: Arc::default(),
             create_cancel: AtomicBool::new(false),
             create_lock: Mutex::new(()),
+            copies: Default::default(),
             refs: Default::default(),
             chat: Default::default(),
             confirm_waits: Default::default(),
             show_waits: Default::default(),
             mcp: Default::default(),
+            diag: Default::default(),
         })
     }
 
-    /// The state lock. Commands hold it for their whole run, so they're serialised.
+    /// The state lock. Most commands hold it for their whole run, so they're serialised. One that
+    /// copies files or walks a folder releases it meanwhile, and checks again when it takes it
+    /// back (FR-PRJ-11, 71, 72).
     pub fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -124,11 +132,17 @@ impl Core {
         self.state.clone()
     }
 
+    /// The app is quitting (FR-PRJ-71): copies into the open project stop after their current
+    /// file, and this waits for that file, at most `within`. False if it wasn't done by then.
+    pub fn finish_copies(&self, within: std::time::Duration) -> bool {
+        self.copies.finish(within)
+    }
+
     /// Validates the input and runs a command.
     pub fn run<C: Command>(&self, input: C::Input) -> CoreResult<C::Output> {
         let result = input.validate().and_then(|()| C::run(self, input));
         if let Err(e) = &result {
-            tracing::info!(command = C::NAME, code = %e.code, message = %e.message, "command failed");
+            tracing::info!(command = C::NAME, code = %e.code, message = %e.log_message(), "command failed");
         }
         result
     }

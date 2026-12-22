@@ -6,6 +6,8 @@
 //! (R84); one `accept` revision labelled `New: <typed prompt>`.
 //! The original file, if any, is untouched. Undo = `project_restore_revision(parent)` (FR-GEN-29).
 
+use std::path::Path;
+
 use serde::Serialize;
 use ulid::Ulid;
 
@@ -28,6 +30,8 @@ pub struct BaseCommit {
     /// Patch layers of the previous stack, kept in history only (FR-GEN-28): "N patch layers
     /// kept in history (undo restores them)".
     pub patches_dropped: usize,
+    /// The head this commit replaced: undo restores it.
+    pub parent_revision: Ulid,
 }
 
 /// Longest part of the typed prompt in the revision label (FR-GEN-27).
@@ -55,37 +59,54 @@ fn invalid_candidate(message: &str) -> CoreError {
     CoreError::new(ErrorCode::InvalidCandidate, message).with_field("candidate_id")
 }
 
+/// A base image's file in `working/`.
+#[derive(Debug)]
+struct BaseFile {
+    /// Its project path.
+    file: String,
+    hash: String,
+    /// This call made it; false when the same bytes were there already.
+    copied: bool,
+}
+
 /// Copies the candidate into `working/` write-once. A file already there with the same hash (a
 /// crash between the copy and the manifest, or a re-pick) is reused; one with other bytes is
-/// never overwritten: the copy takes a free ` (2)` name. Returns the project path and hash.
-fn place_base_file(
-    ctx: &Context,
-    p: &OpenProject,
-    source: &std::path::Path,
-    wanted: &str,
-) -> CoreResult<(String, String)> {
-    let target = p.path(wanted);
+/// never overwritten: the copy takes a free ` (2)` name.
+fn place_base_file(ctx: &Context, dir: &Path, source: &Path, wanted: &str) -> CoreResult<BaseFile> {
+    let target = dir.join(wanted);
     if target.is_file() {
         let src_hash =
             fsx::hash_file(source).map_err(|e| CoreError::io("reading the candidate", &e))?;
         let have = fsx::hash_file(&target).map_err(|e| CoreError::io("reading working/", &e))?;
         if have == src_hash {
-            return Ok((wanted.to_owned(), have));
+            return Ok(BaseFile {
+                file: wanted.to_owned(),
+                hash: have,
+                copied: false,
+            });
         }
     }
     let (stem, ext) = match wanted.rsplit_once('.') {
         Some((s, e)) if !s.ends_with('/') => (s.to_owned(), format!(".{e}")),
         _ => (wanted.to_owned(), String::new()),
     };
-    let free = naming::first_free(&stem, |c| p.path(&format!("{c}{ext}")).exists());
+    let free = naming::first_free(&stem, |c| dir.join(format!("{c}{ext}")).exists());
     let rel = format!("{free}{ext}");
-    let target = p.path(&rel);
+    let target = dir.join(&rel);
+    if !dir.is_dir() {
+        // §11: never recreate a moved project's old path.
+        return Err(crate::project::folder_moved());
+    }
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| CoreError::io(format!("creating {}", parent.display()), &e))?;
     }
     let (hash, _) = fsx::copy_atomic_new(ctx, source, &target)?;
-    Ok((rel, hash))
+    Ok(BaseFile {
+        file: rel,
+        hash,
+        copied: true,
+    })
 }
 
 /// R97: a new bottom image is never committed while a job runs (a region edit job would come
@@ -164,7 +185,11 @@ pub fn pick_base(
     crate::library::hydrate_if_needed(ctx, &source)?;
     let info = pf_imaging::probe_file(&source).map_err(crate::project::probe_error)?;
     // Write-once file first; a failure after this leaves only a harmless unreferenced copy (§8).
-    let (file, content_hash) = place_base_file(ctx, p, &source, &working_name(&cand.file))?;
+    let BaseFile {
+        file,
+        hash: content_hash,
+        ..
+    } = place_base_file(ctx, &p.dir, &source, &working_name(&cand.file))?;
     let layer_id = ctx.new_id();
     let layer = Layer::base(
         layer_id,
@@ -184,6 +209,7 @@ pub fn pick_base(
         .filter(|l| l.kind == LayerKind::Patch)
         .count();
     let label = pick_label(job.typed_prompt());
+    let parent_revision = p.manifest.head_revision;
     let now = ctx.now();
     // R84: only the current base candidate stays `accepted`; earlier picks (base candidates of
     // generate jobs) become ordinary kept results again, so they can be discarded (#56).
@@ -229,6 +255,7 @@ pub fn pick_base(
         revision_id: p.manifest.head_revision,
         file,
         patches_dropped,
+        parent_revision,
     })
 }
 
@@ -240,7 +267,7 @@ pub fn drop_label(file_name: &str) -> String {
 
 /// `working/<file name>` for an image dropped on Working: the stem under FR-PRJ-44, the
 /// extension lower case (the format's when the name has no image extension).
-pub fn dropped_working_name(source: &std::path::Path, format: pf_imaging::ImageFormat) -> String {
+pub fn dropped_working_name(source: &Path, format: pf_imaging::ImageFormat) -> String {
     let stem = source
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -256,22 +283,53 @@ pub fn dropped_working_name(source: &std::path::Path, format: pf_imaging::ImageF
     format!("{WORKING_DIR}/{}.{ext}", naming::sanitise_name(&stem))
 }
 
-/// `base_from_file` (FR-PRJ-55, #61): an image file dropped on the Working section becomes the
-/// project's base image in one commit, as a pick does (FR-GEN-27, 28): the file is copied
-/// write-once to `working/<file name>` (the same bytes already there are reused; other bytes take
-/// a free ` (2)` name), the stack becomes `[base layer]` with no job or candidate, every earlier
-/// base candidate goes back to `dismissed` (R84), and one `accept` revision is labelled
-/// `Dropped: <file name>`. The source is never moved or changed. Fails with `job_active` (R97),
-/// `not_found` (no such file), the creation checks (`unsupported`, `animated`, `too_large`,
-/// `corrupt`, FR-PRJ-06, R33), `not_available_offline` and the commit errors.
-pub fn base_from_file(
-    ctx: &Context,
-    install_id: Ulid,
-    p: &mut OpenProject,
-    source: &std::path::Path,
-) -> CoreResult<BaseCommit> {
+/// What a drop on Working needs of the project (FR-PRJ-55): its folder, write access and no
+/// active job (R97). Checked before the copy and again before the commit (FR-PRJ-72).
+pub(crate) fn check_base_drop(p: &mut OpenProject) -> CoreResult<()> {
+    crate::project::require_folder(p)?;
     p.require_writable()?;
-    require_no_active_job(p)?;
+    require_no_active_job(p)
+}
+
+/// A dropped image's file, in `working/` and not committed yet.
+#[derive(Debug)]
+pub(crate) struct DroppedBase {
+    base: BaseFile,
+    info: pf_imaging::ImageInfo,
+    label: String,
+}
+
+impl DroppedBase {
+    /// The commit was refused: deletes the copy [`place_dropped`] made in the project in `dir`. A
+    /// file that was there before stays, and so does one that `project.json` names (a commit that
+    /// failed after its manifest rename).
+    pub(crate) fn discard(&self, dir: &Path) {
+        let BaseFile { file, copied, .. } = &self.base;
+        let named = std::fs::read(dir.join(MANIFEST_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .is_some_and(|m| m["layers"][0]["file"] == file.as_str());
+        if *copied
+            && !named
+            && let Err(e) = std::fs::remove_file(dir.join(file))
+        {
+            tracing::warn!(error = %e, "a refused base image's copy stays in working/");
+        }
+    }
+}
+
+/// The first half of `project_base_from_file` (FR-PRJ-55, 72, #61): checks an image file dropped
+/// on the Working section and copies it write-once to `working/<file name>` of the project in
+/// `dir` (the same bytes already there are reused; other bytes take a free ` (2)` name, and never
+/// `original`, the original's file). Runs without the state lock. The source is never moved or
+/// changed. Fails with `not_found` (no such file), the creation checks (`unsupported`,
+/// `animated`, `too_large`, `corrupt`, FR-PRJ-06, R33) and `not_available_offline`.
+pub(crate) fn place_dropped(
+    ctx: &Context,
+    dir: &Path,
+    original: Option<&str>,
+    source: &Path,
+) -> CoreResult<DroppedBase> {
     if !source.is_file() {
         return Err(CoreError::new(
             ErrorCode::NotFound,
@@ -283,24 +341,40 @@ pub fn base_from_file(
     let info = pf_imaging::probe_file_complete(source).map_err(crate::project::probe_error)?;
     let mut wanted = dropped_working_name(source, info.format);
     // The original's file is never the base image's too (the rebuild tells them apart, sweep).
-    let original = p.manifest.original.as_ref().map(|o| o.file.clone());
     if let Some(orig) = original.filter(|o| naming::same_name(o, &wanted)) {
         let (stem, ext) = wanted.rsplit_once('.').unwrap_or((wanted.as_str(), ""));
         let free = naming::first_free(stem, |c| {
             let rel = format!("{c}.{ext}");
-            naming::same_name(&rel, &orig) || p.path(&rel).exists()
+            naming::same_name(&rel, orig) || dir.join(&rel).exists()
         });
         wanted = format!("{free}.{ext}");
     }
-    let (file, content_hash) = place_base_file(ctx, p, source, &wanted)?;
+    Ok(DroppedBase {
+        base: place_base_file(ctx, dir, source, &wanted)?,
+        info,
+        label: drop_label(&crate::project::folder_name(source)),
+    })
+}
+
+/// The second half: the placed file becomes the project's base image in one commit, as a pick
+/// does (FR-GEN-27, 28). The stack becomes `[base layer]` with no job or candidate, every earlier
+/// base candidate goes back to `dismissed` (R84), and one `accept` revision is labelled
+/// `Dropped: <file name>`. The caller ran [`check_base_drop`] under the same lock. Fails with the
+/// commit errors.
+pub(crate) fn commit_dropped(
+    ctx: &Context,
+    install_id: Ulid,
+    p: &mut OpenProject,
+    dropped: &DroppedBase,
+) -> CoreResult<BaseCommit> {
     let layer_id = ctx.new_id();
     let layer = Layer::base(
         layer_id,
         BaseImage {
-            file: file.clone(),
-            content_hash,
-            width: info.width,
-            height: info.height,
+            file: dropped.base.file.clone(),
+            content_hash: dropped.base.hash.clone(),
+            width: dropped.info.width,
+            height: dropped.info.height,
             job_id: None,
             candidate_id: None,
         },
@@ -311,7 +385,8 @@ pub fn base_from_file(
         .iter()
         .filter(|l| l.kind == LayerKind::Patch)
         .count();
-    let label = drop_label(&crate::project::folder_name(source));
+    let parent_revision = p.manifest.head_revision;
+    let label = dropped.label.clone();
     commit(ctx, install_id, p, |ctx, p, m, plan| {
         m.layers = vec![layer];
         statuses_follow_base(p, m);
@@ -322,8 +397,9 @@ pub fn base_from_file(
     Ok(BaseCommit {
         layer_id,
         revision_id: p.manifest.head_revision,
-        file,
+        file: dropped.base.file.clone(),
         patches_dropped,
+        parent_revision,
     })
 }
 

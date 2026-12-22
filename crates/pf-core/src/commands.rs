@@ -398,7 +398,8 @@ impl Command for ProjectRename {
         } else {
             // R111: a job the runner drives would come back for a folder that is gone.
             library::rename_project_if(&core.ctx, &state.settings, &path, &input.name, |dir| {
-                refuse_active_job_closed(&state, dir, "Rename")
+                refuse_active_job_closed(&state, dir, "Rename")?;
+                core.copies.refuse(dir)
             })?
         };
         Ok(PathOutput { path })
@@ -543,6 +544,7 @@ fn rename_open(core: &Core, state: &mut crate::core::State, name: &str) -> CoreR
         return Ok(old);
     };
     refuse_active_job_open(state, "Rename")?;
+    core.copies.refuse(&old)?;
     refuse_unsaved(core, state, Leaving::Rename)?;
     let (was, decode) = release_open(core, state, Some(Some(&target))).ok_or_else(no_project)?;
     match crate::fsx::move_dir(&core.ctx, &old, &target) {
@@ -595,6 +597,7 @@ impl Command for ProjectDelete {
         let mut state = core.state();
         let settings = state.settings.clone();
         let loc = library::trash::locate(&core.ctx, &settings, &PathBuf::from(&input.path))?;
+        core.copies.refuse(&loc.dir)?;
         let item_id = if is_open_project(&state, &loc.dir) {
             delete_open(core, &mut state, &loc)?
         } else {
@@ -835,6 +838,7 @@ impl Command for ProjectOpen {
         // RGN resumes the project's jobs from their job files (FR-RGN-22).
         crate::region_edit::runner::on_project_open(&core.ctx, install_id, &mut state.rgn, &mut p);
         let snap = p.snapshot_at_open();
+        core.copies.stop_all();
         crate::export::on_project_close(&core.ctx, &mut state);
         if let Some(old) = state.project.take() {
             // PRM FR-PRM-35: the old project's chat session ends.
@@ -929,6 +933,7 @@ impl Command for ProjectClose {
         } else {
             refuse_unsaved(core, &mut state, Leaving::Close)?;
         }
+        core.copies.stop_all();
         if release_open(core, &mut state, None).is_some() {
             core.chat.notify_project(&core.ctx, None);
         }
@@ -1324,22 +1329,40 @@ impl Command for ProjectFolderAdd {
     type Input = ProjectFolderAddInput;
     type Output = Vec<FolderFile>;
 
-    /// FR-PRJ-47: copies into `references/`, `structure/` or `parts/`.
+    /// FR-PRJ-47: copies into `references/`, `structure/` or `parts/`. FR-PRJ-71: without the
+    /// state lock; a close or an open stops it with `canceled` (`detail.items` = the files that
+    /// landed; they stay).
     fn run(core: &Core, input: Self::Input) -> CoreResult<Vec<FolderFile>> {
-        let files = {
-            let state = core.state();
-            let p = state.project.as_ref().ok_or_else(no_project)?;
+        let sources: Vec<PathBuf> = input.paths.iter().map(PathBuf::from).collect();
+        let (copy, project_id) = {
+            let mut state = core.state();
+            let p = state.project.as_mut().ok_or_else(no_project)?;
             project::check_open_id(p, input.project_id)?;
-            let paths: Vec<PathBuf> = input.paths.iter().map(PathBuf::from).collect();
-            let files = project::folder_add(&core.ctx, p, &input.folder, &paths)?;
-            // FR-PRJ-61: the left panel re-lists the folder, whoever added the files.
+            project::check_folder_add(p, &input.folder)?;
+            (core.copies.begin(p), p.manifest.project_id)
+        };
+        let _turn = copy.turn();
+        let (landed, copied) =
+            project::folder_copy(&core.ctx, copy.dir(), &input.folder, &sources, || {
+                copy.stopped()
+            });
+        if !landed.is_empty() {
+            // FR-PRJ-61: the left panel re-lists the folder, whoever added the files and however
+            // the copy ended (BL-54).
             core.ctx.emit(
                 project::EVENT_FOLDER_CHANGED,
-                serde_json::json!({ "project_id": p.manifest.project_id, "folder": input.folder }),
+                serde_json::json!({ "project_id": project_id, "folder": input.folder }),
             );
-            files
-        };
-        let mut files = files;
+        }
+        {
+            let mut state = core.state();
+            let p = copy
+                .project(&mut state)
+                .map_err(|e| e.with_detail(serde_json::json!({ "items": landed })))?;
+            project::require_folder(p)?;
+        }
+        copied?;
+        let mut files = project::list_files(copy.dir(), &input.folder);
         project::set_file_states(&core.ctx, &mut files);
         Ok(with_thumb_urls(core, files))
     }
@@ -1366,17 +1389,50 @@ impl Command for ProjectBaseFromFile {
     type Input = ProjectBaseFromFileInput;
     type Output = project::store::BaseCommit;
 
+    /// FR-PRJ-72: the file is copied into `working/` without the state lock. Then every check of
+    /// the project runs again under it, and the base image is committed. A refusal deletes the
+    /// copy this command made, and nothing else.
     fn run(core: &Core, input: Self::Input) -> CoreResult<project::store::BaseCommit> {
-        let mut state = core.state();
-        let install_id = state.settings.install_id;
-        let p = state.project.as_mut().ok_or_else(no_project)?;
-        project::require_folder(p)?;
-        p.require_writable()?;
-        let out =
-            project::store::base_from_file(&core.ctx, install_id, p, &PathBuf::from(&input.path))?;
-        let project_id = p.manifest.project_id;
-        let seq = project::revision_seq(p, out.revision_id);
-        drop(state);
+        let (copy, original) = {
+            let mut state = core.state();
+            let p = state.project.as_mut().ok_or_else(no_project)?;
+            project::store::check_base_drop(p)?;
+            let original = p.manifest.original.as_ref().map(|o| o.file.clone());
+            (core.copies.begin(p), original)
+        };
+        let _turn = copy.turn();
+        let placed = if copy.stopped() {
+            None
+        } else {
+            let source = PathBuf::from(&input.path);
+            Some(project::store::place_dropped(
+                &core.ctx,
+                copy.dir(),
+                original.as_deref(),
+                &source,
+            ))
+        };
+        let (out, project_id, seq) = {
+            let mut state = core.state();
+            let install_id = state.settings.install_id;
+            let committed = copy.project(&mut state).and_then(|p| {
+                project::store::check_base_drop(p)?;
+                let placed = match &placed {
+                    Some(Ok(placed)) => placed,
+                    Some(Err(e)) => return Err(e.clone()),
+                    None => return Err(CoreError::internal("the copy never started")),
+                };
+                let out = project::store::commit_dropped(&core.ctx, install_id, p, placed)?;
+                let seq = project::revision_seq(p, out.revision_id);
+                Ok((out, p.manifest.project_id, seq))
+            });
+            if committed.is_err()
+                && let Some(Ok(placed)) = &placed
+            {
+                placed.discard(copy.dir());
+            }
+            committed?
+        };
         // #61: like an accept or a pick, the chat starts a fresh thread (PRM FR-PRM-47).
         crate::prompt::chat::start_after_commit(
             core,
@@ -1600,6 +1656,9 @@ pub use crate::region_edit::confirm::{RgnConfirmAnswer, RgnConfirmRequest};
 /// MCP slice 1 (mcp-endpoint §9): Agent connections in Settings.
 pub use crate::mcp::{McpSettingsGet, McpSettingsSet};
 
+// Diagnostics (FR-UPD-29–31).
+pub use crate::diag::{DiagOpenLogs, DiagReport, DiagUiError};
+
 // ---------------------------------------------------------------- registry (append-only)
 
 /// A registry row: command name → JSON adapter.
@@ -1737,6 +1796,9 @@ registry![
     PrmBriefGet,
     PrmBriefPut,
     PrmChatBriefAccept,
+    DiagUiError,
+    DiagReport,
+    DiagOpenLogs,
 ];
 
 #[cfg(test)]

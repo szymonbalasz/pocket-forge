@@ -23,6 +23,8 @@ env:
   PF_PROVIDER: fake
 
 # Jobs run in parallel; keep them balanced (AGENTS §5). Rebalance when one runs > 2× the median.
+# Rust caches: only main saves them. A branch can read main's, but nobody can read a branch's, and
+# GitHub keeps 10 GB per repository, so branch copies would push main's out.
 jobs:
   # Docs-only pushes skip the build and test jobs (hygiene always runs).
   changes:
@@ -96,6 +98,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.crate }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy -p ${{ matrix.crate }} --all-targets --locked -- -D warnings
       - run: cargo clippy -p ${{ matrix.crate }} --all-targets --release --locked -- -D warnings
       - run: cargo test -p ${{ matrix.crate }} --locked
@@ -167,6 +170,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-clippy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -191,6 +195,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -208,8 +213,26 @@ jobs:
       - name: pf-chat tests on Windows (Job Object, process tree; R89)
         run: cargo test -p pf-chat --locked
 
-  # macOS (owner's dev machine), split like the Windows jobs: clippy (check artifacts) and
-  # build + smoke + tests (full artifacts) share nothing. Tests cover the crates with macOS
+  # pf-core on Windows (BL-46): its cfg(windows) tests and Windows file-handle behaviour (a folder
+  # rename or delete with a file still open). No Tauri, so no frontend build.
+  windows-core:
+    name: Windows pf-core tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-core
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test -p pf-core --locked
+
+  # macOS (owner's dev machine), three parallel jobs (GitHub runs at most five macOS jobs at once):
+  # clippy, the app (build + smoke + tests) and the crates' tests. Tests cover the crates with macOS
   # branches: the app (WKWebView, pf-tiles:// scheme), pf-core (case folding, data dir) and
   # pf-provider (the real Keychain round trip, FR-PRV-06); the rest is OS-neutral or Linux-tested.
   macos-clippy:
@@ -225,6 +248,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-clippy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -237,18 +261,24 @@ jobs:
       - run: cargo clippy -p pocket-forge --all-targets --locked -- -D warnings
 
   macos:
-    name: macOS app build + smoke, tests
+    name: macOS app build + smoke, app tests
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
+    env:
+      # `tauri build` sets this to bundle.macOS.minimumSystemVersion (default 10.13). Every cargo
+      # step here needs the same value: with another one, cargo rebuilds each crate with C code and
+      # everything above it (ring, objc2, tauri), about 3 min a step, even on a full cache hit.
+      MACOSX_DEPLOYMENT_TARGET: '10.13'
     steps:
       - uses: actions/checkout@v4
       - name: Rust toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          key: macos
+          key: macos-app
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -260,8 +290,24 @@ jobs:
         working-directory: app
       - name: Smoke (launch, UI reaches the core, exit)
         run: node scripts/tauri-smoke.mjs --no-build
-      - name: Tests (app, pf-core, pf-provider incl. the Keychain round trip)
-        run: cargo test -p pocket-forge -p pf-core -p pf-provider --locked
+      - run: cargo test -p pocket-forge --locked
+
+  macos-core:
+    name: macOS pf-core + pf-provider tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-core
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Tests (pf-core, pf-provider incl. the Keychain round trip)
+        run: cargo test -p pf-core -p pf-provider --locked
 
   # FR-UPD-14–20 (ADR 0006, ADR 0007): on a push to main, once every test job is green, publish
   # the macOS app as a held version: a GitHub pre-release, which the in-app updater
@@ -271,7 +317,7 @@ jobs:
   # skipped too (FR-UPD-15). The logic lives in scripts/release-mac.mjs (tested in hygiene).
   release-mac:
     name: macOS release (in-app updates)
-    needs: [changes, hygiene, rust, ui, e2e, windows-clippy, windows, macos-clippy, macos]
+    needs: [changes, hygiene, rust, ui, e2e, windows-clippy, windows, windows-core, macos-clippy, macos, macos-core]
     if: >-
       github.event_name == 'push' && needs.changes.outputs.code == 'true' &&
       (github.ref == 'refs/heads/main' || needs.changes.outputs.release == 'true')
@@ -314,6 +360,7 @@ jobs:
         if: steps.head.outputs.build == 'true'
         with:
           key: release-mac
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pnpm/action-setup@v4
         if: steps.head.outputs.build == 'true'
       - uses: actions/setup-node@v4

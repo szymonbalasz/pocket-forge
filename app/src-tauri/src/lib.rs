@@ -7,6 +7,8 @@
 mod acl;
 mod chat;
 mod commands;
+#[doc(hidden)]
+pub mod logging;
 #[cfg(debug_assertions)]
 mod smoke_export;
 #[cfg(feature = "upd-walk")]
@@ -128,6 +130,8 @@ pub(crate) mod quit {
     pub const ACK_WITHIN: Duration = Duration::from_secs(3);
     /// R110: how long an acked close waits for the UI to exit while no close question shows.
     pub const DECIDE_WITHIN: Duration = Duration::from_secs(10);
+    /// FR-PRJ-71: how long the UI's exit waits for the file being copied into the project.
+    pub const COPY_WITHIN: Duration = Duration::from_secs(2);
     /// How often a paused deadline looks again.
     const PAUSED_POLL: Duration = Duration::from_millis(250);
 
@@ -256,6 +260,16 @@ pub(crate) mod quit {
             !self.exiting.swap(true, Ordering::SeqCst)
         }
 
+        /// The UI's exit: `wait` first, then as [`Quit::exiting`]. The quit isn't marked exiting
+        /// during the wait, so its deadline still runs and may exit first (R110).
+        pub fn exiting_after(&self, wait: impl FnOnce()) -> bool {
+            if self.exiting.load(Ordering::SeqCst) {
+                return false;
+            }
+            wait();
+            self.exiting()
+        }
+
         /// FR-UPD-09: the update's bundle swap starts. The app is exiting from here on (a later
         /// `app_exit` leaves it to the restart), and a close request is ignored. False if a quit
         /// already exits the app: the update installs nothing.
@@ -371,6 +385,22 @@ pub(crate) mod quit {
         }
 
         #[test]
+        fn fr_prj_71_r110_the_wait_for_a_copy_stays_inside_the_quit_deadline() {
+            let q = Quit::new();
+            let t0 = Instant::now();
+            let quit = q.arm(t0).unwrap();
+            // Done waiting before the deadline: the UI's exit ends the app.
+            assert!(q.exiting_after(|| {
+                assert_eq!(q.due(quit, t0 + s(9)), Due::Wait(s(1)));
+                assert_eq!(q.due(quit, t0 + DECIDE_WITHIN), Due::Exit);
+            }));
+            assert!(!q.exiting_after(|| panic!("already exiting: no wait")));
+            // The deadline came first: it ends the app, not the exit that waited.
+            let q = Quit::new();
+            assert!(!q.exiting_after(|| assert!(q.exiting())));
+        }
+
+        #[test]
         fn r101_a_close_waits_for_the_ui_only_while_it_guards_and_not_once_it_exits() {
             let q = Quit::new();
             assert!(!q.hold(), "no UI yet: X closes");
@@ -482,18 +512,31 @@ fn app_close_asking(asking: bool, cancel: bool) {
 }
 
 /// The UI closed the project (or none was open): the app exits (R101). Off the main thread:
-/// the teardown waits for the chat turn.
+/// the teardown waits for the chat turn. FR-PRJ-71: a file being copied into the project gets
+/// `quit::COPY_WITHIN` to finish, inside the quit deadline; the forced exits don't wait for it.
 #[tauri::command(async)]
 fn app_exit(app: AppHandle) {
-    exit_app(&app);
+    let wait = || {
+        if !app.state::<Core>().finish_copies(quit::COPY_WITHIN) {
+            tracing::warn!("a file was still being copied into the project: closing anyway");
+        }
+    };
+    if quit::QUIT.exiting_after(wait) {
+        end_app(&app);
+    }
 }
 
-/// Ends the app after the chat's teardown (R109); a second call leaves it to the first.
+/// Ends the app; a second call leaves it to the first.
 fn exit_app(app: &AppHandle) {
     if quit::QUIT.exiting() {
-        chat::quit_teardown(app);
-        app.exit(0);
+        end_app(app);
     }
+}
+
+/// The chat's teardown (R109), then the exit.
+fn end_app(app: &AppHandle) {
+    chat::quit_teardown(app);
+    app.exit(0);
 }
 
 /// R109: a held close the UI didn't ack within `ACK_WITHIN` closes the app anyway.
@@ -551,10 +594,11 @@ fn scheme_response(core: &Core, path: &str) -> Response<Vec<u8>> {
 }
 
 pub fn run() {
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_target(false)
-        .init();
+    // Before anything touches the data folder, the log included: an upd-walk build refuses the
+    // owner's.
+    #[cfg(feature = "upd-walk")]
+    upd_walk::guard();
+    logging::start();
 
     if cfg!(debug_assertions) && std::env::var("PF_SMOKE").is_ok_and(|v| v == "1") {
         // Never hang CI: give up if the UI doesn't report within 90 s.
@@ -564,9 +608,6 @@ pub fn run() {
             std::process::exit(3);
         });
     }
-
-    #[cfg(feature = "upd-walk")]
-    upd_walk::guard();
 
     let mut builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     // FR-UPD-02: the updater only in builds that check for updates.
@@ -593,7 +634,12 @@ pub fn run() {
                 std::sync::Arc::new(TauriEvents(app.handle().clone())),
                 hub.clone(),
             ]));
-            tracing::info!(?ctx, "starting");
+            tracing::info!(
+                data_dir = %ctx.data_dir.display(),
+                library = ctx.library_override.as_ref().map(|p| tracing::field::display(p.display())),
+                provider = ?ctx.provider.mode(),
+                "starting"
+            );
             let data_dir = ctx.data_dir.clone();
             let core = Core::new(ctx).map_err(|e| e.to_string())?;
             app.manage(core);
@@ -653,7 +699,7 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
-            eprintln!("Pocket Forge failed to start: {e}");
+            tracing::error!(error = %e, "Pocket Forge failed to start");
             std::process::exit(1);
         })
         .run(|app, event| {
