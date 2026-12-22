@@ -12,7 +12,7 @@ How the owner and a team of coding agents build Pocket Forge. Specs come before 
 | **Review agent** `review-<topic>` | Read-only checks against the rules | Editing files |
 | **Spike agent** `spike-<topic>` | Throwaway proof that answers one technical question; writes the findings and a proposed ADR | Production code |
 | **Builder** `build-<feature>` | One feature or slice in thin vertical slices on `build/<feature>` | Shared files without permission |
-| **Test agent** `test-<feature>` | Runs one app walkthrough in the builder's worktree and collects evidence | Fixing code |
+| **Test agent** `test-<feature>` | Walks one feature in the real app and collects evidence: as a script that CI runs on Windows ([guide](guides/walkthrough.md)), in the builder's worktree where a script can't do it | Fixing code |
 
 ## Phases and gates
 

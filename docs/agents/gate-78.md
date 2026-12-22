@@ -44,7 +44,7 @@ Open since 2026-11-10. I found no answer in the decisions log, the specs or the 
 | FR-PRM-32 (how the chat backend is chosen) and the code differ | Change the spec to match the code |
 | The status bar says "Mask saved" after a pick | Keep it |
 | A test for one chat window at a time needs Tauri's mock runtime, a new dev feature | Drop it: the chat has been a docked panel since #61 |
-| Glossary: *quarantine* (spool), *Fetch again*, *unconfirmed submit*, *Promote* / *held* / *Withdraw*, *Log file*, *Diagnostics* and *outline* (#78) | Add them |
+| Glossary: *quarantine* (spool), *Fetch again*, *unconfirmed submit*, *Promote* / *held* / *Withdraw*, *Log file*, *Diagnostics*, *outline* and *walk* (#78) | Add them |
 | Search on Home (FR-PRJ-69): opening a project clears it, creating one clears it, and Ctrl+F does nothing while another text field has focus | Keep all three |
 | A dismissed job whose fetch failed leaves the tracker, so its error can't be seen afterwards | Fine |
 | A References trash file whose move and rollback both failed stays in the trash folder, only logged | Acceptable |
@@ -53,7 +53,7 @@ Open since 2026-11-10. I found no answer in the decisions log, the specs or the 
 | #61's integrator calls: Undo for Discard all is lost on a restart; a dropped base image keeps its file name; New chat ends the backend session | Keep them |
 | File the `image-webp` 16384 px bug upstream (OQ-IMG-12) | Not now |
 
-**Rulings to confirm:** R28–R45, R75–R112 and R119–R165 in [rulings.md](rulings.md). The ones you'd notice most: R101 (quitting closes the project first), R102 (a lost job is never resubmitted by Retry) and R98 (undo leaves the New image draft alone).
+**Rulings to confirm:** R28–R45, R75–R112 and R119–R166 in [rulings.md](rulings.md). The ones you'd notice most: R101 (quitting closes the project first), R102 (a lost job is never resubmitted by Retry) and R98 (undo leaves the New image draft alone).
 
 ## Checks only the owner can do
 - BL-63: the update flow in the installed app, including the Keychain prompt.

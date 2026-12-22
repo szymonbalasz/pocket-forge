@@ -98,7 +98,7 @@ crates/pf-mcp/       MCP endpoint (#66, ADR 0005): tool registry over core comma
 app/src-tauri/       thin Tauri layer: command registration, URI scheme, window. No domain logic.
 app/src/             React UI. features/<feature>/ per spec; api/ is the only place that calls Tauri; shell/ holds the window layout and the feature registry.
 fixtures/            generators + small committed fixtures; provider recordings in fixtures/provider/<model>/<case>.json.
-scripts/             dev and CI scripts: check, env:init, dev, tauri:smoke, hygiene, crate direction.
+scripts/             dev and CI scripts: check, env:init, dev, tauri:smoke, hygiene, crate direction. walk/ holds the app walkthroughs.
 ```
 
 - Dependencies point one way: `app → pf-mcp → pf-core → pf-imaging, pf-provider, pf-chat` (the app also uses `pf-core` directly). The UI never imports another feature's internals. CI enforces this (`scripts/check-crate-deps.mjs` over `cargo metadata` for the crates, an ESLint boundaries rule for the UI).
@@ -121,6 +121,7 @@ scripts/             dev and CI scripts: check, env:init, dev, tauri:smoke, hygi
 | `corepack pnpm test` | Vitest (UI units) |
 | `corepack pnpm e2e <spec>` | Playwright on the UI with mocked core commands (KQ-33) |
 | `corepack pnpm tauri:smoke` | Builds the app and runs the smoke tests (CI on `windows-latest`) |
+| `corepack pnpm walk [name]` | Scripted app walkthroughs on the real debug build, on Windows only. CI runs them for every code push to `main` ([guide](docs/guides/walkthrough.md)) |
 | `corepack pnpm mcp:call <tool> '<json>'` | One MCP tool call against the running dev build (walkthroughs; lands with the MCP seam slice) |
 
 **Tests and fixtures**
@@ -139,4 +140,4 @@ scripts/             dev and CI scripts: check, env:init, dev, tauri:smoke, hygi
 | Manifest schema (`pf-core`) | add fields only. Never rename or drop a field once real projects exist; add a new one and migrate on load. |
 | `.github/workflows/*`, `docs/glossary.md`, `docs/decisions-log.md`, ADRs | orchestrator only |
 
-**Done for a build task:** every FR in scope has a named test; `check` is green locally; the branch CI is green; the walkthrough has passed (run by a test agent); fixtures are added; one commit per slice.
+**Done for a build task:** every FR in scope has a named test; `check` is green locally; the branch CI is green; the walkthrough has passed (a script in `scripts/walk/` that CI runs, or a test agent where a script can't do it); fixtures are added; one commit per slice.
