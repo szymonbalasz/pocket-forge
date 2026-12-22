@@ -96,13 +96,7 @@ pub fn load(ctx: &Context, project_dir: &Path, writable: bool) -> CoreResult<Loa
 
 /// Writes the brief (temp → rename; a locked file is retried ≤ 3 s, then `locked`).
 fn save(ctx: &Context, project_dir: &Path, brief: &Brief) -> CoreResult<()> {
-    if !project_dir.is_dir() {
-        // The folder was moved, renamed or deleted (FR-PRJ-56, 57): never created again.
-        return Err(crate::project::folder_moved());
-    }
-    let dir = chat_dir(project_dir);
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| CoreError::io(format!("creating {}", dir.display()), &e))?;
+    thread::create_chat_dir(project_dir)?;
     fsx::write_json_atomic(ctx, &brief_path(project_dir), brief)
 }
 
@@ -430,6 +424,27 @@ mod tests {
         );
         let max = "é".repeat(MAX_BRIEF_CHARS);
         assert_eq!(proposal(&format!("```brief\n{max}\n```")), Some(max));
+    }
+
+    /// #78: as the chat's thread save: a brief save never brings a renamed folder back.
+    #[test]
+    fn fr_prj_56_a_brief_save_never_creates_a_renamed_folder_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = Context::deterministic(tmp.path().join("data"), Timestamp(0));
+        let old = tmp.path().join("Crypt");
+        let brief = Brief {
+            schema_version: BRIEF_SCHEMA_VERSION,
+            text: "A dwarven mine.".into(),
+            updated_at: Timestamp(0),
+            previous_text: None,
+            extra: Extra::new(),
+        };
+        let err = save(&ctx, &old, &brief).unwrap_err();
+        assert!(crate::project::is_folder_moved(&err), "{err:?}");
+        assert!(!old.exists(), "the old folder isn't created again");
+        std::fs::create_dir(&old).unwrap();
+        save(&ctx, &old, &brief).unwrap();
+        assert!(brief_path(&old).is_file());
     }
 
     #[test]

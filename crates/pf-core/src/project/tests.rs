@@ -222,6 +222,39 @@ fn bl_32_open_sweep_keeps_a_fresh_export_temp_like_fr_exp_17() {
     assert!(!layer.exists(), "app-owned temps elsewhere go at any age");
 }
 
+/// BL-59 (#78): a chat turn stopped by a rename may be saving its thread while the project
+/// reopens, so the sweep keeps its fresh temp file.
+#[test]
+fn fr_prj_20_open_sweep_keeps_a_fresh_chat_temp_and_deletes_a_stale_one() {
+    let e = env();
+    let dir = e.project("Crypt");
+    let chat = dir
+        .join(PFORGE_DIR)
+        .join(crate::prompt::chat::thread::CHAT_DIR);
+    std::fs::create_dir_all(&chat).unwrap();
+    let old = chat.join(".a.json.pf-tmp-01old");
+    let fresh = chat.join(".a.json.pf-tmp-01fresh");
+    let top = dir.join(".pforge/.thumb.jpg.pf-tmp-x");
+    let layer = dir.join(".pforge/layers/.a.png.pf-tmp-y");
+    for p in [&old, &fresh, &top, &layer] {
+        std::fs::write(p, b"x").unwrap();
+    }
+    let past_the_limit = std::time::SystemTime::now()
+        - fsx::STALE_TEMP_FILE_AGE
+        - std::time::Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(&old)
+        .unwrap()
+        .set_modified(past_the_limit)
+        .unwrap();
+    e.open(&dir);
+    assert!(fresh.exists(), "a fresh one may be a running chat save's");
+    assert!(!old.exists(), "a stale chat temp is swept");
+    assert!(!top.exists(), "fresh temps elsewhere in .pforge/ go");
+    assert!(!layer.exists(), "and in its other subfolders");
+}
+
 #[test]
 fn fr_prj_20_crash_after_manifest_temp_reopens_the_state_before() {
     let mut e = env();
