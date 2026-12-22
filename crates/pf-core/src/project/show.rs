@@ -127,12 +127,15 @@ impl Command for ProjectShowRequest {
         let (request_id, deadline) = {
             let _state = core.state();
             let request_id = ctx.new_id();
+            // Before the event: the 30 s count from the request, and whoever hears the event may
+            // move the clock at once (BL-60).
+            let deadline = ctx.now().plus(SHOW_TIMEOUT);
             core.show_waits.register(request_id);
             ctx.emit(
                 EVENT_SHOW_REQUESTED,
                 json!({ "request_id": request_id, "path": path }),
             );
-            (request_id, ctx.now().plus(SHOW_TIMEOUT))
+            (request_id, deadline)
         };
         // Without the state lock: the window's own commands (close, open) run meanwhile.
         match core.show_waits.wait(request_id, deadline, || ctx.now()) {
@@ -180,5 +183,80 @@ impl Command for ProjectShowAnswer {
             .with_field("request_id"));
         }
         Ok(Ok_ {})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc};
+
+    use serde_json::Value;
+
+    use super::*;
+    use crate::context::{Clock, Context, EventSink, ManualClock};
+    use crate::test_support::T0;
+    use crate::time::Timestamp;
+
+    /// A manual clock the event sink shares with the context.
+    struct SharedClock(Arc<ManualClock>);
+
+    impl Clock for SharedClock {
+        fn now(&self) -> Timestamp {
+            self.0.now()
+        }
+    }
+
+    /// The whole timeout passes while the show event is being emitted.
+    struct SlowEmit {
+        clock: Arc<ManualClock>,
+        requests: Arc<AtomicUsize>,
+    }
+
+    impl EventSink for SlowEmit {
+        fn emit(&self, event: &str, _payload: Value) {
+            if event == EVENT_SHOW_REQUESTED {
+                self.requests.fetch_add(1, Ordering::SeqCst);
+                self.clock.advance(SHOW_TIMEOUT);
+            }
+        }
+    }
+
+    /// BL-60: the 30 s count from the request, not from after the event. With the clock read
+    /// after the event, the deadline lies past a clock that never moves again.
+    #[test]
+    fn fr_prj_62_the_timeout_counts_from_before_the_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(ManualClock::new(Timestamp(T0)));
+        let requests = Arc::new(AtomicUsize::new(0));
+        let mut ctx = Context::deterministic(dir.path().join("data"), Timestamp(T0));
+        ctx.library_override = Some(dir.path().join("lib"));
+        ctx.clock = Box::new(SharedClock(clock.clone()));
+        ctx.events = Arc::new(SlowEmit {
+            clock,
+            requests: requests.clone(),
+        });
+        let core = Core::new(ctx).unwrap();
+        let project = core
+            .dispatch(
+                "gen_project_create",
+                json!({"section": "maps", "name": "Crypt"}),
+            )
+            .unwrap();
+
+        // Not a scoped thread: a scope would join a stuck request, and the test would hang.
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let out = core.dispatch("project_show_request", json!({"path": project["path"]}));
+            let _ = tx.send(out);
+        });
+        let out = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the show request never timed out");
+        assert_eq!(
+            out.unwrap(),
+            json!({"outcome": "refused", "reason": "timeout"})
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
     }
 }
