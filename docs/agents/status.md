@@ -14,14 +14,15 @@ At most 5 worker sessions at once. Workers are interactive Claude Code sessions 
 | 1 now | Only `main` saves the CI caches | `fix/ci-cache` | merged (R162) |
 | 1 now | Release hold and promote ([ADR 0007](../architecture/adr/0007-release-promotion.md)) | `build/release-hold` | merged; two dry runs behaved as specified |
 | 2 spike | BL-61: can Playwright drive the real app over CDP on the Windows runner? | `spike/ci-cdp` | passed, 9 of 9 launches (R155); the branch goes when the harness merges |
-| 2 | The walkthrough harness and its first two walks | `build/ci-walk` | building |
+| 2 | The walkthrough harness and its first two walks | `build/ci-walk` | both walks pass except where they hit BL-51; merges after that fix. A third walk (search on Home, diagnostics) is being written |
+| 2 | BL-51: a save writes the waiting draft and mask first | `fix/save-flush` | building |
 | 1 | Folder copies outside the state lock | `fix/copy-lock` | merged (R157) |
 | 1 | Log file and Copy diagnostics | `build/diagnostics` | merged (R159) |
 | 1 | Library search (measured: no index needed) | `build/library-search` | merged (R160) |
 | 1 | Mac wording on macOS | `fix/mac-wording` | merged (R161) |
 | 1 | One spend flow for Region edit and New image | `build/spend-flow` | building; nothing else in those stores meanwhile |
 | 3 gate | Transparent project Export (needs an ADR 0004 change) | `build/alpha-export` | built, CI green; the merge waits for the owner (D1) |
-| 3 gate | Token and item presets: spec | `spec/token-item-presets` | writing; the build waits for the owner (D2) |
+| 3 gate | Token and item presets: spec | `spec/token-item-presets` | merged, in review; the build waits for the owner (D2) |
 | — | Docs cleanup, gate doc with the 2026-11-10 owner questions | `main` | orchestrator |
 
 **Reserved FR numbers:** FR-EXP-36–39 transparent Export (on its branch). The batch's other numbers are in their specs.

@@ -2,7 +2,7 @@
 feature: token-item-presets
 prefix: PRE
 owner: spec-token-item-presets
-status: draft   # unclaimed → claimed → draft → in-review → complete (owner only)
+status: in-review   # unclaimed → claimed → draft → in-review → complete (owner only)
 depends_on: [new-asset-generation, prompt-helper, reference-packs, export, asset-project, mcp-endpoint]
 ---
 

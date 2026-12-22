@@ -1,6 +1,6 @@
 # Gate: improvement batch (#78)
 
-> Status: **open** since 2026-12-22. D1 can be answered now. D2 waits for its spec. Answer the numbered decisions, then "accept the rest" or name the exceptions.
+> Status: **open** since 2026-12-22. D1 and D2 can both be answered now. Answer the numbered decisions, then "accept the rest" or name the exceptions.
 
 ## Decisions
 
@@ -18,7 +18,21 @@
 - A2. Check only when the export starts. It needs no extra memory while you edit, but you hear of it too late to act.
 
 ### D2. Token and item presets
-The spec is being written (`spec/token-item-presets`).
+The spec is [token-item-presets](../specs/token-item-presets.md), with 15 questions and a pick for each (§15). A preset fills in the New image tab and the export settings in one step: helper ticks, shape, background, reference packs, format and px per square. Tokens also get a *creature size* of ½ to 4 squares, which sets the size of the exported file.
+
+- **A. Accept the picks (pick).** These shape the build most:
+
+| Question | Pick | Otherwise |
+|---|---|---|
+| 01 | Applying a preset copies its values. Editing the preset later changes no project | A live link, which would also change finished projects |
+| 03 | A new token or item starts with a preset, chosen in the name dialog. This changes #60, where every helper starts unticked | "No preset" until you pick one |
+| 04 | Creature size belongs to the project, so one preset serves every creature | It's part of the preset, so you need one preset per size |
+| 02 | Your own presets stay on the machine where you made them, like your helpers | In the synced library, where your helpers aren't |
+| 13–15 | Export, New image and Asset project get the small changes listed in §8 | Fewer changes, but the size is kept in two places and each new token takes one more step |
+
+- B. Accept, except for the ones you name.
+
+**It needs D1 = A.** Without transparent Export, a token at its creature size comes out over grey.
 
 ## Accept the remaining picks as written
 Open since 2026-11-10. I found no answer in the decisions log, the specs or the code.
@@ -39,7 +53,7 @@ Open since 2026-11-10. I found no answer in the decisions log, the specs or the 
 | #61's integrator calls: Undo for Discard all is lost on a restart; a dropped base image keeps its file name; New chat ends the backend session | Keep them |
 | File the `image-webp` 16384 px bug upstream (OQ-IMG-12) | Not now |
 
-**Rulings to confirm:** R28–R45, R75–R112 and R119–R162 in [rulings.md](rulings.md). The ones you'd notice most: R101 (quitting closes the project first), R102 (a lost job is never resubmitted by Retry) and R98 (undo leaves the New image draft alone).
+**Rulings to confirm:** R28–R45, R75–R112 and R119–R163 in [rulings.md](rulings.md). The ones you'd notice most: R101 (quitting closes the project first), R102 (a lost job is never resubmitted by Retry) and R98 (undo leaves the New image draft alone).
 
 ## Checks only the owner can do
 - BL-63: the update flow in the installed app, including the Keychain prompt.
