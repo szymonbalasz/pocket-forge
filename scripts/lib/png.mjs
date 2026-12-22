@@ -1,5 +1,5 @@
-// Minimal PNG reader for the smoke checks: 8-bit RGB / RGBA, non-interlaced (what the export
-// writes and what fixtures/gen generates). Node's zlib only; no dependency.
+// Minimal PNG reader for the smoke checks and the walks: 8-bit grey / RGB / RGBA, non-interlaced
+// (masks, what the export writes and what fixtures/gen generates). Node's zlib only; no dependency.
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 
@@ -7,7 +7,11 @@ const SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 /** The chunk types in file order, the IHDR fields and the decoded pixels (RGB8, row-major). */
 export function readPng(path) {
-  const buf = readFileSync(path);
+  return decodePng(readFileSync(path), path);
+}
+
+/** As {@link readPng}, from bytes; `path` names them in errors. */
+export function decodePng(buf, path = 'image') {
   if (!buf.subarray(0, 8).equals(SIGNATURE)) throw new Error(`${path}: not a PNG`);
   const chunks = [];
   const idat = [];
@@ -30,7 +34,7 @@ export function readPng(path) {
   }
   if (!ihdr) throw new Error(`${path}: no IHDR`);
   const { width, height, depth, color, interlace } = ihdr;
-  const channels = { 2: 3, 6: 4 }[color];
+  const channels = { 0: 1, 2: 3, 6: 4 }[color];
   if (depth !== 8 || !channels || interlace !== 0)
     throw new Error(
       `${path}: unsupported PNG (depth ${depth}, color ${color}, interlace ${interlace})`,
@@ -69,6 +73,10 @@ export function readPng(path) {
   if (channels === 4) {
     rgb = Buffer.alloc(width * height * 3);
     for (let i = 0, j = 0; i < px.length; i += 4, j += 3) px.copy(rgb, j, i, i + 3);
+  }
+  if (channels === 1) {
+    rgb = Buffer.alloc(width * height * 3);
+    for (let i = 0; i < px.length; i++) rgb.fill(px[i], i * 3, i * 3 + 3);
   }
   return { chunks, width, height, rgb };
 }

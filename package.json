@@ -16,6 +16,7 @@
     "tauri:smoke": "node scripts/tauri-smoke.mjs",
     "fixtures": "node fixtures/gen/gen-fixtures.mjs",
     "check:crates": "node scripts/check-crate-deps.mjs",
-    "mcp:call": "node scripts/mcp-call.mjs"
+    "mcp:call": "node scripts/mcp-call.mjs",
+    "walk": "node scripts/walk/run.mjs"
   }
 }
