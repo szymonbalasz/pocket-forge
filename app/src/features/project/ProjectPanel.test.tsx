@@ -933,16 +933,19 @@ test('FR-PRJ-55 FR-PRJ-19 a drop on Working writes what a panel holds back first
   }
 });
 
-test('FR-PRJ-55 FR-PRJ-19 a drop still writing the draft when the project closes drops nothing', async () => {
+test('FR-PRJ-55 FR-PRJ-19 a drop still writing the draft when another project opens drops nothing there, nor does one queued behind it', async () => {
   await openCrypt();
-  let end!: () => void;
-  const off = projectStore.addFlush(() => new Promise<void>((r) => (end = r)));
+  let end: (() => void) | null = null;
+  const off = projectStore.addFlush(() => (end ? null : new Promise<void>((r) => (end = r))));
   try {
     await dropOn('working', ['D:/art/a.png']);
     await dropOn('working', ['D:/art/b.png']); // queued behind it
-    await act(() => projectStore.close());
-    await act(async () => end());
+    await act(() => projectStore.open(`${LIB}/Maps/Harbour`));
+    expect(projectStore.get().project?.name).toBe('Harbour');
+    await act(async () => end!());
+    await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(dropCalls()).toEqual([]);
+    expect(screen.queryByTestId('prj-panel-working-drop-notice')).toBeNull();
   } finally {
     off();
   }
