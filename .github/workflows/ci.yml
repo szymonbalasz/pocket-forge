@@ -75,7 +75,8 @@ jobs:
       - run: node scripts/check-crate-deps.mjs
       # FR-MCP-50: the mcp:call script against a stand-in bridge.
       - run: node --test scripts/mcp-call.test.mjs
-      # FR-UPD-14–19: the release job's logic (version, skip, checks, latest.json, publish guard).
+      # FR-UPD-14–19, 23–26: the release job's logic (version, skip, checks, latest.json, publish
+      # guard) and the promote and withdraw rules.
       - run: node --test scripts/release-mac.test.mjs
 
   rust:
@@ -262,8 +263,9 @@ jobs:
       - name: Tests (app, pf-core, pf-provider incl. the Keychain round trip)
         run: cargo test -p pocket-forge -p pf-core -p pf-provider --locked
 
-  # FR-UPD-14–20 (ADR 0006): on a push to main, once every test job is green, publish the macOS
-  # app as a GitHub Release the in-app updater reads (releases/latest/download/latest.json).
+  # FR-UPD-14–20 (ADR 0006, ADR 0007): on a push to main, once every test job is green, publish
+  # the macOS app as a held version: a GitHub pre-release, which the in-app updater
+  # (releases/latest/download/latest.json) skips until promote-release.yml promotes it.
   # A branch push that changes this job or scripts/release-mac.mjs runs it as a dry run: build,
   # sign and check, never publish (OQ-UPD-08). Docs-only pushes skip the test jobs, so this is
   # skipped too (FR-UPD-15). The logic lives in scripts/release-mac.mjs (tested in hygiene).
@@ -291,14 +293,15 @@ jobs:
       # FR-UPD-16: 0.1.<run number>, computed once; it is the bundle version and PF_BUILD_VERSION.
       - name: Version
         run: echo "PF_BUILD_VERSION=$(node scripts/release-mac.mjs version '${{ github.run_number }}')" >> "$GITHUB_ENV"
-      # FR-UPD-17: publish only a version greater than the latest release; a dry run always builds.
-      - name: Newer than the latest release?
+      # FR-UPD-17: publish only a version greater than every published one, held or promoted; a dry
+      # run always builds.
+      - name: Newer than every published version?
         id: head
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          latest=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
-          newer=$(node scripts/release-mac.mjs newer "$PF_BUILD_VERSION" "$latest")
+          gh release list --limit 1000 --json tagName,isDraft,isPrerelease,isLatest > "$RUNNER_TEMP/releases.json"
+          newer=$(node scripts/release-mac.mjs newer "$PF_BUILD_VERSION" "$RUNNER_TEMP/releases.json")
           if [ "$PUBLISH" = "true" ] && [ "$newer" != "true" ]; then
             echo "build=false" >> "$GITHUB_OUTPUT"
           else
@@ -345,8 +348,8 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$x/Pocket Forge.app/Contents/Info.plist")" = "$PF_BUILD_VERSION"
           node scripts/release-mac.mjs check-sig "$BUNDLE/Pocket Forge.app.tar.gz.sig" "$PF_BUILD_VERSION"
           node scripts/release-mac.mjs check-marker "$x/Pocket Forge.app/Contents/MacOS/"*
-      # FR-UPD-19: a draft first, all three assets checked, then published and marked latest; a
-      # leftover draft with this tag (a rerun) is deleted first.
+      # FR-UPD-19: a draft first, all three assets checked, then published as a pre-release and
+      # never marked latest; a leftover draft with this tag (a rerun) is deleted first.
       - name: Publish release (archive, signature, latest.json)
         if: steps.head.outputs.build == 'true' && env.PUBLISH == 'true'
         env:
@@ -363,8 +366,8 @@ jobs:
           if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)" = "true" ]; then
             gh release delete "$tag" --yes
           fi
-          gh release create "$tag" "$asset" "$asset.sig" latest.json --draft \
+          gh release create "$tag" "$asset" "$asset.sig" latest.json --draft --prerelease \
             --target "$GITHUB_SHA" --title "Pocket Forge $PF_BUILD_VERSION" --notes "$notes"
           gh release view "$tag" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets.txt"
           node scripts/release-mac.mjs check-assets "$PF_BUILD_VERSION" "$RUNNER_TEMP/assets.txt"
-          gh release edit "$tag" --draft=false --latest
+          gh release edit "$tag" --draft=false --prerelease --latest=false

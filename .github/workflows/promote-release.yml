@@ -1,0 +1,128 @@
+name: Promote release
+
+# FR-UPD-23–26 (ADR 0007): release-mac publishes held versions; this workflow, started by hand,
+# promotes one (the installed app then offers it) or withdraws the latest one. The rules live in
+# scripts/release-mac.mjs. Inputs reach the shell only through `env`.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Promote a held version, or withdraw the latest one
+        type: choice
+        options: [promote, withdraw]
+        required: true
+      version:
+        description: The version, e.g. 0.1.560
+        type: string
+        required: true
+      override_reason:
+        description: Promote without a passed walkthrough, and why (goes into the job summary)
+        type: string
+        required: false
+        default: ''
+      dry_run:
+        description: Run every check and change nothing
+        type: boolean
+        required: false
+        default: false
+
+run-name: ${{ inputs.action }} ${{ inputs.version }}${{ inputs.dry_run && ' (dry run)' || '' }}
+
+permissions: {}
+
+concurrency:
+  group: promote-release
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Promote or withdraw
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # edit releases
+      actions: read # the walkthrough runs
+    env:
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The whole history and the tags: is the release's commit on main?
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the releases, the commit and the walkthrough
+        env:
+          ACTION: ${{ inputs.action }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          facts="$RUNNER_TEMP/facts"
+          mkdir -p "$facts"
+          tag=$(node scripts/release-mac.mjs tag "$VERSION")
+          gh release list --limit 1000 --json tagName,isDraft,isPrerelease,isLatest > "$facts/releases.json"
+          if [ "$ACTION" != "promote" ] ||
+            ! jq -e --arg tag "$tag" 'any(.[]; .tagName == $tag)' "$facts/releases.json" > /dev/null; then
+            exit 0
+          fi
+          gh release view "$tag" --json assets \
+            --jq '[.assets[] | select(.state == "uploaded") | .name]' > "$facts/assets.json"
+          # A draft has no tag yet.
+          commit=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}" || true)
+          if [ -z "$commit" ]; then exit 0; fi
+          on_main=false
+          if git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then on_main=true; fi
+          jq -n --arg commit "$commit" --argjson onMain "$on_main" '{$commit, $onMain}' > "$facts/git.json"
+          # FR-UPD-24: only "not found" means there is no walk.yml; any other error stops here.
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/workflows/walk.yml/runs?head_sha=$commit&per_page=100" \
+            > "$RUNNER_TEMP/walk.json" 2> "$RUNNER_TEMP/walk.err"; then
+            if ! grep -q 'HTTP 404' "$RUNNER_TEMP/walk.err"; then
+              cat "$RUNNER_TEMP/walk.err" >&2
+              echo "::error::Could not read the walkthrough runs from GitHub. Nothing was changed; try again."
+              exit 1
+            fi
+            echo '{"workflow_runs": null}' > "$RUNNER_TEMP/walk.json"
+          fi
+          jq '.workflow_runs' "$RUNNER_TEMP/walk.json" > "$facts/walk.json"
+      # Refuses here, with every reason, before anything changes. `act` stays empty on a dry run.
+      - name: Check
+        id: plan
+        env:
+          ACTION: ${{ inputs.action }}
+          VERSION: ${{ inputs.version }}
+          OVERRIDE_REASON: ${{ inputs.override_reason }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/release-mac.mjs plan "$RUNNER_TEMP/facts"
+      - name: Promote
+        if: steps.plan.outputs.act == 'promote'
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: gh release edit "$TAG" --prerelease=false --latest
+      # The withdrawn version first: if the second edit fails, it is already held again.
+      - name: Withdraw
+        if: steps.plan.outputs.act == 'withdraw'
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+        run: |
+          gh release edit "$TAG" --prerelease --latest=false
+          if ! gh release edit "$PREVIOUS" --latest; then
+            echo "::error::$TAG is held again, but marking $PREVIOUS latest failed. Run: gh release edit $PREVIOUS --latest"
+            exit 1
+          fi
+      - name: Check the latest release
+        if: steps.plan.outputs.act != ''
+        env:
+          WANT: ${{ steps.plan.outputs.act == 'promote' && steps.plan.outputs.tag || steps.plan.outputs.previous }}
+        run: |
+          for _ in 1 2 3 4 5; do
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name || true)
+            if [ "$latest" = "$WANT" ]; then
+              echo "Done: the latest release is $WANT." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::The latest release should be $WANT, but GitHub reports '$latest'."
+          exit 1

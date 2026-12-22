@@ -9,20 +9,23 @@ depends_on: [asset-project, region-edit, new-asset-generation, provider, mcp-end
 # App updates
 
 ## 1. Summary
-The installed app updates itself from a Settings row: **Check for updates**, then **Install & restart**. CI publishes a public GitHub Release on every green `main`. Install runs the close guards, then downloads the signed archive, checks it, replaces the app bundle and relaunches. The design is settled by [ADR 0006](../architecture/adr/0006-app-updates.md) (accepted, #71), #70 and the owner gate (#72). This spec makes it testable. Updates run only in release builds on macOS.
+The installed app updates itself from a Settings row: **Check for updates**, then **Install & restart**. CI publishes a public GitHub Release on every green `main` and holds it. The app offers a version only after it is promoted by hand. Install runs the close guards, then downloads the signed archive, checks it, replaces the app bundle and relaunches. The design is settled by [ADR 0006](../architecture/adr/0006-app-updates.md) (accepted, #71), [ADR 0007](../architecture/adr/0007-release-promotion.md) (accepted, #78), #70 and the owner gate (#72). This spec makes it testable. Updates run only in release builds on macOS.
 
 ## 2. Scope
 The feature is a new owner row in tier **A**, post-MVP (#70, #72), in [feature-tiers](../feature-tiers.md). The orchestrator adds that row.
 
 ## 3. Goals
-- The owner's app stays current without the out-of-repo reinstall script. The script remains only for the first install (ADR 0006).
+- The owner's app follows the promoted versions without the out-of-repo reinstall script. The script remains only for the first install (ADR 0006).
 - Updates are minisign-checked, with the version bound into the signature. Nothing is built on the owner's Mac.
+- The app offers only versions that were promoted. A promotion needs a passed app walkthrough, or a written reason (ADR 0007).
 - Updates never lose work. The close guards run before anything is downloaded, and Install waits while a job is mid-submit.
 - No test reaches GitHub. No test touches the owner's app or Keychain items (§3.7, §9).
 
 ## 4. Non-goals
 - Windows updates (deferred, ADR 0006), and any update in dev or test builds.
-- Background polling, auto-install, release channels, rollback to an older version, delta updates.
+- Background polling, auto-install, a channel setting in the app, delta updates.
+- Rollback to an older version. Withdrawing a version stops offering it; apps that already installed it keep it (FR-UPD-25).
+- Automatic promotion.
 - Notarization or an Apple Developer ID (deferred, #70).
 - MCP tools for updates (ADR 0006).
 
@@ -46,15 +49,19 @@ The feature is a new owner row in tier **A**, post-MVP (#70, #72), in [feature-t
 | FR-UPD-11 | **Install failure.** `install_failed{message}` leaves the previous app in place, either untouched or restored. If the plugin reports `PreviousAppNotRestored`, the message names the folder that holds the old app. The row shows the error with Retry. |
 | FR-UPD-12 | **Boundaries.** The commands are app-level Tauri commands next to `app_exit` (ADR 0006). The UI calls them only through `api/` (`appUpdateCheck`, `appUpdateInstall`). The capabilities file gains `allow-app-update-check` and `allow-app-update-install`, but not `updater:default`. MCP exposes neither command. |
 | FR-UPD-13 | **Config.** `tauri.conf.json` holds:<br>- the public `pubkey`;<br>- `requireSignedVersion: true`, so the signed version must equal the version in `latest.json` (plugin 2.14.1).<br>The endpoint `https://github.com/<owner>/<repo>/releases/latest/download/latest.json` is **not** committed: CI passes it as the compile-time `PF_UPDATE_ENDPOINT` from `github.repository`, so the public repo names no account (#73).<br>`createUpdaterArtifacts`, the version, the signing identity and `dangerousInsecureTransportProtocol` go in `--config` overlays only, never in the committed file. Local builds need no key. |
-| FR-UPD-14 | **Release job.** `release-mac` in `ci.yml` publishes only on a push to `main`, and only once every test job is green (`needs:`). It runs on `macos-latest` (arm64), in the concurrency group `release-mac` with no cancel-in-progress. Branches and PRs never publish; a branch dry run publishes nothing (OQ-UPD-08). |
+| FR-UPD-14 | **Release job.** `release-mac` in `ci.yml` publishes a held version, never a promoted one (ADR 0007). It publishes only on a push to `main`, and only once every test job is green (`needs:`). It runs on `macos-latest` (arm64), in the concurrency group `release-mac` with no cancel-in-progress. Branches and PRs never publish; a branch dry run publishes nothing (OQ-UPD-08). |
 | FR-UPD-15 | **Docs-only push** (integrator ruling at #72). A push with no code change skips the test jobs (`needs.changes.outputs.code`), so `release-mac`, which `needs:` them, is skipped and publishes nothing. FR-UPD-17 ships that code later with the next code push. |
 | FR-UPD-16 | **Version.** The job computes `0.1.<run number>` once, taking major.minor from `tauri.conf.json`. That one value is the bundle version (`--config`) and `PF_BUILD_VERSION`. `PF_BUILD_COMMIT` is the commit SHA. Nothing is committed. Local builds stay at `0.1.0`. |
-| FR-UPD-17 | **Skip if not newer.** The job publishes only when its version is strictly greater than the latest published release tag (`v0.0.0` when there is none). Otherwise it ends green, logs "skipping" and builds nothing. |
+| FR-UPD-17 | **Skip if not newer.** The job publishes only when its version is strictly greater than the highest published version, held or promoted (`v0.0.0` when there is none). Drafts and tags that aren't versions don't count. Otherwise it ends green, logs "skipping" and builds nothing. If the release list can't be read, the job turns red. |
 | FR-UPD-18 | **Checks before publishing.** The job turns red and publishes nothing unless all of these hold:<br>- `codesign --verify --deep --strict` passes on the `.app` extracted from `.app.tar.gz`;<br>- the `.sig` trusted comment carries the version (needed by FR-UPD-13);<br>- the built binary doesn't contain the `upd-walk` marker string (FR-UPD-22). |
-| FR-UPD-19 | **Publish.** The release is tagged `v<version>`, titled "Pocket Forge <version>", and is not a pre-release. Its notes are "`<short sha> <subject>`" plus "Personal pre-1.0 build."<br>- Assets: `Pocket-Forge_<version>_aarch64.app.tar.gz`, its `.sig`, and `latest.json`.<br>- `latest.json` = `{version, notes, pub_date (RFC 3339 UTC), platforms: {"darwin-aarch64": {signature: <.sig text>, url: <the tagged asset URL>}}}`.<br>**Partial-publish recovery:** the job creates the release as a draft, uploads all three assets, checks that all three are listed, and only then publishes it and marks it latest. A draft is never "latest", so the app never sees a half-made release. Before creating, the job deletes any leftover draft with its own tag, so a rerun of the same run succeeds. |
+| FR-UPD-19 | **Publish.** The release is tagged `v<version>`, titled "Pocket Forge <version>", and is a GitHub **pre-release**: the version is held. The job never marks a release latest. Its notes are "`<short sha> <subject>`" plus "Personal pre-1.0 build."<br>- Assets: `Pocket-Forge_<version>_aarch64.app.tar.gz`, its `.sig`, and `latest.json`.<br>- `latest.json` = `{version, notes, pub_date (RFC 3339 UTC), platforms: {"darwin-aarch64": {signature: <.sig text>, url: <the tagged asset URL>}}}`.<br>**Partial-publish recovery:** the job creates the release as a draft pre-release, uploads all three assets, checks that all three are listed, and only then publishes it, still as a pre-release. Drafts and pre-releases are never "latest", so the app never sees a half-made or a held version. Before creating, the job deletes any leftover draft with its own tag, so a rerun of the same run succeeds. |
 | FR-UPD-20 | **Secrets.** `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` come only from repo secrets (#71). They are set only in the build step's env and are never echoed. |
 | FR-UPD-21 | **No GitHub in tests.** Rust tests drive the commands through an injected updater seam: a trait with a fake, and the real plugin underneath in the app. The UI e2e mocks `app_info`, `app_update_check`, `app_update_install` and `app:update-progress` in `app/e2e/mock-core.ts` (KQ-33). No private key, real or test, is committed; only the release `pubkey` is (FR-UPD-13). |
 | FR-UPD-22 | **Walk feature** (OQ-UPD-10). The Cargo feature `upd-walk` on `app/src-tauri` is off by default and never enabled in CI. It does three things:<br>- swaps the credential store for an in-memory store, so the owner's Keychain item is never read;<br>- runs check → install at startup through the same command functions, and logs each state to `<data-dir>/upd-walk.log`;<br>- embeds a marker string that FR-UPD-18 checks for.<br>PRV is unchanged. |
+| FR-UPD-23 | **Promote** (ADR 0007). `promote-release.yml` is started by hand only, with the inputs `action` (`promote` or `withdraw`), `version`, `override_reason` (optional) and `dry_run` (off by default). `promote` refuses unless all of these hold:<br>- the release exists and is held (published, and a pre-release);<br>- it has the three assets of FR-UPD-19;<br>- the commit its tag points to is on `main`;<br>- its version is greater than the current latest release's;<br>- the walkthrough passed (FR-UPD-24).<br>Then one edit clears the pre-release flag and marks the release latest. |
+| FR-UPD-24 | **Walkthrough check.** It passes when the workflow file `walk.yml` has a successful run on the release's commit. No such workflow, no run, or only failed or unfinished runs mean it doesn't pass, and the refusal says which. A GitHub error other than "not found" stops the workflow.<br>A non-blank `override_reason` overrides this check and no other. The reason goes into the job summary. |
+| FR-UPD-25 | **Withdraw** (ADR 0007). `withdraw` accepts only the version that is latest now. It refuses when there is no lower promoted version. It first turns the release back into a pre-release, then marks the highest lower promoted version latest. The app walkthrough isn't checked. A withdrawn version is held again, so it can be promoted again; a fix ships as a higher version. |
+| FR-UPD-26 | **Safety of the workflow.**<br>- A refusal turns the run red, changes nothing, and lists every failed check on the run page and in the job summary.<br>- `dry_run` runs every check, says what would change, and changes nothing.<br>- A run that isn't a dry run refuses on any branch but `main`.<br>- Inputs reach the shell only through `env`. `version` must be `x.y.z` (a leading `v` is allowed) before anything uses it.<br>- The token can write releases and read workflow runs, nothing else.<br>- Runs queue one at a time and are never cancelled.<br>- After a change, the workflow checks that GitHub's latest release is the expected one, and turns red if it isn't. |
 
 ## 7. UI/UX notes
 - **Row states:**
@@ -98,6 +105,10 @@ N/A. Updates never call Scenario. The only provider effect is the Keychain promp
 | `/Applications` not writable | The plugin asks for an admin password in a macOS dialog. Cancel → `install_failed`. |
 | Keychain prompt after the update (#70) | **Allow:** the key is read as before.<br>**Deny:** `KeyringStore::load` maps the error to `StoreUnavailable`. `provider_status` reports `store_unavailable` and `configured: false`. Settings shows "The credential store is unavailable.", and submit stays disabled (not configured, PRV §7). The stored key is untouched. Failures aren't cached, so each later status refresh may prompt again. This is unverified until the owner check (§13). |
 | MCP bridge running | It keeps working and reconnects to the new app (ADR 0006). |
+| A version is published but held | The app isn't offered it: the endpoint skips pre-releases. A check says "Up to date". |
+| The installed version was withdrawn | The app keeps it and says "Up to date", because the latest release is older. The next higher promoted version is offered as usual. |
+| Withdraw stops between its two edits | The version is held again, so the app isn't offered it. GitHub picks the latest release itself until someone marks the previous one. The run is red and names both versions. |
+| A version is withdrawn while the app downloads it | The download comes from the tagged asset URL, so it completes and installs. |
 | Offline, GitHub down, or rate limited | `offline` or `no_release` (FR-UPD-06). |
 | Cloud sync conflict or locked file | N/A: only the app bundle is written, not the library. |
 
@@ -129,7 +140,8 @@ N/A. Updates never call Scenario. The only provider effect is the Keychain promp
   - the progress modal;
   - each error with Retry;
   - updates off → the version only.
-- **CI job:** the version, skip and `latest.json` logic sits in `scripts/release-mac.mjs`, with Vitest tests (OQ-UPD-08). The orchestrator watches the first real publish.
+- **CI job:** the version, skip and `latest.json` logic sits in `scripts/release-mac.mjs`, with Node tests (OQ-UPD-08). The orchestrator watches the first held publish.
+- **Promote workflow:** every refusal, the override, the withdraw target and the dry run are pure functions in the same script, with tests (23–26). Tests also read both workflow files: the release job never marks a release latest, and no input is pasted into a shell line. The orchestrator does one dry run after the merge, because GitHub can start the workflow only once it is on `main`.
 - **Fixtures:**
   - Committed: `fixtures/updater/latest.sample.json`, a public-safe `latest.json` with a dummy signature and the URL `https://github.com/<owner>/<repo>/…`. It is the expected output of the script tests and the fake seam's input.
   - Generated by the walk script under `.pf-dev/` and never committed:
@@ -169,6 +181,7 @@ N/A. Updates never call Scenario. The only provider effect is the Keychain promp
    - `features/app-update/`: the settings section, the status segment and the progress modal (03, 05, 07);
    - the e2e tests.
 4. **Test agent:** the walkthrough, once slices 1–3 are merged. It needs no real release. The owner check follows the first real release.
+5. **Builder, release hold (#78):** the held publish in `release-mac`, and `promote-release.yml` (14, 17, 19, 23–26).
 
 ## 15. Open questions
 | ID | Question | Options (pick in **bold**) | Blocking? | Affects |

@@ -41,7 +41,7 @@ See [AGENTS.md §5](../AGENTS.md#5-ci-and-merging). In short:
 | File | Purpose |
 |---|---|
 | [agents/orchestrator-prompt.md](agents/orchestrator-prompt.md) | The orchestrator's job description |
-| [agents/status.md](agents/status.md) | Scratch board: tasks, agents, worktrees, blockers, pending decisions, locks. Overwritten as things change; not history |
+| [agents/status.md](agents/status.md) | Scratch board: tasks, agents, blockers, reserved numbers. Overwritten as things change; not history. A fresh orchestrator session starts here |
+| [agents/rulings.md](agents/rulings.md) | Every integrator ruling. Append only |
 | [agents/backlog.md](agents/backlog.md) | Small `BL-nn` items for idle slots |
-| `agents/continue-session.md` | Handover note for a fresh orchestrator session |
-| `agents/tools/` | Helper scripts that grow out of repeated chores |
+| Home-folder working area (#69) | Briefs, reports and helper scripts. Never in the repo |
