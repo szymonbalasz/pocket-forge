@@ -113,6 +113,49 @@ fn settings_70px() -> Value {
     json!({"grid": {"mode": "px", "source_px_per_square": 64}, "target_px_per_square": 70, "format": "png"})
 }
 
+/// A token with a transparent left half, open in the window; returns (id, folder).
+fn token_project(a: &App) -> (Value, PathBuf) {
+    let src = a.source_image().with_file_name("token.png");
+    image::RgbaImage::from_fn(64, 64, |x, _| {
+        image::Rgba([200, 40, 30, if x < 32 { 0 } else { 255 }])
+    })
+    .save(&src)
+    .unwrap();
+    let out = a.ok(
+        "project_create_from_images",
+        json!({"section": "tokens", "paths": [src]}),
+    );
+    let path = out["items"][0]["path"].clone();
+    (a.open(&path), PathBuf::from(path.as_str().unwrap()))
+}
+
+#[test]
+fn fr_exp_37_export_run_follows_the_keep_transparency_setting() {
+    let a = app();
+    let (id, _) = token_project(&a);
+    let run = |format: &str, keep: Option<bool>| {
+        let mut s = settings_70px();
+        s["format"] = json!(format);
+        if let Some(k) = keep {
+            s["keep_alpha"] = json!(k);
+        }
+        let out = a.ok("export_run", json!({"project_id": id, "settings": s}));
+        assert_eq!(out["state"], "done", "{out}");
+        let path = PathBuf::from(out["path"].as_str().unwrap());
+        let alpha = image::open(&path).unwrap().color().has_alpha();
+        std::fs::remove_file(path).unwrap();
+        alpha
+    };
+    assert!(run("png", None), "on by default");
+    assert!(!run("png", Some(false)));
+    assert!(run("webp", None), "one run's choice isn't saved");
+    let plan = a.ok(
+        "export_plan",
+        json!({"project_id": id, "settings": settings_70px()}),
+    );
+    assert_eq!(plan["transparent"], true);
+}
+
 // ---------------------------------------------------------------- create (FR-MCP-20)
 
 #[test]

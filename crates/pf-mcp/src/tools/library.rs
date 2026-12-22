@@ -100,8 +100,8 @@ pub static TOOLS: &[Tool] = &[
         name: "export_plan",
         description: "What export_run would write with these settings: output size, scale, \
             the absolute file path in the project's `exports/` folder, whether that file \
-            exists, the formats available at that size, estimated memory and warnings. \
-            Writes nothing.",
+            exists, the formats available at that size, estimated memory, whether the base image \
+            is `transparent` (null until it is decoded) and warnings. Writes nothing.",
         schema: export_settings_schema,
         commands: &["project_get", "export_plan"],
         run: export_plan,
@@ -227,6 +227,7 @@ fn settings_prop() -> Value {
             },
             "target_px_per_square": {"type": ["integer", "null"], "description": "Output px per square; null keeps full resolution"},
             "format": {"type": "string", "enum": ["png", "jpeg", "webp"]},
+            "keep_alpha": {"type": "boolean", "description": "Keep the base image's transparency in png and webp (a token); left out = the project's own setting, on unless the owner turned it off. Off, or jpeg: over mid grey"},
         },
     })
 }
