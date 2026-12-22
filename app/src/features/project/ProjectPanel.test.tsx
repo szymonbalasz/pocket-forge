@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { ApiError } from '../../api';
 import {
   prjMock,
   samplePrjSeed,
@@ -902,6 +903,52 @@ test('FR-PRJ-55 one image dropped on Working becomes the bottom image as one rev
   expect(projectStore.get().project?.layers[0]?.kind).toBe('base');
   const head = screen.getAllByTestId('prj-panel-history-item')[0]!;
   await waitFor(() => expect(head.dataset.reason).toBe('accept'));
+});
+
+test('FR-PRJ-55 FR-PRJ-19 a drop on Working writes what a panel holds back first; if that fails nothing is dropped and the reason shows', async () => {
+  await openCrypt();
+  let dropsBefore = -1;
+  let refuse = true;
+  const off = projectStore.addFlush(async () => {
+    await Promise.resolve();
+    dropsBefore = dropCalls().length;
+    if (refuse) throw new ApiError({ code: 'locked', message: 'the project file is locked' });
+  });
+  try {
+    await dropOn('working', ['D:/art/a.png']);
+    expect((await notice('working')).textContent).toBe('The project file is locked.');
+    expect((await notice('working')).dataset.kind).toBe('error');
+    expect(dropCalls()).toEqual([]);
+    expect(projectStore.get().project?.layers[0]?.kind).toBe('original');
+
+    refuse = false;
+    await dropOn('working', ['D:/art/a.png']);
+    await waitFor(async () =>
+      expect((await notice('working')).textContent).toBe('New image dropped: a.png.'),
+    );
+    expect(dropCalls()).toHaveLength(1);
+    expect(dropsBefore, 'the write came first').toBe(0);
+  } finally {
+    off();
+  }
+});
+
+test('FR-PRJ-55 FR-PRJ-19 a drop still writing the draft when another project opens drops nothing there, nor does one queued behind it', async () => {
+  await openCrypt();
+  let end: (() => void) | null = null;
+  const off = projectStore.addFlush(() => (end ? null : new Promise<void>((r) => (end = r))));
+  try {
+    await dropOn('working', ['D:/art/a.png']);
+    await dropOn('working', ['D:/art/b.png']); // queued behind it
+    await act(() => projectStore.open(`${LIB}/Maps/Harbour`));
+    expect(projectStore.get().project?.name).toBe('Harbour');
+    await act(async () => end!());
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(dropCalls()).toEqual([]);
+    expect(screen.queryByTestId('prj-panel-working-drop-notice')).toBeNull();
+  } finally {
+    off();
+  }
 });
 
 test('FR-PRJ-55 Working refuses more than one file, a running job, a read-only project and a file that is not an image, changing nothing', async () => {

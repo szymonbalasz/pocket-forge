@@ -24,7 +24,7 @@ spendCases({
   submitCmd: 'gen_job_submit',
   submitId: 'gen-panel-submit',
   reasonId: 'gen-panel-submit-reason',
-  confirmReturns: true,
+  retryId: 'gen-panel-estimate-retry',
   async open({ spend, unknownCost }) {
     polyfillRadix();
     expect(newAssetGenerationFeature.prefix).toBe('gen'); // registers the tab
@@ -50,4 +50,5 @@ spendCases({
   },
   state: () => gen.get(),
   setCount: (n) => gen.setValue('num_samples', n),
+  confirm: (plan) => gen.confirm(plan),
 });

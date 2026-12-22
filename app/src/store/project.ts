@@ -450,7 +450,11 @@ export const projectStore = {
   async flush(): Promise<boolean> {
     const at = visit;
     if (leaving) return false;
-    await writeWaiting();
+    try {
+      await writeWaiting();
+    } catch (e) {
+      if (visit === at) throw e; // else it isn't the open project's failure
+    }
     return visit === at;
   },
 
@@ -646,10 +650,12 @@ export const projectStore = {
     bump();
   },
 
-  /** A draft write failed (RGN's `project_put_draft`): the save segment must not say Saved. The
-   *  next commit sets it back (FR-PRJ-21; PRJ's own retry is separate). */
-  draftSaveFailed(e: unknown): void {
-    if (!state.project) return;
+  /** A write of `projectId`'s draft failed (`project_put_draft`): the save segment must not say
+   *  Saved. The next commit sets it back (FR-PRJ-21; PRJ's own retry is separate). Nothing shows
+   *  once another project is open, here or already in the core (it refused the id). */
+  draftSaveFailed(e: unknown, projectId: string): void {
+    if (state.project?.project_id !== projectId) return;
+    if (e instanceof ApiError && e.code === 'unknown_id' && e.field === 'project_id') return;
     set({ save: { kind: 'failed', ...errorOf(e), code: saveCode(e), retrying: false } });
   },
 

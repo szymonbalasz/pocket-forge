@@ -28,6 +28,10 @@ export const uiErrorFrom =
         }
       : { code: 'ui', message: String(e) };
 
+/** Walk owner-UX L2: why Generate is disabled while the project folder is moved (§11). */
+export const FOLDER_MOVED_BLOCKER =
+  'The project folder was moved or renamed. Reopen it from home to generate.';
+
 /** Messages for command errors the panel shows inline. */
 export function errorText(code: string, message: string): string {
   switch (code) {

@@ -315,6 +315,51 @@ fn fr_gen_19_a_locked_new_image_save_survives_a_later_region_edit_save() {
 }
 
 #[test]
+fn fr_prj_19_a_draft_named_for_another_project_is_refused_and_writes_nothing() {
+    let (_d, core, path) = core_with_empty("tokens", "Goblin");
+    let snap = |c: &Core| c.dispatch("project_get", json!({})).unwrap();
+    core.dispatch("project_open", json!({ "path": path }))
+        .unwrap();
+    let mine = snap(&core)["project_id"].clone();
+    let other = Ulid::from_parts(1, 1).to_string();
+    let put = |id: Option<&Value>, prompt: &str| {
+        let mut input = json!({"draft": {"final_prompt": prompt}});
+        if let Some(id) = id {
+            input["project_id"] = id.clone();
+        }
+        core.dispatch("project_put_draft", input)
+    };
+    put(Some(&mine), "moss").unwrap();
+    let before = snap(&core);
+    assert_eq!(before["draft"]["final_prompt"], "moss");
+
+    // Written for a project that isn't the open one any more.
+    let err = put(Some(&json!(other)), "ivy").unwrap_err();
+    assert_eq!(
+        (err.code, err.field.as_deref()),
+        (ErrorCode::UnknownId, Some("project_id"))
+    );
+    // The New image tab's save too.
+    let err = core
+        .dispatch(
+            "project_put_draft",
+            json!({"project_id": other, "draft": {"generate": {"typed_prompt": "ivy"}}}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::UnknownId);
+    assert_eq!(snap(&core), before, "nothing written");
+
+    // Without an id it is the open project's, as before.
+    put(None, "fern").unwrap();
+    assert_eq!(snap(&core)["draft"]["final_prompt"], "fern");
+    core.dispatch("project_close", json!({})).unwrap();
+    assert_eq!(
+        put(Some(&mine), "late").unwrap_err().code,
+        ErrorCode::NoProject
+    );
+}
+
+#[test]
 fn fr_gen_19_put_draft_command_takes_generate_alone() {
     let (d, core, path) = core_with_empty("tokens", "Goblin");
     let _ = d;

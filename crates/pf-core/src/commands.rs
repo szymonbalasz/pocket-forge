@@ -980,6 +980,10 @@ pub struct ProjectPutDraftInput {
     /// EXP's unsaved export settings (R30): `grid`, `target_px_per_square`, `format`.
     #[serde(default)]
     pub export: Option<serde_json::Map<String, Value>>,
+    /// The project the draft belongs to (FR-PRJ-19): another one is open by now → nothing is
+    /// written. Absent = the open project.
+    #[serde(default)]
+    pub project_id: Option<Ulid>,
 }
 
 /// `draft` as given, or a generate-only save when its only key is `generate` (FR-GEN-19).
@@ -1093,6 +1097,7 @@ impl Command for ProjectPutDraft {
         let install_id = state.settings.install_id;
         let crate::core::State { project, exp, .. } = &mut *state;
         let p = project.as_mut().ok_or_else(no_project)?;
+        project::check_open_id(p, input.project_id)?;
         // R30: the same commit carries EXP's unsaved session settings.
         let from_session = input.export.is_none();
         let (draft, export) = input.into_draft();
