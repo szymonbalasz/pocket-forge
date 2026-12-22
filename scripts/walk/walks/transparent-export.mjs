@@ -166,7 +166,7 @@ export default {
       const { app, check, ui, state } = w;
       const { w: side } = state.image;
       await ui.page.locator('[data-testid="gen-tab"][data-record-id="region"]').click();
-      await check.until('Region edit shows', () => ui.id('rgn-panel-region').isVisible());
+      await check.until('Region edit asks for a box', () => ui.id('rgn-panel-empty').isVisible());
       // The disc's edge at 45°, in the middle of the box.
       const c = { x: side * (0.5 + 0.45 * Math.SQRT1_2), y: side * (0.5 - 0.45 * Math.SQRT1_2) };
       const half = side * 0.15;
