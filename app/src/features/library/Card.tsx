@@ -2,17 +2,19 @@
 // Click opens; the context menu (the shared one, #63) opens it, shows it in Explorer
 // (FR-PRJ-59), renames the closed project in place (or F2, FR-PRJ-45) and deletes it after a
 // confirmation (FR-PRJ-57).
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 import type { ProjectCard } from '../../api';
 import { ContextMenu } from '../../shared/ContextMenu';
 import { projectStore } from '../../store/project';
 import { revealEntry } from '../export';
 import { DeleteProjectDialog } from './DeleteProjectDialog';
-import { BADGE_LABEL, editedLabel, iterationsLabel } from './format';
+import { BADGE_LABEL, iterationsLabel } from './format';
 import { libraryStore } from './store';
 
-export function Card({ card }: { card: ProjectCard }) {
+/** Memoised: a section can hold thousands, and typing in the search redraws the grid (FR-PRJ-67).
+ *  `edited` is the "5 min ago" label, passed in so that it still moves on with the clock. */
+export const Card = memo(function Card({ card, edited }: { card: ProjectCard; edited: string }) {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // The URL that failed, not a flag: a new thumbnail (a new URL) is tried again (FR-PRJ-50).
@@ -65,7 +67,7 @@ export function Card({ card }: { card: ProjectCard }) {
                   {iterationsLabel(card.iterations)}
                 </span>
                 <span data-testid="prj-home-card-edited" title={card.last_edited ?? undefined}>
-                  {editedLabel(card.last_edited)}
+                  {edited}
                 </span>
               </span>
             </button>
@@ -94,7 +96,7 @@ export function Card({ card }: { card: ProjectCard }) {
       />
     </>
   );
-}
+});
 
 function Thumb({
   card,
