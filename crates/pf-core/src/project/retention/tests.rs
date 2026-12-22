@@ -112,7 +112,7 @@ fn fr_prj_32_r102_a_file_that_fails_to_purge_stays_in_its_trash_item() {
 #[test]
 fn fr_prj_32_purge_date_math_and_next_purge() {
     let mut s = setup();
-    assert_eq!(disk_usage(&s.p).next_purge, None);
+    assert_eq!(disk_usage(&s.p, usage_bytes(&s.p.dir)).next_purge, None);
     let (job, _) = s.fetched("dust", 2);
     set_now(&mut s.e.ctx, T0 + 5 * DAY_MS);
     s.dismiss_and_discard(job.id);
@@ -125,7 +125,7 @@ fn fr_prj_32_purge_date_math_and_next_purge() {
             .unwrap();
     assert_eq!(first, Timestamp(T0 + 5 * DAY_MS));
     assert_eq!(
-        disk_usage(&s.p).next_purge,
+        disk_usage(&s.p, usage_bytes(&s.p.dir)).next_purge,
         Some(Timestamp(T0 + 35 * DAY_MS))
     );
     let rows = trash_list(&s.p);
@@ -294,7 +294,7 @@ fn fr_prj_33_disk_usage_by_category_never_hydrates() {
         s.e.fs.cloud_only.lock().unwrap().insert(s.dir.join(f));
     }
     let calls = s.e.fs.hydrate_calls.load(Ordering::Relaxed);
-    let u = disk_usage(&s.p);
+    let u = disk_usage(&s.p, usage_bytes(&s.p.dir));
     assert_eq!(s.e.fs.hydrate_calls.load(Ordering::Relaxed), calls);
     let size = |rel: &str| std::fs::metadata(s.dir.join(rel)).unwrap().len();
     assert_eq!(u.bytes.original, size("working/Crypt.png"));

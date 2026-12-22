@@ -1,11 +1,13 @@
 //! PRJ retention and conflict commands (asset-project §9, slices 5 and 6). Registered in
 //! [`crate::commands::REGISTRY`].
 
+use std::path::{Path, PathBuf};
+
 use serde::Deserialize;
 use ulid::Ulid;
 
 use super::conflict::{self, ConflictView, Keep};
-use super::retention::{self, DiskUsage, TrashRow};
+use super::retention::{self, DiskUsage, TrashRow, UsageBytes};
 use crate::commands::{NoInput, Ok_};
 use crate::core::{Command, Core, Validate};
 use crate::error::{CoreError, CoreResult, ErrorCode};
@@ -79,10 +81,27 @@ impl Command for ProjectDiskUsage {
     /// FR-PRJ-33: metadata only, never hydrates. BL-30: `folder_moved` once the folder is gone
     /// (the walk would find nothing and report 0 B).
     fn run(core: &Core, _: NoInput) -> CoreResult<DiskUsage> {
-        let mut state = core.state();
-        let p = state.project.as_mut().ok_or_else(no_project)?;
-        super::require_folder(p)?;
-        Ok(retention::disk_usage(p))
+        disk_usage(core, retention::usage_bytes)
+    }
+}
+
+/// FR-PRJ-71: `walk` runs without the state lock. The answer is for the project that is open in
+/// the walked folder afterwards; if that changed meanwhile (a rename, another project), it walks
+/// again.
+fn disk_usage(core: &Core, walk: impl Fn(&Path) -> UsageBytes) -> CoreResult<DiskUsage> {
+    let mut walked: Option<(PathBuf, UsageBytes)> = None;
+    loop {
+        let dir = {
+            let mut state = core.state();
+            let p = state.project.as_mut().ok_or_else(no_project)?;
+            super::require_folder(p)?;
+            match walked.take() {
+                Some((dir, bytes)) if dir == p.dir => return Ok(retention::disk_usage(p, bytes)),
+                _ => p.dir.clone(),
+            }
+        };
+        let bytes = walk(&dir);
+        walked = Some((dir, bytes));
     }
 }
 
@@ -352,5 +371,34 @@ mod tests {
         assert!(core.state().project.is_none());
         core.dispatch("project_close", json!({"force": true}))
             .unwrap();
+    }
+
+    /// The state lock is free during the walk, and a project renamed meanwhile is walked again
+    /// in its new folder.
+    #[test]
+    fn fr_prj_71_disk_usage_walks_without_the_state_lock() {
+        let (_dir, core) = core_with_project();
+        let open = |core: &Core| core.state().project.as_ref().unwrap().dir.clone();
+        let old = open(&core);
+        let walked = std::cell::RefCell::new(vec![]);
+        let usage = super::disk_usage(&core, |dir| {
+            assert!(core.state_handle().try_lock().is_ok(), "the lock is held");
+            if walked.borrow().is_empty() {
+                let input = json!({"path": old, "name": "Vault"});
+                core.dispatch("project_rename", input).unwrap();
+            }
+            walked.borrow_mut().push(dir.to_path_buf());
+            super::retention::usage_bytes(dir)
+        })
+        .unwrap();
+        assert_eq!(*walked.borrow(), [old, open(&core)]);
+        assert!(usage.bytes.original > 0);
+        // Closed meanwhile: no numbers of a project that isn't open.
+        let e = super::disk_usage(&core, |dir| {
+            core.dispatch("project_close", json!({})).unwrap();
+            super::retention::usage_bytes(dir)
+        })
+        .unwrap_err();
+        assert_eq!(e.code, ErrorCode::NoProject);
     }
 }
