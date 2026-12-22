@@ -145,22 +145,22 @@ export default {
         Number(await ui.attr('edt-toolbar-size', 'data-value')) > size,
       );
       await ui.paint(state.image, state.region);
+      const looks = (what, test) => check.until(what, () => ui.pixels(rect), test, { every: 250 });
+      await looks('the mask shows on the map', (p) => differing(empty, p) > 500);
       const painted = await ui.settled(rect);
-      check.ok('the mask shows on the map', differing(empty, painted) > 500);
       await keyboard.press('e');
       const y = rect.y + rect.h * 0.35;
       await ui.drag([
         { x: rect.x + rect.w * 0.4, y },
         { x: rect.x + rect.w * 0.6, y },
       ]);
-      const erased = await ui.settled(rect);
-      check.ok('the eraser takes some of it away', differing(painted, erased) > 50);
+      await looks('the eraser takes some of it away', (p) => differing(painted, p) > 50);
       await keyboard.press('Control+z');
-      check.eq('undo brings back what was erased', differing(await ui.settled(rect), painted), 0);
+      await looks('undo brings back what was erased', (p) => differing(p, painted) === 0);
       await keyboard.press('Control+z');
-      check.eq('undo again takes the stroke away', differing(await ui.settled(rect), empty), 0);
+      await looks('undo again takes the stroke away', (p) => differing(p, empty) === 0);
       await keyboard.press('Control+Shift+z');
-      check.eq('redo paints it again', differing(await ui.settled(rect), painted), 0);
+      await looks('redo paints it again', (p) => differing(p, painted) === 0);
 
       await ui.saved();
       const { draft } = manifest(w);
@@ -228,26 +228,42 @@ export default {
         );
       };
       await pick(1);
-      check.ok('a divider splits before and after', await ui.id('edt-compare-divider').isVisible());
+      const divider = ui.id('edt-compare-divider');
+      await check.until('a divider splits before and after', () => divider.isVisible());
+      const rect = await regionRect(w);
+      const at = await divider.boundingBox();
+      const from = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+      await ui.drag([from, { x: from.x - rect.w / 4, y: from.y }]);
+      await check.until(
+        'it can be dragged',
+        async () => Number(await divider.getAttribute('data-split')),
+        (v) => v > 0.2 && v < 0.4,
+      );
+
       await ui.id('edt-compare-mode').click();
       await check.until(
         'Flip shows all of it',
         () => ui.attr('edt-compare-mode', 'data-mode'),
         'flip',
       );
-      const rect = await regionRect(w);
-      const first = await ui.settled(rect);
+      await keyboard.down('\\');
+      const before = await ui.settled(rect);
+      await keyboard.up('\\');
+      const looks = (what, test) => check.until(what, () => ui.pixels(rect), test, { every: 250 });
+      const first = await looks(
+        'candidate 1 differs from before',
+        (p) => differing(p, before) > 500,
+      );
       await pick(2);
-      await check.until(
-        'candidate 2 looks different',
-        async () => differing(await ui.settled(rect), first) > 500,
+      await looks(
+        'candidate 2 differs from both',
+        (p) => differing(p, before) > 500 && differing(p, first) > 500,
       );
       const second = await ui.settled(rect);
       await keyboard.down('\\');
-      const before = await ui.settled(rect);
-      check.ok('holding \\ shows before', differing(before, second) > 500);
+      await looks('holding \\ shows before', (p) => differing(p, before) === 0);
       await keyboard.up('\\');
-      check.eq('letting go shows after', differing(await ui.settled(rect), second), 0);
+      await looks('letting go shows candidate 2', (p) => differing(p, second) === 0);
     }),
 
     step('Accept candidate 2', async (w) => {
