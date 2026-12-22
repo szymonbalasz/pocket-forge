@@ -217,6 +217,26 @@ impl LayerStack {
         self.base.dimensions()
     }
 
+    /// The base image, over the flatten colour.
+    pub(crate) fn base(&self) -> &RgbImage {
+        &self.base
+    }
+
+    /// The part of the image the drawn layers can touch, or `None` when they touch nothing.
+    pub(crate) fn drawn_bounds(&self) -> Option<PixelRect> {
+        let (w, h) = self.dimensions();
+        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+        for l in &self.layers {
+            let [lx0, ly0, lx1, ly1] = l.bounds;
+            // `as u32` saturates: a side outside the image ends on its edge.
+            x0 = x0.min(lx0.floor() as u32);
+            y0 = y0.min(ly0.floor() as u32);
+            x1 = x1.max((lx1.ceil() as u32).min(w));
+            y1 = y1.max((ly1.ceil() as u32).min(h));
+        }
+        (x0 < x1 && y0 < y1).then(|| PixelRect::new(x0, y0, x1 - x0, y1 - y0))
+    }
+
     /// The number of layers that will be drawn (visible, non-empty).
     pub fn drawn_layers(&self) -> usize {
         self.layers.len()

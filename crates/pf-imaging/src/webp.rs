@@ -39,6 +39,16 @@ pub trait WebpEncoder {
         mode: WebpMode,
         progress: &mut dyn FnMut(f32) -> ControlFlow<()>,
     ) -> Result<Vec<u8>, EncodeError>;
+
+    /// [`encode`](Self::encode) for RGBA8, keeping the alpha (FR-EXP-32, 36).
+    fn encode_rgba(
+        &self,
+        image: &RgbaImage,
+        mode: WebpMode,
+        progress: &mut dyn FnMut(f32) -> ControlFlow<()>,
+    ) -> Result<Vec<u8>, EncodeError> {
+        encode_pixels(Pixels::Rgba(image), mode, progress)
+    }
 }
 
 /// A finished WebP export.
@@ -61,7 +71,20 @@ pub fn encode_webp_with(
     image: &RgbImage,
     progress: Progress<'_>,
 ) -> Result<WebpOutput, EncodeError> {
-    let (w, h) = image.dimensions();
+    lossy_or_lossless(image.dimensions(), progress, |mode, hook| {
+        encoder.encode(image, mode, hook)
+    })
+}
+
+/// The lossy encode with its one lossless retry (FR-EXP-12); `encode` runs one attempt.
+fn lossy_or_lossless(
+    (w, h): (u32, u32),
+    progress: Progress<'_>,
+    mut encode: impl FnMut(
+        WebpMode,
+        &mut dyn FnMut(f32) -> ControlFlow<()>,
+    ) -> Result<Vec<u8>, EncodeError>,
+) -> Result<WebpOutput, EncodeError> {
     if w > WEBP_MAX_SIDE || h > WEBP_MAX_SIDE {
         return Err(EncodeError::TooLarge {
             format: ImageFormat::Webp,
@@ -75,13 +98,13 @@ pub fn encode_webp_with(
     let lossy = WebpMode::Lossy {
         quality: WEBP_QUALITY,
     };
-    let output = match encoder.encode(image, lossy, &mut hook) {
+    let output = match encode(lossy, &mut hook) {
         Ok(bytes) => WebpOutput {
             bytes,
             lossless_fallback: false,
         },
         Err(EncodeError::PartitionOverflow) => WebpOutput {
-            bytes: encoder.encode(image, WebpMode::Lossless, &mut hook)?,
+            bytes: encode(WebpMode::Lossless, &mut hook)?,
             lossless_fallback: true,
         },
         Err(e) => return Err(e),
@@ -139,33 +162,18 @@ pub fn encode_webp_rgba(
     image: &RgbaImage,
     progress: Progress<'_>,
 ) -> Result<WebpOutput, EncodeError> {
-    let (w, h) = image.dimensions();
-    if w > WEBP_MAX_SIDE || h > WEBP_MAX_SIDE {
-        return Err(EncodeError::TooLarge {
-            format: ImageFormat::Webp,
-            limit: WEBP_MAX_SIDE,
-        });
-    }
-    let mut hook = |f: f32| match report(progress, Phase::Encode, f) {
-        Ok(()) => ControlFlow::Continue(()),
-        Err(_) => ControlFlow::Break(()),
-    };
-    let lossy = WebpMode::Lossy {
-        quality: WEBP_QUALITY,
-    };
-    let output = match encode_pixels(Pixels::Rgba(image), lossy, &mut hook) {
-        Ok(bytes) => WebpOutput {
-            bytes,
-            lossless_fallback: false,
-        },
-        Err(EncodeError::PartitionOverflow) => WebpOutput {
-            bytes: encode_pixels(Pixels::Rgba(image), WebpMode::Lossless, &mut hook)?,
-            lossless_fallback: true,
-        },
-        Err(e) => return Err(e),
-    };
-    report(progress, Phase::Encode, 1.0)?;
-    Ok(output)
+    encode_webp_rgba_with(&LibWebp, image, progress)
+}
+
+/// [`encode_webp_rgba`] with an injected encoder (the FR-EXP-12 seam).
+pub fn encode_webp_rgba_with(
+    encoder: &dyn WebpEncoder,
+    image: &RgbaImage,
+    progress: Progress<'_>,
+) -> Result<WebpOutput, EncodeError> {
+    lossy_or_lossless(image.dimensions(), progress, |mode, hook| {
+        encoder.encode_rgba(image, mode, hook)
+    })
 }
 
 fn encode_pixels(

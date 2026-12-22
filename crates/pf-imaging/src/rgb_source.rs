@@ -21,8 +21,8 @@ pub(crate) fn limits() -> image::Limits {
     l
 }
 
-/// Decodes a whole file with the app's limits.
-pub(crate) fn decode_whole(path: &Path) -> Result<image::DynamicImage, ProbeError> {
+/// A reader for a whole decode with the app's limits.
+pub(crate) fn whole_reader(path: &Path) -> Result<image::ImageReader<BufReader<File>>, ProbeError> {
     // The header probe reports unsupported, animated and too-large files with their sizes.
     let format = probe_file(path)?.format;
     let mut reader = image::ImageReader::with_format(
@@ -34,6 +34,12 @@ pub(crate) fn decode_whole(path: &Path) -> Result<image::DynamicImage, ProbeErro
         },
     );
     reader.limits(limits());
+    Ok(reader)
+}
+
+/// Decodes a whole file with the app's limits.
+pub(crate) fn decode_whole(path: &Path) -> Result<image::DynamicImage, ProbeError> {
+    let reader = whole_reader(path)?;
     reader.decode().map_err(|e| match e {
         image::ImageError::IoError(io) => ProbeError::Io(io),
         other => ProbeError::data(other),
@@ -44,6 +50,27 @@ pub(crate) fn decode_whole(path: &Path) -> Result<image::DynamicImage, ProbeErro
 /// streamed in bands, so no RGBA intermediate is held; other files decode once with the limits.
 pub fn decode_rgb8(path: &Path) -> Result<image::RgbImage, ProbeError> {
     RgbSource::open(path)?.into_rgb8()
+}
+
+/// What a decode saw of the file's transparency (FR-EXP-39).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AlphaInfo {
+    /// At least one pixel isn't fully opaque.
+    pub transparent: bool,
+    /// Reading the file again streams it; otherwise it is decoded whole.
+    pub streamed: bool,
+}
+
+/// [`decode_rgb8`], and what the same pass saw of the file's transparency.
+pub fn decode_rgb8_with_alpha(path: &Path) -> Result<(image::RgbImage, AlphaInfo), ProbeError> {
+    let source = RgbSource::open(path)?;
+    let streamed = matches!(source.kind, Kind::Png(_));
+    let (image, transparent) = source.into_rgb8_noting()?;
+    let info = AlphaInfo {
+        transparent,
+        streamed,
+    };
+    Ok((image, info))
 }
 
 enum Kind {
@@ -58,6 +85,8 @@ pub struct RgbSource {
     pub width: u32,
     pub height: u32,
     kind: Kind,
+    /// A whole decode saw a pixel that isn't opaque; a streamed file is looked at per pass.
+    transparent: bool,
 }
 
 impl RgbSource {
@@ -69,32 +98,41 @@ impl RgbSource {
                 width: info.width,
                 height: info.height,
                 kind: Kind::Png(path.to_path_buf()),
+                transparent: false,
             });
         }
-        let img = crate::alpha::to_rgb8_flattened(decode_whole(path)?);
+        let (img, transparent) = crate::alpha::to_rgb8_flattened_noting(decode_whole(path)?);
         Ok(RgbSource {
             width: img.width(),
             height: img.height(),
             kind: Kind::Whole(img.into_raw()),
+            transparent,
         })
     }
 
     /// The whole image as one RGB8 buffer (ADR 0004: one ≤ 768 MiB copy at 16k). A whole
     /// decode is moved, not copied (review #12); a streamed PNG fills one buffer band by band.
     pub fn into_rgb8(self) -> Result<image::RgbImage, ProbeError> {
+        Ok(self.into_rgb8_noting()?.0)
+    }
+
+    /// [`into_rgb8`](Self::into_rgb8), and whether any pixel wasn't fully opaque.
+    fn into_rgb8_noting(self) -> Result<(image::RgbImage, bool), ProbeError> {
         let (w, h) = (self.width, self.height);
         let truncated = || ProbeError::Corrupt("the image data is truncated".into());
         if let Kind::Whole(buf) = self.kind {
-            return image::RgbImage::from_raw(w, h, buf).ok_or_else(truncated);
+            let img = image::RgbImage::from_raw(w, h, buf).ok_or_else(truncated)?;
+            return Ok((img, self.transparent));
         }
         let mut buf = Vec::new();
         buf.try_reserve_exact(w as usize * h as usize * 3)
             .map_err(|_| ProbeError::data("out of memory"))?;
-        self.for_each_band::<ProbeError>(512, |_, rows| {
+        let transparent = self.bands::<ProbeError>(512, |_, rows| {
             buf.extend_from_slice(rows);
             Ok(())
         })?;
-        image::RgbImage::from_raw(w, h, buf).ok_or_else(truncated)
+        let img = image::RgbImage::from_raw(w, h, buf).ok_or_else(truncated)?;
+        Ok((img, transparent))
     }
 
     /// Calls `f(y0, rows)` for consecutive bands of `band` rows (the last may be shorter).
@@ -102,27 +140,37 @@ impl RgbSource {
     pub fn for_each_band<E: From<ProbeError>>(
         &self,
         band: u32,
-        mut f: impl FnMut(u32, &[u8]) -> Result<(), E>,
+        f: impl FnMut(u32, &[u8]) -> Result<(), E>,
     ) -> Result<(), E> {
+        self.bands(band, f).map(|_| ())
+    }
+
+    /// [`for_each_band`](Self::for_each_band); returns whether any pixel wasn't fully opaque.
+    fn bands<E: From<ProbeError>>(
+        &self,
+        band: u32,
+        mut f: impl FnMut(u32, &[u8]) -> Result<(), E>,
+    ) -> Result<bool, E> {
         let stride = self.width as usize * 3;
         match &self.kind {
             Kind::Whole(buf) => {
                 for (i, rows) in buf.chunks(stride * band as usize).enumerate() {
                     f(i as u32 * band, rows)?;
                 }
-                Ok(())
+                Ok(self.transparent)
             }
             Kind::Png(path) => {
                 let mut reader = png_reader(path)?;
                 let (color, _) = reader.output_color_type();
                 let mut buf = Vec::with_capacity(stride * band as usize);
                 let mut y0 = 0;
+                let mut transparent = false;
                 loop {
                     let row = reader
                         .next_row()
                         .map_err(|e| png_error(e, ProbeError::data))?;
                     let Some(row) = row else { break };
-                    push_rgb(&mut buf, row.data(), color)?;
+                    transparent |= push_rgb(&mut buf, row.data(), color)?;
                     if buf.len() == stride * band as usize {
                         f(y0, &buf)?;
                         y0 += band;
@@ -136,13 +184,13 @@ impl RgbSource {
                 if y0 != self.height {
                     return Err(ProbeError::Corrupt("the image data is truncated".into()).into());
                 }
-                Ok(())
+                Ok(transparent)
             }
         }
     }
 }
 
-fn png_reader(path: &Path) -> Result<png::Reader<BufReader<File>>, ProbeError> {
+pub(crate) fn png_reader(path: &Path) -> Result<png::Reader<BufReader<File>>, ProbeError> {
     let mut dec = png::Decoder::new(BufReader::new(File::open(path)?));
     dec.set_transformations(png::Transformations::normalize_to_color8());
     dec.set_limits(png::Limits {
@@ -160,24 +208,24 @@ fn png_error(e: png::DecodingError, part: fn(png::DecodingError) -> ProbeError) 
     }
 }
 
-fn push_rgb(out: &mut Vec<u8>, row: &[u8], color: png::ColorType) -> Result<(), ProbeError> {
+/// Appends a row as RGB8; true if a pixel in it isn't fully opaque.
+fn push_rgb(out: &mut Vec<u8>, row: &[u8], color: png::ColorType) -> Result<bool, ProbeError> {
     use png::ColorType as C;
+    let mut transparent = false;
     match color {
         C::Rgb => out.extend_from_slice(row),
-        C::Rgba => row
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .for_each(|p| out.extend_from_slice(&crate::alpha::flatten_px(*p))),
+        C::Rgba => row.as_chunks::<4>().0.iter().for_each(|p| {
+            transparent |= p[3] < 255;
+            out.extend_from_slice(&crate::alpha::flatten_px(*p));
+        }),
         C::Grayscale => row.iter().for_each(|&g| out.extend_from_slice(&[g, g, g])),
-        C::GrayscaleAlpha => row
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .for_each(|p| out.extend_from_slice(&crate::alpha::flatten_grey_alpha(p[0], p[1]))),
+        C::GrayscaleAlpha => row.as_chunks::<2>().0.iter().for_each(|p| {
+            transparent |= p[1] < 255;
+            out.extend_from_slice(&crate::alpha::flatten_grey_alpha(p[0], p[1]));
+        }),
         C::Indexed => return Err(ProbeError::data("unexpanded palette row")),
     }
-    Ok(())
+    Ok(transparent)
 }
 
 #[cfg(test)]
