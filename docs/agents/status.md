@@ -13,8 +13,8 @@ At most 5 worker sessions at once. Workers are interactive Claude Code sessions 
 | 1 now | macOS CI split, `pf-core` on Windows, dependency audit, lock bumps, hygiene in `check` | `fix/ci-balance` | merged |
 | 1 now | Only `main` saves the CI caches | `fix/ci-cache` | merged (R162) |
 | 1 now | Release hold and promote ([ADR 0007](../architecture/adr/0007-release-promotion.md)) | `build/release-hold` | merged; two dry runs behaved as specified |
-| 2 spike | BL-61: can Playwright drive the real app over CDP on the Windows runner? | `spike/ci-cdp` | passed, 9 of 9 launches (R155); the branch goes when the harness merges |
-| 2 | The walkthrough harness and its first two walks | `build/ci-walk` | both walks pass except where they hit BL-51, whose fix is merged now; three green runs, then it merges. A third walk (search on Home, diagnostics) is being written |
+| 2 spike | BL-61: can Playwright drive the real app over CDP on the Windows runner? | `spike/ci-cdp` | passed, 9 of 9 launches (R155); the branch is deleted, its findings are in the guide |
+| 2 | The walkthrough harness and three walks: core loop, prompt chat, Home and Settings | `build/ci-walk` | merged (R166), after three green runs in a row |
 | 2 | BL-51: a save writes the waiting draft and mask first | `fix/save-flush` | merged (R164) |
 | 1 | Folder copies outside the state lock | `fix/copy-lock` | merged (R157) |
 | 1 | Log file and Copy diagnostics | `build/diagnostics` | merged (R159) |

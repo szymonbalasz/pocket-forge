@@ -80,6 +80,8 @@ jobs:
       # FR-UPD-14–19, 23–26: the release job's logic (version, skip, checks, latest.json, publish
       # guard) and the promote and withdraw rules.
       - run: node --test scripts/release-mac.test.mjs
+      # BL-61: the walkthrough runner, and walk.yml's copy of the docs-only rule above.
+      - run: node --test scripts/walk/walk.test.mjs
 
   rust:
     name: Rust ${{ matrix.crate }} (clippy + tests)
