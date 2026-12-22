@@ -41,10 +41,10 @@ Start with [docs/vision.md](docs/vision.md), [docs/feature-tiers.md](docs/featur
 
 - **One task = one worktree = one agent = one branch.** Run at most 8 agents at once (about 6 builders plus up to 2 test agents, #50).
 - Branch names: `spec/<feature>`, `build/<feature>`, `fix/<slug>`, `spike/<topic>`, `docs/<slug>`.
-- **With herdr** (`HERDR_ENV=1`): create worktrees with
-  `herdr worktree create --workspace "$HERDR_WORKSPACE_ID" --branch <branch> --base main --no-focus`.
-  Always pass the workspace ID explicitly, and check that the new worktree belongs to this repo before you use it. Start workers with `herdr agent start <name> --kind claude --pane <id>`.
-- **Without herdr:** use plain `git worktree add ../pocket-forge-wt/<branch> -b <branch> main` (or a normal branch checkout). Follow the rest of this file as usual.
+- **With herdr-core** (`HC_TERMINAL_ID` is set; read `hc --skill` first): create the worktree with `git worktree add .claude/worktrees/<slug> -b <branch> main` (git-excluded, inside the folder the owner already trusts, R150). Start the worker with
+  `hc run --bg --name <slug> --cwd <worktree> claude "<task>" --permission-mode auto`.
+  Start one worker first and read its screen before starting the rest.
+- **Without herdr-core:** use plain `git worktree add ../pocket-forge-wt/<branch> -b <branch> main` (or a normal branch checkout). Follow the rest of this file as usual.
 - The orchestrator stays on `main` at the repo root and doesn't do feature work.
 - Briefs and long reports are files outside the repo, sent by path. Reports are ≤ 20 lines.
 - Prefer fresh agents. End an agent when its task merges, then remove its worktree.
@@ -54,7 +54,7 @@ Start with [docs/vision.md](docs/vision.md), [docs/feature-tiers.md](docs/featur
 - **CI runs everything.** Locally, run only targeted checks (the tests touched by your diff, plus the one e2e test you're working on). Run heavy suites in CI only.
 - Spread suites evenly across parallel GitHub Actions jobs and shards. When one job runs longer than about twice the median, rebalance.
 - **Push the branch. CI runs on every branch push.** Watch it in the background (`gh run watch <run-id> --exit-status`, or `gh run list --branch <b>`). Never sleep or poll in the foreground.
-- **Merge locally, and only when the branch's CI is green.** The orchestrator runs `git merge --no-ff <branch>` on `main`, pushes, and tells active builders to rebase. PRs are optional, for example for outside contributors. No branch protection; use common sense (#28).
+- **Merge locally, and only when the branch's CI is green.** The orchestrator runs `git merge --no-ff <branch>` on `main`, pushes, and tells active builders to merge `main` into their branch (never rebase a pushed branch, R151). PRs are optional, for example for outside contributors. No branch protection; use common sense (#28).
 - **A red `main` gets fixed first**, before any new work.
 - A test that passes only on retry is reported as **flaky** and gets a backlog row.
 
