@@ -12,6 +12,8 @@ import {
   useGenerateTab,
 } from '../../shared/generateTabs';
 import { useSlotIdle } from '../../shared/slot';
+import { controlKind, isValueControl, stateOf } from '../../shared/spend/controls';
+import { errorText } from '../../shared/spend/errors';
 import { useProjectState } from '../../store/project';
 import { useEditorMaskPainted, useEditorRegion, useEditorRegionRestored } from '../editor';
 import { openProviderSettings } from '../provider';
@@ -21,8 +23,7 @@ import { ReferencesBlock } from '../references';
 import { AgentConfirm } from './AgentConfirm';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ControlField } from './ControlField';
-import { controlKind, isValueControl, stateOf } from './controls';
-import { amountLabel, costLabel, errorText, fitLabel } from './format';
+import { amountLabel, costLabel, fitLabel } from './format';
 import {
   blendForPreview,
   chatInput,

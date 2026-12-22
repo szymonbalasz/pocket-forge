@@ -7,12 +7,18 @@ import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react
 import { Checkbox, Dialog } from 'radix-ui';
 
 import type { Spend } from '../../api';
+import {
+  confirmPlan,
+  initialForm,
+  type ConfirmForm,
+  type ConfirmPlan,
+} from '../../shared/spend/confirm';
+import { errorText, type UiError } from '../../shared/spend/errors';
+import type { SpendEstimate } from '../../shared/spend/types';
 import { IconCheck } from '../../shell/icons';
 import { referencesOnKeys, useReferencesBlock } from '../references';
-import { confirmPlan, initialForm, type ConfirmForm, type ConfirmPlan } from './confirm';
-import type { SpendEstimate } from './confirm';
-import { amountLabel, errorText } from './format';
-import { rgn, useRgn, type UiError } from './store';
+import { amountLabel } from './format';
+import { rgn, useRgn } from './store';
 
 export function ConfirmDialog() {
   const s = useRgn((x) => x);

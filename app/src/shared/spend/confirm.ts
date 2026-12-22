@@ -1,9 +1,6 @@
 // The spend confirm dialog's logic (FR-RGN-14/15/16, §7): what it shows, when it can confirm,
 // whether Enter confirms, and the confirmations sent with submit. Pure.
-import type { SpendNeed, JobEstimate } from '../../api';
-
-/** What the dialog needs from an estimate: RGN's, or GEN's (no region fit, FR-GEN-21). */
-export type SpendEstimate = Omit<JobEstimate, 'fit' | 'candidate_count'>;
+import type { SpendEstimate, SpendNeed } from './types';
 
 export interface ConfirmForm {
   /** Cap and threshold as typed (setup, or the explicit "raise cap" field). */
