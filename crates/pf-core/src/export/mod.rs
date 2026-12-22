@@ -24,6 +24,7 @@ use crate::error::{CoreResult, ErrorCode};
 use crate::project::{OpenProject, store};
 
 pub mod commands;
+mod outline;
 mod run;
 pub mod settings;
 #[cfg(test)]
@@ -63,6 +64,8 @@ pub struct ExpState {
     /// The `(source, target)` last sent with `export:settings-changed` (FR-EXP-26).
     last_emitted: Option<(Option<f64>, Option<i64>)>,
     pub(crate) running: Vec<Running>,
+    /// The last FR-EXP-38 answer: the layer stack's hash, and whether an edit is outside.
+    outside: Option<(String, bool)>,
     /// A debounce thread is waiting to commit the pending settings.
     debounce_active: bool,
     /// Test seams (encoder, rename, lock retry, cancel point).
@@ -172,6 +175,7 @@ pub(crate) fn set_settings(
     let p = project.as_ref().ok_or_else(crate::commands::no_project)?;
     p.require_image()?;
     exp.bind(p);
+    let settings = settings.or_current(&current_settings(exp, p));
     let (w, h) = size(p);
     settings.sizing(w, h)?;
     let committed = ExportSettings::from_record(p.manifest.export.as_ref());

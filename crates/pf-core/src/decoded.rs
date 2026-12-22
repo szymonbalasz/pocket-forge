@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use image::RgbImage;
+use pf_imaging::AlphaInfo;
 use serde_json::json;
 use ulid::Ulid;
 
@@ -18,7 +19,8 @@ use crate::error::{CoreError, CoreResult, ErrorCode};
 enum State {
     Idle,
     Decoding,
-    Ready(Arc<RgbImage>),
+    /// The pixels, and what the decode saw of the file's transparency (FR-EXP-39).
+    Ready(Arc<RgbImage>, AlphaInfo),
     Failed(CoreError),
 }
 
@@ -81,14 +83,23 @@ impl DecodedOriginal {
 
     /// True once the pixels are in memory.
     pub fn is_ready(&self) -> bool {
-        matches!(*self.lock(), State::Ready(_))
+        matches!(*self.lock(), State::Ready(..))
     }
 
     /// The pixels if they are already in memory; never starts a decode (PRM's overview,
     /// FR-PRM-49).
     pub fn ready(&self) -> Option<Arc<RgbImage>> {
         match &*self.lock() {
-            State::Ready(img) => Some(img.clone()),
+            State::Ready(img, _) => Some(img.clone()),
+            _ => None,
+        }
+    }
+
+    /// What the decode saw of the file's transparency, once it is done (FR-EXP-39). Only this is
+    /// kept: an export that needs the alpha itself reads the file again.
+    pub fn alpha(&self) -> Option<AlphaInfo> {
+        match &*self.lock() {
+            State::Ready(_, alpha) => Some(*alpha),
             _ => None,
         }
     }
@@ -107,7 +118,7 @@ impl DecodedOriginal {
         }
         self.start(ctx);
         match &*self.lock() {
-            State::Ready(img) => Ok(img.clone()),
+            State::Ready(img, _) => Ok(img.clone()),
             State::Failed(e) => Err(e.clone()),
             State::Idle | State::Decoding => Err(CoreError::new(
                 ErrorCode::OriginalUnavailable,
@@ -148,12 +159,12 @@ impl DecodedOriginal {
 
     fn run(&self, events: &dyn EventSink) {
         let Some(path) = &self.path else { return };
-        let result = pf_imaging::decode_rgb8(path);
+        let result = pf_imaging::decode_rgb8_with_alpha(path);
         let mut s = self.lock();
         // A close drops the handle; a late result for a released handle is simply discarded.
         match result {
-            Ok(img) => {
-                *s = State::Ready(Arc::new(img));
+            Ok((img, alpha)) => {
+                *s = State::Ready(Arc::new(img), alpha);
                 drop(s);
                 events.emit(
                     "project:original-ready",

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ulid::Ulid;
 
+use super::outline::OutlineCheck;
 use super::run::{self, Dest, ExportJob, Input};
 use super::settings::{self, ExportFormat, ExportSettings, Plan};
 use super::{Running, Scope, flush_pending, set_settings, settings_output, spawn_debounce};
@@ -82,17 +83,60 @@ impl Command for ExportPlan {
     type Input = PlanInput;
     type Output = Plan;
 
-    /// FR-EXP-24: pure; only stats the destination.
+    /// FR-EXP-24: pure; only stats the destination. The exception is a transparent project with
+    /// patches: the FR-EXP-38 check reads its files, without the lock, once per layer stack.
     fn run(core: &Core, input: PlanInput) -> CoreResult<Plan> {
-        let state = core.state();
-        let p = state.project.as_ref().ok_or_else(no_project)?;
+        let mut state = core.state();
+        let crate::core::State { project, exp, .. } = &mut *state;
+        let p = project.as_ref().ok_or_else(no_project)?;
         crate::project::check_open_id(p, input.project_id)?;
+        exp.bind(p);
         // FR-GEN-03: Export is disabled with `no_image` until the first pick.
         p.require_image()?;
         settings::check_destination(&p.dir)?;
         let (w, h) = p.manifest.image_size().unwrap_or((0, 0));
-        settings::plan(&input.settings, &folder_name(&p.dir), &p.dir, w, h)
+        let s = input.settings.or_current(&super::current_settings(exp, p));
+        let alpha = p.decoded.alpha();
+        let mut plan = settings::plan(&s, &folder_name(&p.dir), &p.dir, w, h, alpha)?;
+        if !s.keeps_alpha(s.format, alpha) {
+            return Ok(plan);
+        }
+        let Some(check) = outline_check(core, p) else {
+            return Ok(plan);
+        };
+        let known = exp
+            .outside
+            .as_ref()
+            .filter(|(key, _)| *key == check.key)
+            .map(|(_, outside)| *outside);
+        drop(state);
+        let outside = known.or_else(|| {
+            let outside = check.run()?;
+            core.state().exp.outside = Some((check.key.clone(), outside));
+            Some(outside)
+        });
+        if outside == Some(true) {
+            plan.warnings.push(super::outline::warning());
+        }
+        Ok(plan)
     }
+}
+
+/// The FR-EXP-38 check for the open project's stack, or `None` with no patch to check, or with a
+/// base file that is only in the cloud (a plan never downloads).
+fn outline_check(core: &Core, p: &OpenProject) -> Option<OutlineCheck> {
+    let base = p.base_path()?;
+    let patches = p.manifest.layers.iter().any(run::is_drawn_patch);
+    if !patches || core.ctx.fs.is_cloud_only(&base) {
+        return None;
+    }
+    Some(OutlineCheck {
+        key: run::layers_hash(&p.manifest.layers),
+        project_dir: p.dir.clone(),
+        base,
+        original: p.decoded.ready()?,
+        layers: p.manifest.layers.clone(),
+    })
 }
 
 pub struct ExportStart;
@@ -210,7 +254,7 @@ impl Command for ExportStart {
         p.require_image()?;
         let original = p.decoded.get(ctx)?;
         let (w, h) = p.manifest.image_size().unwrap_or((0, 0));
-        let s = input.settings;
+        let s = input.settings.or_current(&super::current_settings(exp, p));
         let sizing = s.sizing(w, h)?;
         let format = save_as
             .as_ref()
@@ -225,6 +269,11 @@ impl Command for ExportStart {
                 })),
             );
         }
+        // FR-EXP-36: the base file again, for its alpha.
+        let alpha_from = s
+            .keeps_alpha(format, p.decoded.alpha())
+            .then(|| p.base_path())
+            .flatten();
         let one_off = save_as.is_some() || input.format_override.is_some();
         let dest = match save_as {
             Some((path, _)) => {
@@ -273,6 +322,7 @@ impl Command for ExportStart {
                 project_dir: p.dir.clone(),
                 rescale: sizing.rescales(),
                 original,
+                alpha_from,
                 layers: p.manifest.layers.clone(),
                 head_revision: p.manifest.head_revision,
             },

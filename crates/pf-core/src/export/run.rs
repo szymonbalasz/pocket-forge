@@ -12,9 +12,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use image::{RgbImage, RgbaImage};
 use pf_imaging::{
-    COMPOSE_VERSION, ComposeError, EncodeError, ImageRows, Layer as ImgLayer, LayerStack, LibWebp,
-    Phase, Placement, STRIP_H, StripFlattener, WebpEncoder, encode_jpeg, encode_png,
-    encode_png_rgba, encode_webp_rgba, encode_webp_with, flatten_full, resize_lanczos3,
+    AlphaFlattener, COMPOSE_VERSION, ComposeError, EncodeError, ImageRows, Layer as ImgLayer,
+    LayerStack, LibWebp, Phase, Placement, RgbaRows, STRIP_H, StripFlattener, WebpEncoder,
+    encode_jpeg, encode_png, encode_png_rgba, encode_png_rgba_rows, encode_webp_rgba_with,
+    encode_webp_with, flatten_full, flatten_full_rgba, resize_lanczos3, resize_lanczos3_rgba,
     to_rgb8_flattened,
 };
 use serde_json::{Map, Value, json};
@@ -107,6 +108,8 @@ pub(crate) enum Input {
         project_dir: PathBuf,
         rescale: bool,
         original: Arc<RgbImage>,
+        /// `layers[0]`'s file, when the export keeps its transparency (FR-EXP-36).
+        alpha_from: Option<PathBuf>,
         layers: Vec<Layer>,
         head_revision: Ulid,
     },
@@ -142,7 +145,7 @@ pub(crate) fn layers_hash(layers: &[Layer]) -> String {
 
 /// Why an export stopped.
 #[derive(Debug)]
-enum Stop {
+pub(super) enum Stop {
     Canceled,
     Failed(CoreError),
 }
@@ -194,6 +197,8 @@ fn encode_stop(seams: &ExportSeams, e: EncodeError) -> Stop {
             ),
         ),
         EncodeError::Io(io) => io_stop(seams, "writing the export", &io),
+        // `encode_alpha_into` names the layer.
+        EncodeError::BaseUnreadable(_) => failure(ErrorCode::LayerUnreadable, e.to_string()),
         EncodeError::PartitionOverflow | EncodeError::Failed(_) => {
             failure(ErrorCode::EncodeFailed, e.to_string())
         }
@@ -248,28 +253,34 @@ impl Reporter<'_> {
     }
 }
 
-/// Decodes the drawn patch layers of the snapshot (FR-EXP-22: none skipped, none partial).
-fn layer_stack(
+/// `layer_unreadable{layer_id}` (FR-EXP-22).
+fn unreadable_layer(l: &Layer, why: &str) -> Stop {
+    Stop::Failed(
+        CoreError::new(
+            ErrorCode::LayerUnreadable,
+            format!("layer {} can't be read: {why}", l.id),
+        )
+        .with_detail(json!({ "layer_id": l.id })),
+    )
+}
+
+/// A patch the flatten draws.
+pub(super) fn is_drawn_patch(l: &Layer) -> bool {
+    l.kind == LayerKind::Patch && l.visible && l.opacity > 0.0
+}
+
+/// Decodes the drawn patch layers of the snapshot (FR-EXP-22: none skipped, none partial). `tick`
+/// runs after each layer; an error stops it (cancel).
+pub(super) fn layer_stack(
     project_dir: &Path,
     original: &Arc<RgbImage>,
     all: &[Layer],
-    r: &mut Reporter<'_>,
+    mut tick: impl FnMut() -> Result<(), Stop>,
 ) -> Result<LayerStack, Stop> {
     let mut layers = Vec::new();
-    let drawn: Vec<&Layer> = all
-        .iter()
-        .filter(|l| l.kind == LayerKind::Patch && l.visible && l.opacity > 0.0)
-        .collect();
+    let drawn: Vec<&Layer> = all.iter().filter(|l| is_drawn_patch(l)).collect();
     for l in drawn {
-        let unreadable = |why: String| {
-            Stop::Failed(
-                CoreError::new(
-                    ErrorCode::LayerUnreadable,
-                    format!("layer {} can't be read: {why}", l.id),
-                )
-                .with_detail(json!({ "layer_id": l.id })),
-            )
-        };
+        let unreadable = |why: String| unreadable_layer(l, &why);
         let file = l
             .file
             .as_deref()
@@ -288,7 +299,7 @@ fn layer_stack(
             opacity: l.opacity as f32,
             visible: true,
         });
-        r.check(Phase::Compose, 0.0)?;
+        tick()?;
     }
     LayerStack::new(original.clone(), &layers).map_err(compose_stop)
 }
@@ -445,6 +456,75 @@ fn encode_into(
     Ok(fallback)
 }
 
+/// [`encode_into`] for an export that keeps transparency (FR-EXP-36): the flatten with the alpha
+/// of the `base` file, which is `layers[0]`'s. Never JPEG.
+fn encode_alpha_into(
+    job: &ExportJob,
+    rescale: bool,
+    stack: &LayerStack,
+    (base, layers): (&Path, &[Layer]),
+    file: &File,
+    r: &mut Reporter<'_>,
+) -> Result<bool, Stop> {
+    let seams = &*job.seams;
+    let stop = |e: EncodeError| match (e, layers.first()) {
+        (EncodeError::BaseUnreadable(why), Some(l)) => unreadable_layer(l, &why),
+        (e, _) => encode_stop(seams, e),
+    };
+    // It was read when the image was decoded, but may have gone to the cloud since (FR-PRJ-17).
+    crate::library::hydrate_if_needed(r.ctx, base)?;
+    let rows = RgbaRows::open(base).map_err(stop)?;
+    let mut out = BufWriter::with_capacity(1 << 20, file);
+    let mut progress = |phase: Phase, f: f32| r.report(phase, f);
+    let mut fallback = false;
+    if !rescale && job.format == ExportFormat::Png {
+        let mut rows = AlphaFlattener::new(stack, STRIP_H, rows).map_err(stop)?;
+        encode_png_rgba_rows(&mut rows, &mut out, Phase::Compose, &mut progress).map_err(stop)?;
+    } else {
+        let (_, h) = stack.dimensions();
+        let mut image = flatten_full_rgba(stack, STRIP_H, rows, |done| {
+            match progress(Phase::Compose, done as f32 / h as f32) {
+                ControlFlow::Continue(()) => Ok(()),
+                ControlFlow::Break(()) => Err(EncodeError::Canceled),
+            }
+        })
+        .map_err(stop)?;
+        if rescale {
+            if progress(Phase::Resize, 0.0).is_break() {
+                return Err(Stop::Canceled);
+            }
+            let (w, h) = (job.width, job.height);
+            let resized = with_heartbeat(
+                HEARTBEAT,
+                || progress(Phase::Resize, 0.0),
+                move || resize_lanczos3_rgba(image, w, h),
+            );
+            let ControlFlow::Continue(small) = resized else {
+                return Err(Stop::Canceled);
+            };
+            image = small.map_err(stop)?;
+            if progress(Phase::Resize, 1.0).is_break() {
+                return Err(Stop::Canceled);
+            }
+        }
+        if job.format == ExportFormat::Png {
+            encode_png_rgba(&image, &mut out, &mut progress).map_err(stop)?;
+        } else {
+            let webp = encode_webp_rgba_with(&*seams.webp, &image, &mut progress).map_err(stop)?;
+            fallback = webp.lossless_fallback;
+            drop(image);
+            if progress(Phase::Write, 0.0).is_break() {
+                return Err(Stop::Canceled);
+            }
+            out.write_all(&webp.bytes)
+                .map_err(|e| io_stop(seams, "writing the export", &e))?;
+        }
+    }
+    out.flush()
+        .map_err(|e| io_stop(seams, "writing the export", &e))?;
+    Ok(fallback)
+}
+
 /// FR-EXP-32: copies a same-format source into the open temp file, as it is.
 fn copy_into(
     source: &Path,
@@ -526,7 +606,7 @@ fn convert_into(
         }
         ExportFormat::Webp => {
             let webp = if alpha {
-                encode_webp_rgba(&decoded.into_rgba8(), &mut progress)
+                encode_webp_rgba_with(&*seams.webp, &decoded.into_rgba8(), &mut progress)
             } else {
                 encode_webp_with(&*seams.webp, &decoded.into_rgb8(), &mut progress)
             }
@@ -587,7 +667,9 @@ fn export(ctx: &Context, job: &ExportJob) -> Result<Done, Stop> {
             original,
             layers,
             ..
-        } => Some(layer_stack(project_dir, original, layers, &mut r)?),
+        } => Some(layer_stack(project_dir, original, layers, || {
+            r.check(Phase::Compose, 0.0)
+        })?),
         Input::File { .. } => None,
     };
 
@@ -604,6 +686,15 @@ fn export(ctx: &Context, job: &ExportJob) -> Result<Done, Stop> {
         })?;
     let result = (|| {
         let fallback = match (&job.input, &stack) {
+            (
+                Input::Stack {
+                    rescale,
+                    alpha_from: Some(base),
+                    layers,
+                    ..
+                },
+                Some(stack),
+            ) => encode_alpha_into(job, *rescale, stack, (base, layers), &file, &mut r)?,
             (Input::Stack { rescale, .. }, Some(stack)) => {
                 encode_into(job, *rescale, stack, &file, &mut r)?
             }
@@ -661,6 +752,7 @@ fn commit_last(ctx: &Context, state: &mut State, job: &ExportJob, done: &Done) -
         Input::Stack {
             layers,
             head_revision,
+            alpha_from,
             ..
         },
         super::Scope::Project(project_id),
@@ -677,9 +769,7 @@ fn commit_last(ctx: &Context, state: &mut State, job: &ExportJob, done: &Done) -
         return false;
     };
     let mut fields = Map::new();
-    fields.insert(
-        "last".into(),
-        json!({
+    let mut last = json!({
             "at": stamp(ctx.now()),
             "revision_id": head_revision,
             "layers_hash": layers_hash(layers),
@@ -691,8 +781,12 @@ fn commit_last(ctx: &Context, state: &mut State, job: &ExportJob, done: &Done) -
             "fallback": if done.fallback { Value::from("lossless") } else { Value::Null },
             "strip_h": STRIP_H,
             "compose_version": COMPOSE_VERSION,
-        }),
-    );
+    });
+    if alpha_from.is_some() {
+        // FR-EXP-36; absent = RGB8.
+        last["alpha"] = Value::from(true);
+    }
+    fields.insert("last".into(), last);
     match store::put_export(ctx, install_id, p, fields) {
         Ok(_) => true,
         Err(e) => {
