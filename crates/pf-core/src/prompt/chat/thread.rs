@@ -336,10 +336,11 @@ pub fn load_id(project_dir: &Path, id: Ulid, live: &[Ulid]) -> Option<Thread> {
     Some(t)
 }
 
-/// Creates `.pforge/chat/` in a project folder that exists. One level at a time, never
-/// `create_dir_all`: if the folder is renamed after the caller looked (FR-PRJ-56), that would
-/// create the old one again and the thread would be saved, and lost, in there (#78).
-fn create_chat_dir(project_dir: &Path) -> CoreResult<()> {
+/// Creates `.pforge/chat/` in a project folder, or fails with `folder_moved` if that folder was
+/// moved, renamed or deleted (§11, FR-PRJ-56, 57). One level at a time, never `create_dir_all`:
+/// a rename that lands in between must not bring the old folder back, with the thread or the
+/// brief saved, and lost, in there (#78).
+pub(super) fn create_chat_dir(project_dir: &Path) -> CoreResult<()> {
     let dir = chat_dir(project_dir);
     for d in [project_dir.join(PFORGE_DIR), dir.clone()] {
         match std::fs::create_dir(&d) {
@@ -358,11 +359,6 @@ fn create_chat_dir(project_dir: &Path) -> CoreResult<()> {
 
 /// Writes the thread (temp → rename). A `locked` file is retried for up to [`LOCK_RETRY`].
 pub fn save(ctx: &Context, project_dir: &Path, thread: &Thread) -> CoreResult<()> {
-    if !project_dir.is_dir() {
-        // The folder was moved, renamed or deleted (§11, FR-PRJ-56, 57): a late save never
-        // creates it again.
-        return Err(crate::project::folder_moved());
-    }
     create_chat_dir(project_dir)?;
     let path = thread_path(project_dir, thread.id);
     let start = std::time::Instant::now();
