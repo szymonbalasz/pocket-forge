@@ -75,7 +75,8 @@ jobs:
       - run: node scripts/check-crate-deps.mjs
       # FR-MCP-50: the mcp:call script against a stand-in bridge.
       - run: node --test scripts/mcp-call.test.mjs
-      # FR-UPD-14–19: the release job's logic (version, skip, checks, latest.json, publish guard).
+      # FR-UPD-14–19, 23–26: the release job's logic (version, skip, checks, latest.json, publish
+      # guard) and the promote and withdraw rules.
       - run: node --test scripts/release-mac.test.mjs
 
   rust:
