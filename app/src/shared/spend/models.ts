@@ -1,6 +1,7 @@
 // The model and its controls in a generate tab, once for Region edit (RGN) and New image (GEN):
-// the model list, picking a model, the core's evaluation of the control values and the seed
-// (FR-RGN-07–11, 33, FR-GEN-05, 06, 19). As in `flow.ts`, the state stays in the feature's store
+// the provider's status, the model list, picking a model, the core's evaluation of the control
+// values and the seed (FR-RGN-07–11, 33, FR-GEN-05, 06, 19), and the recovery once the provider
+// answers again (§7 offline). As in `flow.ts`, the state stays in the feature's store
 // and what differs is the host's.
 import {
   evaluateInput,
@@ -36,12 +37,25 @@ export interface ModelState {
   seed: number | null;
 }
 
+/** Walk D5: while the provider is offline, or the model list or capabilities failed, a tab asks
+ *  again this often (PRV's offline poll delay, FR-PRV-19), so it recovers on reconnect. */
+export const PROVIDER_PROBE_MS = 10_000;
+
 /** A remembered model (draft, restored job) that the list no longer offers (FR-RGN-11). */
 export const MODEL_GONE = 'The saved model isn’t available; the first one is selected.';
 
 /** Offline: PRV returned cached models (§7 *offline*), or the provider says so. */
 export const isOffline = (s: Pick<ModelState, 'modelsStale' | 'provider'>): boolean =>
   s.modelsStale || s.provider?.connectivity === 'offline';
+
+/** The tab can't work with the provider's current answers (walk D5). */
+const needsProbe = (s: ModelState): boolean =>
+  !!s.projectId &&
+  s.provider?.configured !== false &&
+  (isOffline(s) || !!s.modelsError || !!s.capsError || (!s.modelsLoading && !s.models.length));
+
+/** The control values to keep as a model loads: saved ones, or read when its controls arrive. */
+type Remembered = Values | null | (() => Values);
 
 /** Required controls without a value, by name; the prompt is `prompt`. */
 export const missing = (
@@ -73,6 +87,9 @@ export interface ModelHost<S extends ModelState> {
   schedule(): void;
   /** A user edit is saved with the draft. */
   saveDraftSoon(): void;
+  providerStatus(): Promise<NonNullable<S['provider']>>;
+  /** A probe found the provider working again (the status chip follows). */
+  recovered(): void;
   listModels(): Promise<{ models: S['models']; stale: boolean }>;
   getCapabilities(modelId: string): Promise<NonNullable<S['caps']>>;
   evaluateControls(
@@ -81,8 +98,6 @@ export interface ModelHost<S extends ModelState> {
   ): Promise<{ controls: NonNullable<S['evaluation']>; unknown: string[] }>;
   /** Fits the region or the size to the model; runs next to the first evaluation. */
   refit(): Promise<void>;
-  /** The list was loaded, or failed. */
-  listSettled(): void;
   /** What else goes when the model does (GEN: the size fit). */
   cleared?: Partial<S>;
   /** The wanted model is gone; the first one loads instead. */
@@ -94,13 +109,17 @@ export interface ModelHost<S extends ModelState> {
     restored: Pick<ModelState, 'values' | 'touched'>,
     gone: boolean,
   ): Partial<S>;
-  /** The capabilities couldn't be read. */
-  capsFailed?(): void;
 }
 
 export interface ModelFlow {
-  loadModels(remembered: Values | null): Promise<void>;
-  selectModel(wanted: string, remembered: Values | null): Promise<void>;
+  refreshProvider(): Promise<void>;
+  /** `provider:status-changed`: back online, a stale or missing list and a failed capability
+   *  load reload at once. */
+  providerChanged(): Promise<void>;
+  /** The project was let go: no more probes. */
+  stopProbe(): void;
+  loadModels(remembered: Remembered): Promise<void>;
+  selectModel(wanted: string, remembered: Remembered): Promise<void>;
   setValue(name: string, value: unknown): void;
   setSeedMode(mode: 'random' | 'pinned'): void;
   setSeed(seed: number | null): void;
@@ -112,7 +131,44 @@ export function createModelFlow<S extends ModelState>(host: ModelHost<S>): Model
   const set = (patch: Partial<ModelState>, more?: Partial<S>) =>
     host.set({ ...patch, ...more } as Partial<S>);
 
-  async function loadModels(remembered: Values | null): Promise<void> {
+  let probeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  async function refreshProvider(): Promise<void> {
+    try {
+      set({ provider: await host.providerStatus() });
+    } catch {
+      // Unknown status: the estimate's errors say what is wrong.
+    }
+    host.schedule();
+    probeSoon();
+  }
+
+  function probeSoon(): void {
+    if (probeTimer || !needsProbe(host.get())) return;
+    probeTimer = setTimeout(() => {
+      probeTimer = null;
+      void probe();
+    }, PROVIDER_PROBE_MS);
+  }
+
+  /** Asks the provider again: models (then capabilities), and the status. A call that succeeds
+   *  after offline makes the core emit `provider:status-changed`; the chip's balance is
+   *  refreshed as well, since a cleared balance error changes no connectivity. */
+  async function probe(): Promise<void> {
+    const s = host.get();
+    if (!needsProbe(s)) return;
+    // A slow load still runs, maybe the first one with the draft's controls: never over it.
+    if (s.modelsLoading || s.capsLoading) return probeSoon();
+    await reloadModels();
+    if (host.get().projectId !== s.projectId) return;
+    await refreshProvider();
+    if (!needsProbe(host.get())) host.recovered();
+  }
+
+  /** The controls the DM set stay, also one set while the reload runs. */
+  const reloadModels = () => loadModels(() => touchedValues(host.get()));
+
+  async function loadModels(remembered: Remembered): Promise<void> {
     // A late answer belongs to the project (and load) that asked: never into another one's tab,
     // where it would select a model with the wrong remembered controls (FR-GEN-19).
     const pid = host.get().projectId;
@@ -131,10 +187,11 @@ export function createModelFlow<S extends ModelState>(host: ModelHost<S>): Model
       if (late()) return;
       set({ modelsLoading: false, modelsError: host.uiError(e) });
     }
-    host.listSettled();
+    host.schedule();
+    probeSoon();
   }
 
-  async function selectModel(wanted: string, remembered: Values | null): Promise<void> {
+  async function selectModel(wanted: string, remembered: Remembered): Promise<void> {
     // A remembered model the list no longer offers (e.g. removed from the overlay) falls back to
     // the first offered model, with a notice (FR-RGN-11, FR-GEN-19).
     const { models } = host.get();
@@ -147,7 +204,8 @@ export function createModelFlow<S extends ModelState>(host: ModelHost<S>): Model
       const caps = await host.getCapabilities(id);
       if (!latest.isCurrent('caps', t)) return;
       // The gone model's remembered values don't carry over to another model.
-      const { values, touched } = withRemembered(caps, gone ? null : remembered);
+      const kept = typeof remembered === 'function' ? remembered() : remembered;
+      const { values, touched } = withRemembered(caps, gone ? null : kept);
       const more = host.loaded(caps, { values, touched }, gone);
       set({ caps, capsLoading: false, values, touched }, more);
       await Promise.all([evaluate(), host.refit()]);
@@ -155,7 +213,7 @@ export function createModelFlow<S extends ModelState>(host: ModelHost<S>): Model
       if (!latest.isCurrent('caps', t)) return;
       set({ caps: null, capsLoading: false, capsError: host.uiError(e) });
       host.schedule();
-      host.capsFailed?.();
+      probeSoon();
     }
   }
 
@@ -187,6 +245,16 @@ export function createModelFlow<S extends ModelState>(host: ModelHost<S>): Model
   }
 
   return {
+    refreshProvider,
+    async providerChanged() {
+      await refreshProvider();
+      const s = host.get();
+      if (s.provider?.connectivity !== 'offline' && needsProbe(s)) void reloadModels();
+    },
+    stopProbe() {
+      if (probeTimer) clearTimeout(probeTimer);
+      probeTimer = null;
+    },
     loadModels,
     selectModel,
 

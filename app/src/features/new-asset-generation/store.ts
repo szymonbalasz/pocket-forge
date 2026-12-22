@@ -56,6 +56,7 @@ import {
   touchedValues,
   type ModelState,
 } from '../../shared/spend/models';
+import { refreshProviderStatus } from '../provider';
 import {
   referencesBlocker,
   referencesCostKey,
@@ -197,11 +198,15 @@ const models = createModelFlow<GenState>({
   uiError,
   schedule,
   saveDraftSoon,
+  providerStatus: async () => {
+    const { configured, connectivity, mode } = await api.provider.status();
+    return { configured, connectivity, mode };
+  },
+  recovered: () => void refreshProviderStatus(),
   listModels: () => api.provider.listModels('generate'),
   getCapabilities: (id) => api.provider.getCapabilities(id, 'generate'),
   evaluateControls: (id, values) => api.gen.evaluateControls(id, values),
   refit,
-  listSettled: schedule,
   cleared: { fit: null },
   // Notices add up here; `pickModel` clears them.
   modelGone: () => set({ notices: [...state.notices, MODEL_GONE] }),
@@ -218,7 +223,7 @@ const models = createModelFlow<GenState>({
     };
   },
 });
-const { loadModels, selectModel } = models;
+const { loadModels, refreshProvider, selectModel } = models;
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
 let unsubscribe: (() => void) | null = null;
 
@@ -375,16 +380,6 @@ function saveDraftSoon(): void {
 
 // ── Loads ────────────────────────────────────────────────────────────────────────────────────
 
-async function refreshProvider(): Promise<void> {
-  try {
-    const st = await api.provider.status();
-    set({ provider: { configured: st.configured, connectivity: st.connectivity, mode: st.mode } });
-  } catch {
-    // Unknown status: the estimate's errors say what is wrong.
-  }
-  schedule();
-}
-
 /** FR-GEN-14: `structure/` images (FR-REF-01 rules), sorted by name. */
 async function loadSketches(): Promise<void> {
   const pid = state.projectId;
@@ -474,7 +469,7 @@ function subscribe(): void {
   const subs = [
     // Candidates are stored by a commit (FR-RGN-24): the result size may be in.
     onEventSafe('project:committed', () => void loadLastResult()),
-    onEventSafe('provider:status-changed', () => void refreshProvider()),
+    onEventSafe('provider:status-changed', () => void models.providerChanged()),
     onEventSafe('rgn:spend', (p) =>
       set((cur) => ({
         spend: { spend: p.spend, cap: p.cap, threshold: cur.spend?.threshold ?? null },
@@ -589,6 +584,7 @@ export const gen = {
     if (draftTimer) clearTimeout(draftTimer);
     draftTimer = null;
     draftFailed = false;
+    models.stopProbe();
     latest.dropAll();
     state = initial;
     reportJobRequested('gen', false);

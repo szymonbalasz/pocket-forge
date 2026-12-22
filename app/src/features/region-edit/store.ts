@@ -136,9 +136,6 @@ export interface RgnState extends SpendState, ModelState {
 
 export const DEFAULT_MARGIN = 128;
 export const DEFAULT_BLEND: RgnBlend = { feather_px: 48, colour_match: true };
-/** Walk D5: while the provider is offline, or the model list or capabilities failed, the panel
- *  asks again this often (PRV's offline poll delay, FR-PRV-19), so it recovers on reconnect. */
-export const PROVIDER_PROBE_MS = 10_000;
 /** FR-PRJ-19: the draft is saved ≥ 2 s after the last change. */
 export const DRAFT_SAVE_MS = 2000;
 const PREVIEW_DEBOUNCE_MS = 150;
@@ -268,19 +265,21 @@ const models = createModelFlow<RgnState>({
   uiError,
   schedule,
   saveDraftSoon,
+  providerStatus: async () => {
+    const { configured, connectivity, mode } = await api.provider.status();
+    return { configured, connectivity, mode };
+  },
+  recovered: () => void refreshProviderStatus(),
   listModels: () => api.provider.listModels('edit_masked'),
   getCapabilities: (id) => api.provider.getCapabilities(id),
   evaluateControls: (id, values) => api.region.evaluateControls(id, values),
   refit,
-  listSettled: probeSoon,
   // A loaded model starts its notices anew.
   loaded: (_caps, _restored, gone) => ({ notices: gone ? [MODEL_GONE] : [] }),
-  capsFailed: probeSoon,
 });
-const { loadModels, selectModel } = models;
+const { loadModels, refreshProvider, selectModel } = models;
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
 let previewTimer: ReturnType<typeof setTimeout> | null = null;
-let probeTimer: ReturnType<typeof setTimeout> | null = null;
 let unsubscribe: (() => void) | null = null;
 /** Candidate ids whose thumbnail (FR-EDT-32) is being fetched. */
 const thumbsInFlight = new Set<string>();
@@ -467,45 +466,6 @@ function saveDraftSoon(): void {
 }
 
 // ── Loads ────────────────────────────────────────────────────────────────────────────────────
-
-async function refreshProvider(): Promise<void> {
-  try {
-    const st = await api.provider.status();
-    set({ provider: { configured: st.configured, connectivity: st.connectivity, mode: st.mode } });
-  } catch {
-    // Unknown provider status: leave submit to the estimate's errors.
-  }
-  schedule();
-  probeSoon();
-}
-
-/** The panel can't work with the provider's current answers (walk D5). */
-const needsProbe = (s: RgnState): boolean =>
-  !!s.projectId &&
-  s.provider?.configured !== false &&
-  (isOffline(s) || !!s.modelsError || !!s.capsError || (!s.modelsLoading && !s.models.length));
-
-function probeSoon(): void {
-  if (probeTimer || !needsProbe(state)) return;
-  probeTimer = setTimeout(() => {
-    probeTimer = null;
-    void probe();
-  }, PROVIDER_PROBE_MS);
-}
-
-/** Asks the provider again: models (then capabilities), and the status. A call that succeeds
- *  after offline makes the core emit `provider:status-changed`; the chip's balance is refreshed
- *  as well, since a cleared balance error changes no connectivity. */
-async function probe(): Promise<void> {
-  if (!needsProbe(state)) return;
-  const pid = state.projectId;
-  await reloadModels();
-  if (state.projectId !== pid) return;
-  await refreshProvider();
-  if (!needsProbe(state)) void refreshProviderStatus();
-}
-
-const reloadModels = () => loadModels(touchedValues(state));
 
 /** #55: the instruction this project appends (shown in the final-prompt preview). */
 async function loadBlendText(): Promise<void> {
@@ -1062,12 +1022,7 @@ function subscribe(): void {
     }),
     // #55: the Settings text changed.
     onEventSafe('rgn:blend-instruction', (p) => set({ blendText: p.for_project })),
-    onEventSafe('provider:status-changed', () =>
-      // Back online: the stale or missing list and a failed capability load reload at once.
-      refreshProvider().then(() => {
-        if (state.provider?.connectivity !== 'offline' && needsProbe(state)) void reloadModels();
-      }),
-    ),
+    onEventSafe('provider:status-changed', () => void models.providerChanged()),
     Promise.resolve(
       // Keep other (walk 2 N1): the kept draft. Keep this: the panel is this version already
       // (the core saved the refused draft; a save still waiting now succeeds).
@@ -1167,8 +1122,8 @@ export const rgn = {
     flow.resetEstimate();
     if (draftTimer) clearTimeout(draftTimer);
     if (previewTimer) clearTimeout(previewTimer);
-    if (probeTimer) clearTimeout(probeTimer);
-    draftTimer = previewTimer = probeTimer = null;
+    draftTimer = previewTimer = null;
+    models.stopProbe();
     draftFailed = false;
     editorInner = null;
     regionTaken = false;

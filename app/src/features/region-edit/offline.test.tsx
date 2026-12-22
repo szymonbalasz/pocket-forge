@@ -5,9 +5,10 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Tooltip } from 'radix-ui';
 
 import type { FakeTauri } from '../../api/mocks/tauri';
+import { isOffline, PROVIDER_PROBE_MS } from '../../shared/spend/models';
 import { projectStore } from '../../store/project';
 import { GeneratePanel } from './GeneratePanel';
-import { PROVIDER_PROBE_MS, isOffline, rgn } from './store';
+import { rgn } from './store';
 import { mockCore, polyfillRadix } from './testUtils';
 
 type Handlers = Record<string, (i: unknown) => unknown>;
