@@ -114,6 +114,11 @@ pub fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
 /// `on_read` fault (R110) fails it once, without the retry.
 pub fn read_with_retry(ctx: &Context, path: &Path) -> io::Result<Vec<u8>> {
     ctx.faults.hit(FaultPoint::OnRead, path)?;
+    read_while_locked(path)
+}
+
+/// [`read_with_retry`] for background work, which has no context (so no fault either).
+pub fn read_while_locked(path: &Path) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     retry_while_locked(LOCK_RETRY_FOR, || {
         bytes = fs::read(path)?;
