@@ -790,10 +790,11 @@ test('FR-PRJ-55 FR-PRJ-47 files dropped on References are copied in one by one, 
   await act(() => projectStore.open(CRYPT));
   await screen.findByTestId('prj-panel');
   await dropOn('references', ['D:/art/mood.jpg', 'D:/art/old sketches', 'D:/art/notes.txt']);
+  const project_id = projectStore.get().project!.project_id;
   expect(dropCalls().map((c) => c.input)).toEqual([
-    { folder: 'references', paths: ['D:/art/mood.jpg'] },
-    { folder: 'references', paths: ['D:/art/old sketches'] },
-    { folder: 'references', paths: ['D:/art/notes.txt'] },
+    { project_id, folder: 'references', paths: ['D:/art/mood.jpg'] },
+    { project_id, folder: 'references', paths: ['D:/art/old sketches'] },
+    { project_id, folder: 'references', paths: ['D:/art/notes.txt'] },
   ]);
   await waitFor(() => expect(files('references')).toEqual(['mood.jpg', 'notes.txt']));
   const n = await notice('references');
@@ -807,6 +808,26 @@ test('FR-PRJ-55 FR-PRJ-47 files dropped on References are copied in one by one, 
   await waitFor(() => expect(files('parts')).toEqual(['door.png']));
   expect((await notice('parts')).textContent).toBe('Added to Parts: door.png.');
 });
+
+test.each(['canceled', 'unknown_id'])(
+  'FR-PRJ-71 a drop on References stops at the file refused with %s: the project was closed or another one opened',
+  async (code) => {
+    const m = prjMock(samplePrjSeed(LIB), { emit: core.emit });
+    const message = 'The project was closed while files were being copied into it.';
+    core.useHandlers({
+      ...m.handlers,
+      project_folder_add: () => {
+        throw { code, message };
+      },
+    });
+    render(<ProjectPanel />);
+    await act(() => projectStore.open(CRYPT));
+    await screen.findByTestId('prj-panel');
+    await dropOn('references', ['D:/art/a.png', 'D:/art/b.png']);
+    expect((await notice('references')).textContent).toBe(message);
+    expect(dropCalls()).toHaveLength(1);
+  },
+);
 
 test('FR-PRJ-55 a drop anywhere else in an open project imports nothing', async () => {
   await openCrypt();
