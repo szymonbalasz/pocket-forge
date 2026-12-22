@@ -5,7 +5,8 @@ import { inflateSync } from 'node:zlib';
 
 const SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-/** The chunk types in file order, the IHDR fields and the decoded pixels (RGB8, row-major). */
+/** The chunk types in file order, the IHDR fields and the decoded pixels (RGB8, row-major).
+ *  `alpha` has one byte per pixel, or is null when the file has no alpha channel. */
 export function readPng(path) {
   return decodePng(readFileSync(path), path);
 }
@@ -70,13 +71,18 @@ export function decodePng(buf, path = 'image') {
     }
   }
   let rgb = px;
+  let alpha = null;
   if (channels === 4) {
     rgb = Buffer.alloc(width * height * 3);
-    for (let i = 0, j = 0; i < px.length; i += 4, j += 3) px.copy(rgb, j, i, i + 3);
+    alpha = Buffer.alloc(width * height);
+    for (let i = 0, j = 0, k = 0; i < px.length; i += 4, j += 3, k++) {
+      px.copy(rgb, j, i, i + 3);
+      alpha[k] = px[i + 3];
+    }
   }
   if (channels === 1) {
     rgb = Buffer.alloc(width * height * 3);
     for (let i = 0; i < px.length; i++) rgb.fill(px[i], i * 3, i * 3 + 3);
   }
-  return { chunks, width, height, rgb };
+  return { chunks, width, height, rgb, alpha };
 }

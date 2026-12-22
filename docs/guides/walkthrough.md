@@ -8,6 +8,7 @@ A **walk** is a script that uses the real debug app like a person: real mouse an
 | [`prompt-chat`](../../scripts/walk/walks/prompt-chat.mjs) | Project context, edit log, brief and its proposals, History, a restart in the middle of a chat |
 | [`home-and-settings`](../../scripts/walk/walks/home-and-settings.mjs) | Search on Home, Copy diagnostics, Open log folder |
 | [`library-folder`](../../scripts/walk/walks/library-folder.mjs) | The library folder: choose it at first start, change it in Settings, change back |
+| [`transparent-export`](../../scripts/walk/walks/transparent-export.mjs) | A generated token: export with its transparency, with an edit across its outline, as JPEG and without the transparency |
 
 ## Run it
 

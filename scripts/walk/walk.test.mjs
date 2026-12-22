@@ -15,8 +15,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 
-import { diffAround, everyOther, locate } from './lib/pixels.mjs';
+import { decodePng } from '../lib/png.mjs';
+import { countPixels, diffAround, everyOther, locate, sameRgb } from './lib/pixels.mjs';
 import { checker, runWalk, slug, step } from './lib/steps.mjs';
 import { cell, summary } from './lib/summary.mjs';
 import { isInside, tree } from './lib/ui.mjs';
@@ -189,6 +191,39 @@ test('BL-61 locate finds the one place a screenshot shows', () => {
   );
   const doubled = image(20, 20, (x, y) => noise((x >> 1) + 12, (y >> 1) + 9));
   assert.deepEqual(everyOther(doubled).rgb, shot.rgb);
+});
+
+test('#78 the PNG reader gives the alpha, and null for a file without one', () => {
+  const chunk = (type, data) => {
+    const out = Buffer.alloc(data.length + 12);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, 'latin1');
+    data.copy(out, 8);
+    return out; // the reader doesn't check the CRC
+  };
+  const png = (color, ...rows) => {
+    const ihdr = Buffer.from([0, 0, 0, 2, 0, 0, 0, 2, 8, color, 0, 0, 0]);
+    const raw = Buffer.from(rows.flatMap((r) => [0, ...r]));
+    return Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk('IHDR', ihdr),
+      chunk('IDAT', deflateSync(raw)),
+      chunk('IEND', Buffer.alloc(0)),
+    ]);
+  };
+  const rgba = decodePng(png(6, [1, 2, 3, 0, 4, 5, 6, 255], [7, 8, 9, 128, 1, 1, 1, 1]));
+  assert.deepEqual([...rgba.alpha], [0, 255, 128, 1]);
+  assert.deepEqual([...rgba.rgb], [1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 1, 1]);
+  const rgb = decodePng(png(2, [1, 2, 3, 4, 5, 6], [7, 8, 0, 1, 1, 1]));
+  assert.equal(rgb.alpha, null);
+  assert.deepEqual(
+    [0, 1, 2, 3].map((i) => sameRgb(rgba, rgb, i)),
+    [true, true, false, true],
+  );
+  assert.equal(
+    countPixels(rgba, (i, x, y) => rgba.alpha[i] > 0 && y === 1 && x === 0),
+    1,
+  );
 });
 
 // ---- folders

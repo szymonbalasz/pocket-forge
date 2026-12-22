@@ -236,15 +236,19 @@ export class Ui {
     ]);
   }
 
-  /** Generate → the confirm dialog (limits on the first job) → the job's results. */
-  async generate({ limits }) {
+  /** Generate → the confirm dialog (limits on the first job) → the job's results. `panel` is
+   *  `rgn` (Region edit) or `gen` (New image). */
+  async generate({ limits, panel = 'rgn' }) {
     const { check } = this;
+    const items = this.id('rgn-tracker-item');
+    const jobs = () => items.evaluateAll((all) => all.map((e) => e.dataset.recordId));
+    const before = await jobs();
     await check.until(
       'there is an estimate',
-      () => this.attr('rgn-panel-estimate', 'data-status'),
+      () => this.attr(`${panel}-panel-estimate`, 'data-status'),
       'ready',
     );
-    await this.id('rgn-panel-submit').click();
+    await this.id(`${panel}-panel-submit`).click();
     await check.until('the app asks before it spends', () => this.id('rgn-confirm').isVisible());
     if (limits) {
       check.eq(
@@ -258,10 +262,14 @@ export class Ui {
     const estimate = await this.text('rgn-confirm-estimate');
     await this.id('rgn-confirm-ok').click();
     await check.until('the dialog closed', async () => !(await this.id('rgn-confirm').isVisible()));
-    await check.until('the job is in the tracker', () => this.id('rgn-tracker-item').count(), 1);
+    const [job] = await check.until(
+      'the job is in the tracker',
+      async () => (await jobs()).filter((id) => !before.includes(id)),
+      (added) => added.length === 1,
+    );
     await check.until(
       'the job is done',
-      () => this.attr('rgn-tracker-item', 'data-state'),
+      () => items.and(this.page.locator(`[data-record-id="${job}"]`)).getAttribute('data-state'),
       'fetched',
       { timeout: 60_000 },
     );
