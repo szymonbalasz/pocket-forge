@@ -336,16 +336,30 @@ pub fn load_id(project_dir: &Path, id: Ulid, live: &[Ulid]) -> Option<Thread> {
     Some(t)
 }
 
+/// Creates `.pforge/chat/` in a project folder, or fails with `folder_moved` if that folder was
+/// moved, renamed or deleted (§11, FR-PRJ-56, 57). One level at a time, never `create_dir_all`:
+/// a rename that lands in between must not bring the old folder back, with the thread or the
+/// brief saved, and lost, in there (#78).
+pub(super) fn create_chat_dir(project_dir: &Path) -> CoreResult<()> {
+    let dir = chat_dir(project_dir);
+    for d in [project_dir.join(PFORGE_DIR), dir.clone()] {
+        match std::fs::create_dir(&d) {
+            Err(e) if !d.is_dir() => {
+                return Err(if project_dir.is_dir() {
+                    CoreError::io(format!("creating {}", dir.display()), &e)
+                } else {
+                    crate::project::folder_moved()
+                });
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Writes the thread (temp → rename). A `locked` file is retried for up to [`LOCK_RETRY`].
 pub fn save(ctx: &Context, project_dir: &Path, thread: &Thread) -> CoreResult<()> {
-    if !project_dir.is_dir() {
-        // The folder was moved, renamed or deleted (§11, FR-PRJ-56, 57): a late save never
-        // creates it again.
-        return Err(crate::project::folder_moved());
-    }
-    let dir = chat_dir(project_dir);
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| CoreError::io(format!("creating {}", dir.display()), &e))?;
+    create_chat_dir(project_dir)?;
     let path = thread_path(project_dir, thread.id);
     let start = std::time::Instant::now();
     loop {
@@ -479,6 +493,21 @@ mod tests {
     fn write(dir: &Path, name: &str, t: &Thread) {
         std::fs::create_dir_all(chat_dir(dir)).unwrap();
         std::fs::write(chat_dir(dir).join(name), serde_json::to_vec(t).unwrap()).unwrap();
+    }
+
+    /// BL-59 (#78): the folder was renamed after the save looked for it. The save fails, so the
+    /// turn ends in the renamed folder, and the old folder isn't created again.
+    #[test]
+    fn fr_prj_56_a_chat_save_never_creates_a_renamed_folder_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join("Crypt");
+        let err = create_chat_dir(&old).unwrap_err();
+        assert_eq!(err.code, crate::project::folder_moved().code);
+        assert!(!old.exists(), "the old folder isn't created again");
+        std::fs::create_dir(&old).unwrap();
+        create_chat_dir(&old).unwrap();
+        create_chat_dir(&old).unwrap();
+        assert!(chat_dir(&old).is_dir());
     }
 
     /// #61 / FR-PRJ-34: threads a newer thread replaced stay (hidden, never swept); a second

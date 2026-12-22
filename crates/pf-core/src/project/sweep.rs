@@ -16,16 +16,27 @@ use crate::job::{JOB_FILE, JobFile, JobState};
 use crate::library;
 use crate::manifest::*;
 use crate::naming;
+use crate::prompt::chat::thread::CHAT_DIR;
 use crate::settings::Settings;
 
-/// Deletes temp files in the app-owned parts of a project (FR-PRJ-20). In `exports/` only stale
-/// ones (BL-32): a fresh temp may be a running export's, which FR-EXP-17's sweep keeps too.
+/// Deletes temp files in the app-owned parts of a project (FR-PRJ-20). In `exports/` (BL-32) and
+/// `.pforge/chat/` (#78) only stale ones: a fresh temp may be a running export's, which
+/// FR-EXP-17's sweep keeps too, or the thread save of a chat turn that a rename just stopped.
 pub(super) fn remove_temp_files(dir: &Path) {
     fsx::remove_temp_files_shallow(dir);
-    for sub in [PFORGE_DIR, WORKING_DIR, RESULTS_DIR] {
+    for sub in [WORKING_DIR, RESULTS_DIR] {
         fsx::remove_temp_files(&dir.join(sub));
     }
-    fsx::remove_stale_temp_files(&dir.join(EXPORTS_DIR), fsx::STALE_TEMP_FILE_AGE);
+    let pforge = dir.join(PFORGE_DIR);
+    fsx::remove_temp_files_shallow(&pforge);
+    for entry in std::fs::read_dir(&pforge).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|t| t.is_dir()) && entry.file_name() != CHAT_DIR {
+            fsx::remove_temp_files(&entry.path());
+        }
+    }
+    for sub in [pforge.join(CHAT_DIR), dir.join(EXPORTS_DIR)] {
+        fsx::remove_stale_temp_files(&sub, fsx::STALE_TEMP_FILE_AGE);
+    }
 }
 
 fn read_dir_names(dir: &Path) -> Vec<String> {
