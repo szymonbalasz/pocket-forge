@@ -65,13 +65,16 @@ fn stored_credentials() -> Arc<MemoryStore> {
     Arc::new(MemoryStore::with(&Credentials::new(KEY, SECRET)))
 }
 
-/// A Scenario provider whose every answer to the connection test repeats the prompt.
-fn echoing_provider() -> AnyProvider {
+/// A Scenario provider whose every answer (to `GET path`) is an error that repeats the prompt.
+fn echoing_provider(path: &str, query: &[(&str, &str)]) -> AnyProvider {
     let exchange = || Exchange {
         request: RecordedRequest {
             method: Method::Get,
-            path: "/models".into(),
-            query: [("pageSize".to_owned(), "1".to_owned())].into(),
+            path: path.into(),
+            query: query
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
             body: None,
         },
         response: RecordedResponse {
@@ -183,15 +186,38 @@ fn fr_upd_28_32_no_key_prompt_or_chat_text_reaches_the_log() {
     }
     let _ = core.dispatch("project_open", json!({"path": project}));
 
-    // A provider that repeats the prompt in its own words.
-    let mut ctx = context(&root.join("scenario"));
-    ctx.provider = echoing_provider();
-    ctx.credentials = stored_credentials();
+    // A provider that repeats the prompt in its own words: to a command, then to the job runner's
+    // poll and fetch, in an app started again on this library.
+    let scenario = |root: &Path, provider: AnyProvider| {
+        let mut ctx = context(root);
+        ctx.provider = provider;
+        ctx.credentials = stored_credentials();
+        ctx
+    };
+    let ctx = scenario(
+        &root.join("scenario"),
+        echoing_provider("/models", &[("pageSize", "1")]),
+    );
     let e = Core::new(ctx)
         .unwrap()
         .dispatch("provider_test_connection", json!({}))
         .unwrap_err();
     assert!(e.message.contains(ANY), "this path repeats the prompt: {e}");
+
+    let (first, others) = files.split_first().unwrap();
+    for f in others {
+        std::fs::remove_dir_all(f.parent().unwrap()).unwrap();
+    }
+    for state in ["submitted", "succeeded"] {
+        let mut job: Value = serde_json::from_slice(&std::fs::read(first).unwrap()).unwrap();
+        job["state"] = json!(state);
+        job["provider"]["job_handle"] = json!("job-1");
+        std::fs::write(first, job.to_string()).unwrap();
+        let again = Core::new(scenario(&root, echoing_provider("/jobs/job-1", &[]))).unwrap();
+        ok(&again, "project_open", json!({"path": project}));
+        pf_core::region_edit::runner::tick(&again, true);
+        ok(&again, "project_close", json!({}));
+    }
 
     // The UI's report of an error that quotes it.
     ok(
@@ -235,6 +261,9 @@ fn fr_upd_28_32_no_key_prompt_or_chat_text_reaches_the_log() {
         "not a New image draft",
         "job file unreadable",
         "command=\"provider_test_connection\" code=provider provider_failure",
+        "poll failed job=",
+        "fetch failed; the job stays succeeded job=",
+        "error=\"provider_failure\"",
         "UI error: SyntaxError",
         "render (index.js:1:2)",
         "ERROR panic on thread pf-test-panic at ",

@@ -71,9 +71,9 @@ The feature is a new owner row in tier **A**, post-MVP (#70, #72), in [feature-t
 | FR-UPD-27 | **Log file.** Every build writes its log to `<data-dir>/logs/pocket-forge.log`, next to stderr.<br>- A line that would take the file past 2 MB starts a new file. The old one becomes `pocket-forge.1.log`, up to `pocket-forge.4.log`: five files, about 10 MB in all.<br>- Each start writes one line with the version, the commit (or "local build"), the OS and the process id.<br>- A log write that fails is dropped. It never shows an error, never stops the app and never waits more than 50 ms for another process.<br>- Two app instances on one data folder may write at the same time. Lines stay whole and none is lost by a rotation.<br>- The MCP bridge (`--mcp-stdio`) logs to stderr only.<br>- A start that fails before the window opens is logged too. |
 | FR-UPD-28 | **Panics.** A panic on any thread writes the thread, the message, the location and a backtrace to the log. Then the panic hook that was there before runs. |
 | FR-UPD-29 | **UI errors.** Uncaught errors, unhandled promise rejections and React render errors (caught by an error boundary or not) reach the log through `diag_ui_error`.<br>- The core cuts the message at 1 000 characters and each stack at 4 000.<br>- It logs at most 50 UI errors per app session, then one line saying that later ones are left out.<br>- A failed report is dropped. It never causes another report. |
-| FR-UPD-30 | **Copy diagnostics** (`upd-diag-copy`) puts one text on the clipboard: version, commit, OS, provider mode, MCP state and the last 200 lines of the log, continuing into the older files when the current one is shorter. The home folder shows as `~`. The button then reads "Copied". If the log can't be read, the text says so. If the copy fails, the row shows an error (`upd-diag-error`). |
+| FR-UPD-30 | **Copy diagnostics** (`upd-diag-copy`) puts one text on the clipboard: version, commit, OS, provider mode, MCP state and the last 200 lines of the log, continuing into the older files when the current one is shorter. The home folder shows as `~`. Project and file names stay in, and the hint next to the button says so, because people paste this text into public bug reports. The button then reads "Copied". If the log can't be read, the text says so. If the copy fails, the row shows an error (`upd-diag-error`). |
 | FR-UPD-31 | **Open log folder** (`upd-diag-open`) opens `<data-dir>/logs` through the shell seam (FR-PRJ-59). `diag_open_logs` takes no path, so it can open nothing else. If the folder is missing and can't be made, the row shows the error.<br>Both buttons show in every build, below `upd-row` (`upd-diag`), also when updates are off. |
-| FR-UPD-32 | **Never in the log or the copied text:** the Scenario key, any token, prompt text, chat text or file contents.<br>- Text in double quotes or backticks inside a message is replaced by its length, e.g. `"<18 chars>"`, because parser errors and panics quote the data they failed on. Quoted values of the log's own fields (`command="project_open"`) stay.<br>- A provider failure is logged by its code only: the provider's own text can repeat the prompt.<br>- No MCP tool reads the log or the diagnostics. The three commands are classified as never exposed (FR-MCP-10). |
+| FR-UPD-32 | **Never in the log or the copied text:** the Scenario key, any token, prompt text, chat text or file contents.<br>- Text in double quotes or backticks inside a message is replaced by its length, e.g. `"<18 chars>"`, because parser errors and panics quote the data they failed on. Quoted values of the log's own fields (`command="project_open"`) stay.<br>- When a command or a job fails at the provider, the log gets the code only: the provider's own text can repeat the prompt. Reading the model list sends no prompt, so its reason is logged.<br>- No MCP tool reads the log or the diagnostics. The three commands are classified as never exposed (FR-MCP-10). |
 
 ## 7. UI/UX notes
 - **Row states:**
@@ -86,7 +86,7 @@ The feature is a new owner row in tier **A**, post-MVP (#70, #72), in [feature-t
   - error: the message and Retry
 - **Hint** under Install: "Running jobs pause and resume when you open their project again."
 - The status-bar segment has low priority and drops first. It is never a toast or a dialog.
-- **Diagnostics** (`upd-diag`), below the row: **Copy diagnostics** and **Open log folder**, with the hint "The last 200 log lines, without prompts, chat or keys."
+- **Diagnostics** (`upd-diag`), below the row: **Copy diagnostics** and **Open log folder**, with the hint "The last 200 log lines, without prompts, chat or keys. Project and file names are included."
 - **Offline** shows as the `offline` error. **Provider unavailable** doesn't apply, because updates never call Scenario.
 
 ## 8. Data and file effects
@@ -196,6 +196,9 @@ N/A. Updates never call Scenario. The only provider effect is the Keychain promp
   - Note which Keychain dialog appears: Allow, or the login password.
   - After a **Deny**, Settings shows "The credential store is unavailable." and submit stays disabled.
   - Note whether later refreshes prompt again.
+- **Owner check, diagnostics** (manual, once; macOS has no app walkthrough, BL-61). Start the installed app from Finder, then in Settings → App:
+  - **Copy diagnostics**, and paste into a text editor: the facts and the log lines are there, and the home folder shows as `~`.
+  - **Open log folder**: Finder shows the folder with `pocket-forge.log`.
 
 ## 14. Build split
 1. **Orchestrator:** `plugins.updater` (pubkey, `requireSignedVersion`) in `tauri.conf.json` (FR-UPD-13; the endpoint comes from CI, #73), and the `release-mac` job in `ci.yml` with `scripts/release-mac.mjs` and its tests (FR-UPD-14–20).
@@ -229,3 +232,4 @@ N/A. Updates never call Scenario. The only provider effect is the Keychain promp
 | OQ-UPD-10 | Who presses Install on macOS (BL-61: no CDP, no OS input injection) | **A. The `upd-walk` Cargo feature (FR-UPD-22) runs check → install through the same functions. Playwright proves the UI and the guards** / B. The owner clicks through a manual walk / C. Wait for BL-61 | resolved: A (integrator ruling, #72) | 22, §13 |
 | OQ-UPD-11 | New glossary terms | **A. *Update* (a newer app version installed from Settings) and *Published version* (a signed build CI put on GitHub Releases; it avoids a clash with "release build")** / B. Plain words, no new terms | no | glossary |
 | OQ-UPD-12 | Tiers row | **A new owner row in tier A, post-MVP** | resolved (#72) | feature-tiers |
+| OQ-UPD-13 | Glossary terms for the diagnostics | **A. *Log file* (what the app writes about its own work and faults, in the data folder) and *Diagnostics* (the text Copy diagnostics puts on the clipboard)** / B. Plain words, no new terms | no | glossary |

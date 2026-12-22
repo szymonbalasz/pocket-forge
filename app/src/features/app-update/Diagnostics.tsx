@@ -55,7 +55,9 @@ export function Diagnostics() {
           Open log folder
         </button>
       </div>
-      <p className="prv-meta small">The last 200 log lines, without prompts, chat or keys.</p>
+      <p className="prv-meta small" data-testid="upd-diag-hint">
+        The last 200 log lines, without prompts, chat or keys. Project and file names are included.
+      </p>
       {error && (
         <p className="error small" role="alert" data-testid="upd-diag-error">
           {error}

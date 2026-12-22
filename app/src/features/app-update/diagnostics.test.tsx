@@ -37,6 +37,9 @@ const copy = () => screen.getByTestId('upd-diag-copy');
 test('FR-UPD-30 Copy diagnostics puts the text on the clipboard, also in a build without updates', async () => {
   render(<UpdateSettings />);
   expect(copy().textContent).toBe('Copy diagnostics');
+  expect(screen.getByTestId('upd-diag-hint').textContent).toBe(
+    'The last 200 log lines, without prompts, chat or keys. Project and file names are included.',
+  );
   fireEvent.click(copy());
   await waitFor(() => expect(copy().textContent).toBe('Copied'));
   expect(clipboard.writeText).toHaveBeenCalledWith(TEXT);
