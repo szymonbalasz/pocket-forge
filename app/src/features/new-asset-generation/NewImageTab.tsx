@@ -570,7 +570,19 @@ function CostSection({ s }: { s: GenState }) {
       </span>
     );
   else if (e.status === 'error' && e.error)
-    line = <span className="error">{errorText(e.error.code, e.error.message)}</span>;
+    line = (
+      <>
+        <span className="error">{errorText(e.error.code, e.error.message)}</span>{' '}
+        <button
+          type="button"
+          className="link small"
+          data-testid="gen-panel-estimate-retry"
+          onClick={() => gen.retryEstimate()}
+        >
+          Retry
+        </button>
+      </>
+    );
   else line = <span className="muted">Estimate: —</span>;
   return (
     <div className="rgn-section">

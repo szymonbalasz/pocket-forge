@@ -39,6 +39,8 @@ export interface SpendAdapter {
   /** The Generate button, and the line that says why it is disabled. */
   submitId: string;
   reasonId: string;
+  /** Retry, next to a failed estimate. */
+  retryId: string;
   /** Opens a project on the mocked core with the tab rendered and a prompt typed. */
   open(seed: SpendSeed): Promise<{
     callsOf(cmd: string): Rec[];
@@ -399,6 +401,25 @@ export function spendCases(a: SpendAdapter): void {
       act(() => a.setCount(4));
       await pass(DEBOUNCE_MS);
       await waitFor(() => expect(cost()).toBe(4));
+    });
+
+    test('FR-RGN-12 FR-GEN-20 a failed estimate offers Retry, which estimates the same inputs again', async () => {
+      await ready();
+      expect(screen.queryByTestId(a.retryId)).toBeNull();
+      const h = handlers();
+      const estimate = h[a.estimateCmd]!;
+      h[a.estimateCmd] = () => Promise.reject({ code: 'io', message: 'busy' });
+      act(() => a.setCount(3));
+      await pass(DEBOUNCE_MS);
+      await waitFor(() => expect(a.state().estimate.status).toBe('error'));
+      h[a.estimateCmd] = estimate;
+      const before = estimates();
+      fireEvent.click(el(a.retryId));
+      await pass(DEBOUNCE_MS);
+      await waitFor(() => expect(cost()).toBe(3));
+      expect(estimates()).toBe(before + 1);
+      expect(screen.queryByTestId(a.retryId)).toBeNull();
+      expect(button().disabled).toBe(false);
     });
 
     test('§7 offline: no estimate and no submit; back online it estimates again', async () => {

@@ -18,6 +18,7 @@ spendCases({
   submitCmd: 'rgn_job_submit',
   submitId: 'rgn-panel-submit',
   reasonId: 'rgn-panel-submit-reason',
+  retryId: 'rgn-panel-estimate-retry',
   async open({ spend, unknownCost }) {
     polyfillRadix();
     rgn.detach();

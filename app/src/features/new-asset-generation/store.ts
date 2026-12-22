@@ -657,6 +657,8 @@ export const gen = {
     set({ notices: [], info: null });
   },
 
+  retryEstimate: (): void => flow.retryEstimate(),
+
   openConfirm: (activeJob: string | null): Promise<void> =>
     flow.openConfirm(submitBlocker(state, activeJob)),
   closeConfirm: (): void => flow.closeConfirm(),

@@ -76,6 +76,9 @@ export interface SpendFlow {
   schedule(): void;
   /** Forgets the signature, so the next `schedule` estimates whatever it is. */
   resetEstimate(): void;
+  /** FR-RGN-12, FR-GEN-20: a failed estimate (rate limit, 5xx, io…) is asked again for the same
+   *  inputs; without this the error stays until a cost-affecting input changes. */
+  retryEstimate(): void;
   loadSpend(): Promise<void>;
   /** Opens the confirm, with the limits read again, unless `blocker` says why not. */
   openConfirm(blocker: string | null): Promise<void>;
@@ -210,6 +213,11 @@ export function createSpendFlow<S extends SpendState, D>(host: SpendHost<S, D>):
   return {
     schedule,
     resetEstimate: () => debouncer.reset(),
+    retryEstimate() {
+      if (host.get().estimate.status !== 'error') return;
+      debouncer.reset();
+      schedule();
+    },
     loadSpend,
     openConfirm,
     closeConfirm: () => set({ confirmOpen: false, confirmError: null }),
