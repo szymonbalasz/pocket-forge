@@ -26,7 +26,7 @@ Tier A, next in line (#78): "Token workflow and presets" and "Item art workflow 
 - Art recipes, cards, frames or borders drawn by the app, batch generation, new providers or models.
 - Presets for Maps or for Region edit. Presets per campaign or per project.
 - Style text or images inside a preset (see the table below). Other model controls, such as quality.
-- Sharing or syncing presets between machines (OQ-PRE-02). Removing a background.
+- Sharing or syncing presets between machines (OQ-PRE-02). Removing a background. Settings for a particular third-party VTT (KQ-21).
 
 **Where things belong**
 
@@ -51,15 +51,15 @@ Tier A, next in line (#78): "Token workflow and presets" and "Item art workflow 
 |---|---|
 | FR-PRE-01 | A **preset** is `{id, kind: token \| item, name (1–40 chars), values, builtin}`. `values` holds the groups of FR-PRE-02. Ids are `builtin:<slug>` or a ULID. Names are unique per kind, ignoring case, built-ins included. At most 40 user-made presets. |
 | FR-PRE-02 | **Groups in `values`:** `helpers[]{id, label}` · `shape{aspect, long_side}` · `background: transparent \| opaque` · `packs[]{pack_id, pack_name}` · `model_id` (OQ-PRE-06) · `export{target_px_per_square (tokens only), format}`. A group that is absent is left alone when the preset is applied. A preset never holds the typed prompt, seed, sketch, creature size, single reference ticks or roles, or any other control. |
-| FR-PRE-03 | **Built-ins** are the four in [Appendix A](#appendix-a-built-in-presets) (OQ-PRE-07). They can't be edited or deleted. To change one, apply it, adjust, and save under a new name. |
-| FR-PRE-04 | User-made presets are stored in `<data-dir>/settings.json`, section `presets` (OQ-PRE-02). An absent section means built-ins only. An invalid section means built-ins only plus a warning; it is kept on disk, and saving or deleting is refused with `corrupt`, so nothing is overwritten (as FR-PRM-03). |
+| FR-PRE-03 | **Built-ins** are the four in [Appendix A](#appendix-a-built-in-presets) (OQ-PRE-07). They can't be edited, hidden or deleted (OQ-PRE-11). To change one, apply it, adjust, and save under a new name. |
+| FR-PRE-04 | User-made presets are stored in `<data-dir>/settings.json`, section `presets` (OQ-PRE-02). An absent section means built-ins only. An invalid section means built-ins only plus a warning. The next write starts a new section and keeps the unreadable one beside it as `presets_unreadable`, so you can go on and nothing is lost. |
 
 ### Applying
 | ID | Requirement (testable) |
 |---|---|
 | FR-PRE-05 | **Applying copies values** (OQ-PRE-01). Each group in the preset replaces the matching choice in the New image tab or the export settings. Everything else keeps its value. Editing or deleting a preset later changes no project. |
-| FR-PRE-06 | `pre_resolve{preset_id, model_id}` works out the values for that model and returns them with `notices[]`. It writes nothing. The window puts them into `draft.generate` and the export settings through the existing saves (FR-GEN-19, FR-EXP-25). Applying never submits. The estimate updates as after any change (FR-GEN-20). |
-| FR-PRE-07 | **Helpers:** the ticks become exactly the preset's helpers. A deleted, hidden or wrong-kind helper is skipped, with a notice naming it. The texts sent are the current ones and show in "Final prompt (as sent)" (FR-PRM-08). |
+| FR-PRE-06 | `pre_resolve{preset_id, model_id, project_id?}` works out the values for that model and returns them with `notices[]`. It writes nothing. The window puts them into `draft.generate` and the export settings through the existing saves (FR-GEN-19, FR-EXP-25). Applying never submits. The estimate updates as after any change (FR-GEN-20). |
+| FR-PRE-07 | **Helpers** (OQ-PRE-12): your own preset sets the ticks to exactly its helpers. A built-in preset also ticks the helpers you made "On by default" (FR-PRM-05), so your style words stay on. A deleted, hidden or wrong-kind helper is skipped, with a notice naming it. The texts sent are the current ones and show in "Final prompt (as sent)" (FR-PRM-08). |
 | FR-PRE-08 | **Shape:** on a width/height model, the aspect and long side go through `gen_size_fit` (FR-GEN-10), with its notices. On an aspect model that lacks the ratio, the nearest one is used (FR-GEN-09's rule), with a notice. |
 | FR-PRE-09 | **Background:** sets the control with role `background`. If the preset wants transparent and the model has no such control or value, nothing is set and a notice says "This model can't make a transparent background" (OQ-PRE-08). Nothing is added to the prompt instead. For opaque there is no notice, because such a model always fills the background. |
 | FR-PRE-10 | **Packs:** the picked packs become the preset's packs. Which images are ticked follows FR-REF-17 and 18. A pack is found by `pack_id` in any library root; one that isn't found is skipped, with a notice naming it. If the model takes no references, the packs stay picked, nothing is sent (FR-REF-15) and a notice says so. The project's own references are untouched. |
@@ -80,18 +80,19 @@ Tier A, next in line (#78): "Token workflow and presets" and "Item art workflow 
 | ID | Requirement (testable) |
 |---|---|
 | FR-PRE-19 | **Creature size** is ½, 1, 2, 3 or 4 squares a side, on Tokens projects only. It belongs to the project and is saved with its export settings as `creature_size` (OQ-PRE-04). It never changes the prompt, the size asked from the model or the cost. |
-| FR-PRE-20 | With a creature size, source px per square = the image's **long side** ÷ squares, so the whole token fits in its squares. The grid inputs are hidden and ignored but keep their values. "Use the grid" clears the creature size. Output size, limits, warnings and file name stay EXP's (FR-EXP-07, 08, 14). Example: 1024 × 1024 at size 2 and 140 px per square → 280 × 280, `Ogre_140px.png`. |
+| FR-PRE-20 | With a creature size, source px per square = the image's **long side** ÷ squares, so the whole token fits in its squares. The grid inputs are hidden and ignored but keep their values. "Use the grid" clears the creature size; if no grid is set, it clears the target too (full resolution), because a target needs a source (FR-EXP-07). Output size, limits, warnings and file name stay EXP's (FR-EXP-07, 08, 14). Example: 1024 × 1024 at size 2 and 140 px per square → 280 × 280, `Ogre_140px.png`. |
 | FR-PRE-21 | EDT's display size (`Ctrl+2`) uses this source value, so it shows the token as large as in the VTT (FR-EXP-26). |
-| FR-PRE-22 | Applying a token preset with a target to a project that has neither a creature size nor a grid sets the size to 1, with a notice. An existing size or grid is kept. |
+| FR-PRE-22 | Applying a token preset with a target to a project that has neither a creature size nor a grid sets the size to 1, with a notice. An existing size or grid is kept. `pre_resolve` decides this when it gets a `project_id`, so it is the same for the window and for agents. In the new-project dialog the size chosen there wins. |
 
 ### General
 | ID | Requirement (testable) |
 |---|---|
 | FR-PRE-23 | Read-only project: the preset select is disabled and nothing is applied. Saving the shown setup as a preset still works. |
 | FR-PRE-24 | Every capability is a `pf-core` command (§9), with inputs checked at the boundary. A failed command changes nothing. |
-| FR-PRE-25 | **Agents** (OQ-PRE-10): the MCP endpoint gets two read-only tools, `presets_list{kind}` and `preset_resolve{preset_id, model_id}`. The agent puts the values into its own estimate, submit and export inputs. The owner's draft, settings and presets are never written (FR-MCP-13). |
+| FR-PRE-25 | **Agents** (OQ-PRE-10): the MCP endpoint gets two read-only tools, `presets_list{kind}` and `preset_resolve{project_id, preset_id, model_id}`. The agent puts the values into its own estimate, submit and export inputs. The owner's draft, settings and presets are never written (FR-MCP-13). |
 
 ## 7. UI/UX notes
+- **Ownership:** `app/src/features/presets/` holds the preset row, the dialog fields and the save dialog, exported from its `index.ts`. GEN renders them in its tab and dialog, as it does REF's and PRM's blocks. The creature size select in the Export panel is EXP's own.
 - **New image tab, Tokens and Items:** a **Preset** row at the top, above Model: a select (`pre-row-select`: No preset, built-ins, then yours by name) and a menu (`pre-row-menu`: Save as preset…, Update, Rename, Delete). Under it one line says what was set, for example "2 helpers · 1:1 · transparent · 140 px per square PNG" (`pre-row-summary`), and then the notices (`pre-row-notice`). A new apply replaces both.
 - **Generate new… dialog:** `pre-new-select` and, on Tokens, `pre-new-size`. The focus stays on the name.
 - **Save dialog:** `pre-save-{name,packs,model,ok,cancel}`.
@@ -108,32 +109,32 @@ All fields are new and optional. PRJ owns the schema.
 | Creature size | `project.json` `export.creature_size`: 0.5, 1, 2, 3, 4 or null | with the project |
 | Job, results, revisions | no new field | — |
 
-**Existing projects and drafts:** nothing is migrated. No label reads as "No preset". No creature size means today's export. Nothing is applied when a project opens. An older app version ignores the new fields and keeps them.
+**Existing projects and drafts:** nothing is migrated. No label reads as "No preset". No creature size means today's export. Nothing is applied when a project opens. An older app version ignores the new fields. It keeps the creature size, but drops the label when it saves the New image draft. That does no harm, because the values themselves were copied.
 
-**Changes to accepted text** (each made by that spec's owner after the gate)
+**Changes to accepted text** (proposed; each is made by that spec's owner after the gate)
 
-| Where | Today | Change |
-|---|---|---|
-| GEN §4 | presets "beyond the defaults in §6" are a non-goal | point here |
-| FR-GEN-01 | the dialog asks for a name | adds the preset and creature size (FR-PRE-15) |
-| FR-GEN-10, 12 | defaults 1:1, 1024, transparent on Tokens | unchanged with no preset; an applied preset counts as the user's choice |
-| FR-GEN-19, 32 | the draft's fields; what Retry fills | add `preset`; Retry clears it |
-| FR-GEN-03, FR-EXP-04 | `export_set_settings` fails with `no_image` | it works with no image: ranges are checked, and the limits that need the image are checked by plan and start, which still fail with `no_image` |
-| FR-EXP-06, 07, 25, 26 | source from px (8–1024) or whole cells | adds `creature_size` as a third source (FR-PRE-20). Neither of today's two can express ½ on a 1024 px token |
-| PRM Appendix A | nine starter helpers | adds two (Appendix A) |
-| FR-PRJ-39, schema §4.5, §4.10, §5 | — | the fields above |
-| MCP Appendix A, FR-MCP-10 | tool, never and not-in-v1 lists | tools `presets_list` (`pre_list`) and `preset_resolve` (`pre_resolve`); never: `pre_save`, `pre_delete`, `pre_set_last`; `creature_size` in the export tools' settings |
+| Where | Today | Change | OQ |
+|---|---|---|---|
+| GEN §4 | presets "beyond the defaults in §6" are a non-goal | point here | 14 |
+| FR-GEN-01 | the dialog asks for a name | adds the preset and creature size (FR-PRE-15) | 03, 14 |
+| FR-GEN-10, 12 | defaults 1:1, 1024, transparent on Tokens | unchanged with no preset; an applied preset counts as the user's choice | 14 |
+| FR-GEN-19, 32 | the draft's fields; what Retry fills | add `preset`; Retry clears it | 14 |
+| FR-GEN-03, FR-EXP-04 | `export_set_settings` fails with `no_image` | it works with no image: ranges are checked, and the limits that need the image are checked by plan and start, which still fail with `no_image` | 13 |
+| FR-EXP-06, 07, 25, 26 | source from px (8–1024) or whole cells | adds `creature_size` as a third source (FR-PRE-20). Neither of today's two can express ½ on a 1024 px token | 04, 13 |
+| PRM Appendix A | nine starter helpers | adds two (Appendix A) | 07 |
+| FR-PRJ-39, schema §4.5, §4.10, §5 | — | the fields above | 15 |
+| MCP Appendix A, FR-MCP-10 | tool, never and not-in-v1 lists | tools `presets_list` (`pre_list`) and `preset_resolve` (`pre_resolve`); never: `pre_save`, `pre_delete`, `pre_set_last`; `creature_size` in the export tools' settings | 10 |
 
 ## 9. Commands and events
 | Command | Input → result | Errors |
 |---|---|---|
 | `pre_list` | `{kind?}` → `{presets[]{id, kind, name, values, builtin}, last{token?, item?}}`, built-ins first | — |
-| `pre_save` | `{id?, kind, name, values}` → preset; no `id` = new, an `id` = update or rename | `invalid_input(field)` (also for a built-in id), `name_taken`, `too_many`, `not_found`, `corrupt`, settings errors |
-| `pre_delete` | `{id}` → ok | `invalid_input` (a built-in), `not_found`, `corrupt`, settings errors |
-| `pre_set_last` | `{kind, preset_id \| null}` → ok; written when a new project is made. `null` = "No preset" | `not_found`, `corrupt`, settings errors |
-| `pre_resolve` | `{preset_id, model_id}` → `{model_id, values{prompt_helpers?, size?, controls?, packs?, export?}, notices[]{code, name?}}`; writes nothing | `not_found`, `unknown_model`, PRV errors when no capabilities are cached |
+| `pre_save` | `{id?, kind, name, values}` → preset; no `id` = new, an `id` = update or rename | `invalid_input(field)` (also for a built-in id), `name_taken`, `too_many`, `not_found`, settings errors |
+| `pre_delete` | `{id}` → ok | `invalid_input` (a built-in), `not_found`, settings errors |
+| `pre_set_last` | `{kind, preset_id \| null}` → ok; written when a new project is made. `null` = "No preset" | `not_found`, settings errors |
+| `pre_resolve` | `{preset_id, model_id, project_id?}` → `{model_id, values{prompt_helpers?, size?, controls?, packs?, export?}, notices[]{code, name?}}`; writes nothing. With `project_id` (checked as FR-EXP-35), `export` may carry `creature_size` (FR-PRE-22) | `not_found`, `unknown_model`, `no_project`, `unknown_id(project_id)`, PRV errors when no capabilities are cached |
 
-- **Notice codes:** `helper_missing`, `pack_missing`, `model_missing`, `ratio_changed`, `background_unavailable`, `references_unavailable`, plus `gen_size_fit`'s own. FR-PRE-22's notice comes from the window, which knows the project's export settings.
+- **Notice codes:** `helper_missing`, `pack_missing`, `model_missing`, `ratio_changed`, `background_unavailable`, `references_unavailable`, `creature_size_set`, plus `gen_size_fit`'s own.
 - **Event:** `pre:changed` after a save or a delete.
 
 ## 10. Provider interaction
@@ -161,10 +162,10 @@ No calls of its own beyond the model list and capabilities, which PRV caches. Ap
 `pre_list` and `pre_resolve` with cached capabilities: < 10 ms. Applying updates the tab in < 100 ms, without the estimate. No image is read.
 
 ## 13. Test plan
-- **Rust unit** (`fr_pre_NN_*`): validation, limits and names (01, 02); built-ins point at existing helpers and pass validation (03); absent, invalid and unknown-field sections (04); resolve per group on `fake-gen-wh` and `fake-gen-aspect`, with every notice code (06–11); source px per square for every size, square and 4:5, with ½ on 1024 px (20); Tokens only (19).
+- **Rust unit** (`fr_pre_NN_*`): validation, limits and names (01, 02); built-ins point at existing helpers and pass validation (03); absent, invalid and unknown-field sections (04); resolve per group on `fake-gen-wh` and `fake-gen-aspect`, with every notice code (06–11); a built-in keeps default-on helpers and your own preset doesn't (07); size 1 only with neither size nor grid (22); an unreadable section is set aside on the next write (04); Use the grid with and without a grid; source px per square for every size, square and 4:5, with ½ on 1024 px (20); Tokens only (19).
 - **Integration** (pf-core + fake provider): new token → resolve → draft and export settings saved with no image → generate → pick → export at 280 × 280; the job's `final_prompt` equals the preview; reopen keeps label and size; an old project and draft without the fields behave as before; a failed settings write changes nothing (24).
 - **pf-mcp:** both tools; each `pre_*` command is in one list; the draft and settings are unchanged after a resolve (25).
-- **Vitest:** the label and "changed" (12); a model change resolves again (13); Retry clears the label (14); No preset (16); save, update and delete (17, 18); FR-PRE-22's notice; display size (21); read-only (23).
+- **Vitest:** the label and "changed" (12); a model change resolves again (13); Retry clears the label (14); No preset (16); save, update and delete (17, 18); display size (21); read-only (23).
 - **Thin e2e** (Playwright, mocked commands): + New → preset and size → the tab is filled → Save as preset… → a second project starts from it (15).
 - **Fixtures:** generated only (KQ-22): the fake models, REF's pattern swatches as a pack, and a `settings.json` with two user-made presets. No personal art.
 - **App walkthrough** (dev build, fake provider, `PF_DATA_DIR=.pf-dev/data`, `PF_LIBRARY_DIR=.pf-dev/library`, `PF_SHELL_LOG` set):
@@ -175,13 +176,13 @@ No calls of its own beyond the model list and capabilities, which PRV caches. Ap
 | 2 | Pick `fake-gen-wh`, type "an ogre with a club" | Background transparent; the final prompt shows the typed text and both helper texts |
 | 3 | Generate, pick a candidate, open Export | Size 2, 140 px per square, PNG; plan 1024×1024 → 280×280, `exports/Ogre_140px.png` |
 | 4 | Export; `Ctrl+2` | The file is 280 × 280 (transparent if D1 = A); the canvas shows the token at that size |
-| 5 | Set the size to ½, then Use the grid | Plan 70×70; then the grid inputs are back as they were |
+| 5 | Set the size to ½, then Use the grid | Plan 70×70; then the grid inputs are shown empty, and the target is cleared: 1024×1024, full resolution |
 | 6 | Untick a helper | The label says "· changed" |
 | 7 | Pick a pack of swatches, Save as preset… "Ink tokens" with packs on | It is in the list; `settings.json` holds ids and names, no text and no images |
 | 8 | New token with "Ink tokens" | Preselected after its first use; the pack is picked, the helper is unticked |
 | 9 | Items: on `fake-gen-aspect`, apply Item, illustration, then Item, icon | First ratio 3:4 with a notice, because the model has no 4:5; then 1:1 with the background notice |
 | 10 | Delete the pack, then apply "Ink tokens" again | A notice names the missing pack; the rest is applied |
-| 11 | Restart; open Ogre, then a token made before presets | Label and size are kept; the old token shows No preset and today's export |
+| 11 | Restart; open Ogre, then a token made before presets | Label and settings are kept (Ogre: changed, full resolution); the old token shows No preset and today's export |
 
 ## 14. Build split
 | # | Slice | Shared files (AGENTS §9) | Depends on |
@@ -206,6 +207,11 @@ Slices 1 and 2 can run in parallel.
 | OQ-PRE-08 | A preset wants transparency and the model can't make it | **A. Keep the model and say so**: you decide / B. Switch to the first model that can: fewer steps, but the cost and look change without asking | No | 1, 3 |
 | OQ-PRE-09 | Glossary | **A. Add *Preset* (a named set of helper ticks, shape, background, packs and export settings for tokens or items) and *Creature size* (the squares a side a token takes)**, and stop using "presets" for helpers in feature-tiers and "Presets" for zoom levels in FR-EDT-04 / B. Another name, such as *Setup*: no clash, but #78 says presets | No | glossary, EDT |
 | OQ-PRE-10 | Presets for agents (names [mcp-endpoint](mcp-endpoint.md)) | **A. Two read-only tools**: an agent's tokens match yours / B. None for now: less to build, and the agent copies the settings by hand | No | 4, MCP |
+| OQ-PRE-11 | Can you edit the built-in presets? | **A. No, save your own version**: no edit and reset screens to build, but the four always stay in the list / B. Edit, hide and reset, like helpers: more consistent with them, more to build | No | 1, 3 |
+| OQ-PRE-12 | Which helpers does a preset tick? | **A. Your own preset: exactly its helpers. A built-in: its helpers plus the ones you set "On by default"**: your style words stay on, but the two kinds differ a little / B. Always exactly the preset's: one rule, but your default helpers go off on every new token / C. Always add to what is ticked: nothing is lost, but the result depends on what was ticked before | No | 1 |
+| OQ-PRE-13 | Changes to [export](export.md) | **A. Accept §8's: `creature_size` as a third source, and export settings that can be saved before the first image**: one home for the size / B. Keep the size in the New image draft until the first pick, then move it: `no_image` stays as it is, but the size lives in two places | Yes | 2, EXP |
+| OQ-PRE-14 | Changes to [new-asset-generation](new-asset-generation.md) | **A. Accept §8's: the dialog fields, the row and `draft.generate.preset`** / B. Only the row in the tab: the dialog stays as it is, but a new token takes one more step | Yes | 3, GEN |
+| OQ-PRE-15 | Changes to [asset-project](asset-project.md) and the schema | **A. Accept §8's new optional fields and the `presets` settings section** / B. A `presets.json` of its own: damage to one file can't touch the other, but one more file to guard | Yes | 1–3, PRJ |
 
 ## Appendix A: built-in presets
 The first of each kind is the one a new project starts with. Every shape has a long side of 1024 px, and every export is PNG.
