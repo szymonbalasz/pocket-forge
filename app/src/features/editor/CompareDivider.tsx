@@ -1,8 +1,8 @@
 // The split divider (FR-EDT-24, `edt-compare-divider`): drag to move; default 50 %.
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { dividerScreen, splitFromScreen } from './compare';
-import { editorStore, type CompareSource } from './store';
+import { dragEnded, dragStarted, editorStore, type CompareSource } from './store';
 import type { View } from './view';
 
 export function CompareDivider({
@@ -18,6 +18,18 @@ export function CompareDivider({
 }) {
   const dragging = useRef<number | null>(null);
   const d = dividerScreen(view, src.rect, split);
+  const end = (e: React.PointerEvent) => {
+    if (dragging.current !== e.pointerId) return;
+    dragging.current = null;
+    dragEnded(e.pointerId);
+  };
+  // The divider can go away under the pointer (`C`, new results): no pointer up comes then.
+  useEffect(
+    () => () => {
+      if (dragging.current !== null) dragEnded(dragging.current);
+    },
+    [],
+  );
   const move = (e: React.PointerEvent) => {
     if (dragging.current !== e.pointerId) return;
     const r = container.current?.getBoundingClientRect();
@@ -41,12 +53,12 @@ export function CompareDivider({
       onPointerDown={(e) => {
         e.stopPropagation();
         dragging.current = e.pointerId;
+        dragStarted(e.pointerId);
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={move}
-      onPointerUp={(e) => {
-        if (dragging.current === e.pointerId) dragging.current = null;
-      }}
+      onPointerUp={end}
+      onPointerCancel={end}
     />
   );
 }

@@ -10,7 +10,7 @@
 - **A. Let a project export keep transparency (pick).** PNG and WebP keep it when the base image has it, and a checkbox turns it off. Maps don't change. Those exports need about a third more memory, and one more copy of the image when the base is a WebP or an interlaced PNG.
 - B. Keep the ADR. Tokens keep their transparency only through Export as on a single file, which leaves out accepted edits and the target size.
 
-**Built** on `build/alpha-export`, CI green. It merges when you accept; the ADR text is `proposed-alpha-export.md` on that branch. A before and after picture is in the working area (#69), `briefs/78-alpha-export-before-after.png`.
+**Built** on `build/alpha-export`, CI green, and tried in the real Windows app by a walkthrough: the exported token equals the generated one pixel for pixel, and an edit across its outline is cut there after a warning. It merges when you accept; the ADR text is `proposed-alpha-export.md` on that branch. Two pictures are in the working area (#69): `briefs/78-alpha-export-before-after.png`, and the warning in the app, `briefs/78-alpha-export-warning.png`.
 
 **One more choice, only with A.** An edit that draws over the token's outline is cut off there, and the app says so.
 
@@ -53,7 +53,7 @@ Open since 2026-11-10. I found no answer in the decisions log, the specs or the 
 | #61's integrator calls: Undo for Discard all is lost on a restart; a dropped base image keeps its file name; New chat ends the backend session | Keep them |
 | File the `image-webp` 16384 px bug upstream (OQ-IMG-12) | Not now |
 
-**Rulings to confirm:** R28–R45, R75–R112 and R119–R168 in [rulings.md](rulings.md). The ones you'd notice most: R101 (quitting closes the project first), R102 (a lost job is never resubmitted by Retry) and R98 (undo leaves the New image draft alone).
+**Rulings to confirm:** R28–R45, R75–R112 and R119–R169 in [rulings.md](rulings.md). The ones you'd notice most: R101 (quitting closes the project first), R102 (a lost job is never resubmitted by Retry) and R98 (undo leaves the New image draft alone).
 
 ## Checks only the owner can do
 - BL-63: the update flow in the installed app, including the Keychain prompt.

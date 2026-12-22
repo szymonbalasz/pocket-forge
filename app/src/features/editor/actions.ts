@@ -13,11 +13,11 @@ export const actions = {
     editorStore.set({ tool });
   },
 
-  /** FR-EDT-01 / Ctrl+0. */
+  /** FR-EDT-01 / Ctrl+0: from here the view follows the canvas size again. */
   fit(): void {
     const { image, viewport } = editorStore.get();
     if (!image || viewport.w <= 0 || viewport.h <= 0) return;
-    editorStore.set({ view: fit(image, viewport) });
+    editorStore.set({ view: fit(image, viewport), fitted: true });
   },
 
   /** Ctrl+1: 1 image px = 1 device px, about the viewport centre. */

@@ -16,7 +16,7 @@ import { CanvasMenu } from '../export';
 import { actions } from './actions';
 import { useTestHook } from './hook';
 import { dispatchShortcut, isControlKey, isTextTarget, type ShortcutMap } from './shortcuts';
-import { editorStore, useEditor } from './store';
+import { dragEnded, dragStarted, editorStore, useEditor } from './store';
 import { editorBridge } from './bridge';
 import { CompareDivider } from './CompareDivider';
 import { CompareLayer } from './CompareLayer';
@@ -25,7 +25,7 @@ import { PatchLayers } from './PatchLayers';
 import { useMaskTools } from './useMaskTools';
 import { konvaSink, TileManager, type TileStats } from './TileManager';
 import { TileEventLog } from './tileEvents';
-import { fit, panBy, scaleLimits, wheelFactor, zoomAbout } from './view';
+import { panBy, scaleLimits, wheelFactor, zoomAbout } from './view';
 
 function useElementSize(ref: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
@@ -116,7 +116,7 @@ export function EditorCanvas({ project }: { project: ProjectSnapshot }) {
   const [buildErr, setBuildError] = useState<BuildError | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const drag = useRef<Drag | null>(null);
-  const { view, viewport, dpr, tool, image, maskVisible } = useEditor((s) => s);
+  const { view, viewport, dpr, tool, maskVisible } = useEditor((s) => s);
   const { compare, compareMode, split, flipBefore } = useEditor((s) => s);
   const tools = useMaskTools({ project, maskLayer, container: containerRef });
 
@@ -182,6 +182,7 @@ export function EditorCanvas({ project }: { project: ProjectSnapshot }) {
   useEffect(() => {
     // A remount for a new bottom image of the same project (a pick or its undo, FR-GEN-29)
     // keeps the picker, the compare source and the undo summary (the panel owns undo).
+    // Either way the view starts at Fit, for this image (FR-EDT-01).
     const same = lastCanvasProject === project.project_id;
     lastCanvasProject = project.project_id;
     editorStore.reset(same ? ['picker', 'compare', 'compareMode', 'split', 'undo'] : ['undo']);
@@ -297,15 +298,6 @@ export function EditorCanvas({ project }: { project: ProjectSnapshot }) {
     [],
   );
 
-  // FR-EDT-01: fit once the viewport is known (per project).
-  const fitted = useRef<string | null>(null);
-  useEffect(() => {
-    if (fitted.current !== project.project_id && viewport.w > 0 && viewport.h > 0 && image) {
-      fitted.current = project.project_id;
-      editorStore.set({ view: fit(image, viewport) });
-    }
-  }, [project.project_id, viewport, image]);
-
   // Every view / viewport / DPR change re-plans tiles (FR-EDT-05, -08).
   useEffect(() => {
     tilesRef.current?.update(view, viewport, dpr);
@@ -318,7 +310,8 @@ export function EditorCanvas({ project }: { project: ProjectSnapshot }) {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const s = editorStore.get();
-      if (!s.image) return;
+      // A sideways scroll isn't a zoom: the view stays Fit's (FR-EDT-01).
+      if (!s.image || e.deltaY === 0) return;
       const r = el.getBoundingClientRect();
       const { min, max } = scaleLimits(s.image, s.viewport, s.dpr);
       const deltaY = e.deltaMode === 1 ? e.deltaY * 33.3 : e.deltaY;
@@ -400,12 +393,14 @@ export function EditorCanvas({ project }: { project: ProjectSnapshot }) {
     if (!panning) {
       if (tools.onPointerDown(e)) {
         e.preventDefault();
+        dragStarted(e.pointerId);
         containerRef.current?.setPointerCapture?.(e.pointerId);
       }
       return;
     }
     e.preventDefault();
     drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+    dragStarted(e.pointerId);
     containerRef.current?.setPointerCapture?.(e.pointerId);
   };
   const onPointerMove = (e: React.PointerEvent) => {
@@ -414,6 +409,7 @@ export function EditorCanvas({ project }: { project: ProjectSnapshot }) {
     if (!d || d.pointerId !== e.pointerId) return;
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
+    if (!dx && !dy) return; // not a pan yet: the view stays Fit's (FR-EDT-01)
     d.x = e.clientX;
     d.y = e.clientY;
     const s = editorStore.get();
@@ -422,6 +418,8 @@ export function EditorCanvas({ project }: { project: ProjectSnapshot }) {
   const onPointerUp = (e: React.PointerEvent) => {
     tools.onPointerUp(e);
     if (drag.current?.pointerId === e.pointerId) drag.current = null;
+    // Last: the tools place the pointer's end with the view it was dragged in.
+    dragEnded(e.pointerId);
   };
 
   useTestHook({
