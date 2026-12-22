@@ -7,8 +7,9 @@
 //! BL-06). The pass order matches the crate's own for u8 pixels (vertical first), so the output
 //! is pixel-identical to a single `Resizer::resize` call.
 
-use fast_image_resize::images::{Image, ImageRef};
-use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use fast_image_resize::images::{TypedImage, TypedImageRef};
+use fast_image_resize::pixels::U8x3;
+use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
 use image::RgbImage;
 
 use crate::compose::{ComposeError, try_vec};
@@ -49,6 +50,9 @@ fn resize_with(
 }
 
 /// A resize that changes only one axis (or none), so `Resizer` needs no scratch buffer.
+///
+/// `resize_typed`, not `resize`: the untyped call compiles the SIMD code of all 13 pixel types
+/// into this crate, which made it the slowest one to build (BL-78).
 fn one_pass(
     src: &[u8],
     (src_w, src_h): (u32, u32),
@@ -57,23 +61,26 @@ fn one_pass(
 ) -> Result<Vec<u8>, EncodeError> {
     debug_assert!(src_w == width || src_h == height);
     let failed = |e: &dyn std::fmt::Display| EncodeError::Failed(format!("resize: {e}"));
-    let src = ImageRef::new(src_w, src_h, src, PixelType::U8x3).map_err(|e| failed(&e))?;
+    let src = TypedImageRef::<U8x3>::from_buffer(src_w, src_h, src).map_err(|e| failed(&e))?;
     let len = (width as usize)
         .checked_mul(height as usize)
         .and_then(|n| n.checked_mul(3))
         .ok_or(EncodeError::OutOfMemory)?;
-    let buf = alloc(len)?;
+    let mut buf = alloc(len)?;
     let mut dst =
-        Image::from_vec_u8(width, height, buf, PixelType::U8x3).map_err(|e| failed(&e))?;
+        TypedImage::<U8x3>::from_buffer(width, height, &mut buf).map_err(|e| failed(&e))?;
     let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
     Resizer::new()
-        .resize(&src, &mut dst, &options)
+        .resize_typed(&src, &mut dst, &options)
         .map_err(|e| failed(&e))?;
-    Ok(dst.into_vec())
+    Ok(buf)
 }
 
 #[cfg(test)]
 mod tests {
+    use fast_image_resize::PixelType;
+    use fast_image_resize::images::{Image, ImageRef};
+
     use super::*;
 
     #[test]
