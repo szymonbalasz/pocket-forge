@@ -24,7 +24,6 @@ spendCases({
   submitCmd: 'gen_job_submit',
   submitId: 'gen-panel-submit',
   reasonId: 'gen-panel-submit-reason',
-  confirmReturns: true,
   async open({ spend, unknownCost }) {
     polyfillRadix();
     expect(newAssetGenerationFeature.prefix).toBe('gen'); // registers the tab

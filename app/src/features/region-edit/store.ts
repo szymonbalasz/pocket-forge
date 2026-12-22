@@ -218,9 +218,6 @@ const flow: SpendFlow = createSpendFlow<RgnState, JobDraft>({
   signature: () => signatureOf(state),
   draft: () => currentDraft(state),
   estimate: (draft) => api.region.estimate(state.projectId!, draft),
-  // The confirm showed the estimate that is gone now (offline, a reference changed…); it closes
-  // rather than coming back by itself with another cost.
-  confirmFollowsEstimate: true,
   noteFailure: noteFolderMoved,
   referenceUnavailable: () => refreshReferences(),
   getSpend: () => api.region.getSpend(),

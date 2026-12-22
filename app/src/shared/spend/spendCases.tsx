@@ -51,9 +51,6 @@ export interface SpendAdapter {
   setCount(n: number): void;
   /** The store's own confirm, without the dialog and its disabled button. */
   confirm(plan: ConfirmPlan): Promise<void>;
-  /** Today's difference (FR-RGN-14): Region edit closes the confirm when its estimate goes away;
-   *  New image only hides it, so it comes back with the next estimate. */
-  confirmReturns: boolean;
 }
 
 const DEBOUNCE_MS = 500;
@@ -458,7 +455,7 @@ export function spendCases(a: SpendAdapter): void {
       expect(submits()).toHaveLength(1);
     });
 
-    test('FR-RGN-14 offline with the confirm open: it goes away with its estimate', async () => {
+    test('FR-RGN-14 FR-GEN-21 offline with the confirm open: it closes with its estimate and doesn’t come back by itself', async () => {
       await ready();
       await openConfirm();
       setOnline(false);
@@ -467,9 +464,43 @@ export function spendCases(a: SpendAdapter): void {
       await pass(DEBOUNCE_MS);
       await waitFor(() => expect(a.state().estimate.status).toBe('ready'));
       await pass(50);
-      // Reported as a probable bug of New image, kept as it is by the shared flow (#78).
-      expect(screen.queryByTestId('rgn-confirm') !== null).toBe(a.confirmReturns);
+      expect(screen.queryByTestId('rgn-confirm')).toBeNull();
+      expect(a.state().confirmOpen).toBe(false);
       expect(submits()).toHaveLength(0);
+    });
+
+    test('FR-RGN-14 FR-GEN-21 offline while the confirm opens: it doesn’t open without its estimate', async () => {
+      await ready();
+      const h = handlers();
+      const limits = h.rgn_spend_get!;
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((r) => (release = r));
+      h.rgn_spend_get = async (i) => {
+        await gate;
+        return limits(i);
+      };
+      fireEvent.click(button());
+      setOnline(false);
+      await waitFor(() => expect(a.state().estimate.status).toBe('idle'));
+      await act(async () => release());
+      expect(a.state().confirmOpen).toBe(false);
+    });
+
+    test('FR-RGN-14 FR-GEN-21 offline while a submit runs that is refused: the dialog closes and the reason stays', async () => {
+      await ready();
+      await openConfirm();
+      let refuse: (e: unknown) => void = () => undefined;
+      handlers()[a.submitCmd] = () => new Promise((_, reject) => (refuse = reject));
+      fireEvent.click(ok());
+      await waitFor(() => expect(submits()).toHaveLength(1));
+      setOnline(false);
+      await waitFor(() => expect(a.state().estimate.status).toBe('idle'));
+      await act(async () => refuse({ code: 'over_spend_cap', message: 'Over the cap.' }));
+      await waitFor(() => expect(a.state().submitting).toBe(false));
+      expect(a.state()).toMatchObject({
+        confirmOpen: false,
+        submitError: { code: 'over_spend_cap' },
+      });
     });
   });
 }

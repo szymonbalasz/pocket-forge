@@ -155,9 +155,6 @@ const flow: SpendFlow = createSpendFlow<GenState, GenJobDraft>({
   signature: () => signatureOf(state),
   draft: () => currentDraft(state),
   estimate: (draft) => api.gen.estimate(draft),
-  // As it was before the flow was shared (#78): the dialog hides without its estimate and shows
-  // again with the next one.
-  confirmFollowsEstimate: false,
   noteFailure: noteFolderMoved,
   referenceUnavailable,
   getSpend: () => api.region.getSpend(),
