@@ -231,13 +231,16 @@ export default {
       const divider = ui.id('edt-compare-divider');
       await check.until('a divider splits before and after', () => divider.isVisible());
       const rect = await regionRect(w);
-      const at = await divider.boundingBox();
-      const from = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
-      await ui.drag([from, { x: from.x - rect.w / 4, y: from.y }]);
+      const middleOf = async () => {
+        const box = await divider.boundingBox();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      };
+      const from = await middleOf();
+      await ui.drag([from, { x: from.x - 15, y: from.y }]);
       await check.until(
-        'it can be dragged',
-        async () => Number(await divider.getAttribute('data-split')),
-        (v) => v > 0.2 && v < 0.4,
+        'it moves with the mouse, to the pixel',
+        async () => (await middleOf()).x - from.x,
+        (dx) => Math.abs(dx + 15) <= 1,
       );
 
       await ui.id('edt-compare-mode').click();
