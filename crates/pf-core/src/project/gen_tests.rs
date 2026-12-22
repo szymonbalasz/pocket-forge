@@ -1090,7 +1090,11 @@ fn fr_gen_34_a_locked_project_spools_generate_candidates_until_unlocked() {
 
 impl G {
     fn drop_on_working(&mut self, source: &std::path::Path) -> CoreResult<store::BaseCommit> {
-        store::base_from_file(&self.e.ctx, self.e.install(), &mut self.p, source)
+        // The command's phases (FR-PRJ-72), back to back.
+        store::check_base_drop(&mut self.p)?;
+        let original = self.p.manifest.original.as_ref().map(|o| o.file.clone());
+        let placed = store::place_dropped(&self.e.ctx, &self.dir, original.as_deref(), source)?;
+        store::commit_dropped(&self.e.ctx, self.e.install(), &mut self.p, &placed)
     }
 }
 

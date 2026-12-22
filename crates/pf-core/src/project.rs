@@ -1625,11 +1625,28 @@ fn check_folder(folder: &str, allowed: &[&str]) -> CoreResult<()> {
 /// metadata only and never hydrates (FR-PRJ-17).
 pub fn folder_list(p: &OpenProject, folder: &str) -> CoreResult<Vec<FolderFile>> {
     check_folder(folder, &LISTED_FOLDERS)?;
-    let base = p.path(folder);
+    Ok(list_files(&p.dir, folder))
+}
+
+/// [`folder_list`] of the project in `dir`, for a folder that is already checked.
+pub(crate) fn list_files(dir: &Path, folder: &str) -> Vec<FolderFile> {
     let mut out = vec![];
-    collect_files(&base, "", &mut out);
+    collect_files(&dir.join(folder), "", &mut out);
     out.sort_by_key(|f| f.name.to_lowercase());
-    Ok(out)
+    out
+}
+
+/// One listed file; `name` is its path relative to the folder.
+fn folder_file(path: PathBuf, name: String, meta: &std::fs::Metadata) -> FolderFile {
+    FolderFile {
+        image: pf_imaging::has_image_extension(&path),
+        path,
+        bytes: meta.len(),
+        mtime: mtime_of(meta),
+        name,
+        thumb_url: None,
+        state: None,
+    }
 }
 
 fn collect_files(dir: &Path, prefix: &str, out: &mut Vec<FolderFile>) {
@@ -1652,57 +1669,77 @@ fn collect_files(dir: &Path, prefix: &str, out: &mut Vec<FolderFile>) {
         if meta.is_dir() {
             collect_files(&entry.path(), &rel, out);
         } else if meta.is_file() {
-            out.push(FolderFile {
-                image: pf_imaging::has_image_extension(&entry.path()),
-                path: entry.path(),
-                bytes: meta.len(),
-                mtime: mtime_of(&meta),
-                name: rel,
-                thumb_url: None,
-                state: None,
-            });
+            out.push(folder_file(entry.path(), rel, &meta));
         }
     }
 }
 
-/// `project_folder_add` (FR-PRJ-47): copies files into a user-owned folder under free names.
-/// Never moves, renames or overwrites anything there. Returns the folder's new listing.
-pub fn folder_add(
-    ctx: &Context,
-    p: &OpenProject,
-    folder: &str,
-    sources: &[PathBuf],
-) -> CoreResult<Vec<FolderFile>> {
+/// What `project_folder_add` checks under the state lock before it copies (FR-PRJ-47, 71).
+pub(crate) fn check_folder_add(p: &mut OpenProject, folder: &str) -> CoreResult<()> {
     check_folder(folder, &USER_DIRS)?;
     p.require_writable()?;
-    let base = p.path(folder);
-    std::fs::create_dir_all(&base)
-        .map_err(|e| CoreError::io(format!("creating {}", base.display()), &e))?;
-    for source in sources {
-        if !source.is_file() {
-            return Err(CoreError::new(
-                ErrorCode::NotFound,
-                format!("{} is not a file", source.display()),
-            ));
+    require_folder(p)
+}
+
+/// `project_folder_add` (FR-PRJ-47): copies files into a user-owned folder of the project in
+/// `dir`, under free names. Never moves, renames or overwrites anything there. Runs without the
+/// state lock (FR-PRJ-71): `stopped` is read before each file. Returns the files that landed, and
+/// the error that ended the copy early, if any (being stopped isn't one: the caller knows).
+pub(crate) fn folder_copy(
+    ctx: &Context,
+    dir: &Path,
+    folder: &str,
+    sources: &[PathBuf],
+    stopped: impl Fn() -> bool,
+) -> (Vec<FolderFile>, CoreResult<()>) {
+    let mut landed = vec![];
+    let result = (|| {
+        let base = dir.join(folder);
+        for source in sources {
+            if stopped() {
+                break;
+            }
+            // Only the folder itself: a project moved meanwhile is never recreated (§11).
+            if let Err(e) = std::fs::create_dir(&base)
+                && e.kind() != std::io::ErrorKind::AlreadyExists
+            {
+                return Err(CoreError::io(format!("creating {}", base.display()), &e));
+            }
+            landed.push(copy_under_free_name(ctx, &base, source)?);
         }
-        library::hydrate_if_needed(ctx, source)?;
-        let name = folder_name(source);
-        let (stem, ext) = match name.rsplit_once('.') {
-            Some((s, e)) if !s.is_empty() => (s.to_owned(), format!(".{e}")),
-            _ => (name.clone(), String::new()),
-        };
-        let free = crate::naming::first_free(&stem, |c| {
-            std::fs::symlink_metadata(base.join(format!("{c}{ext}"))).is_ok()
-        });
-        fsx::copy_atomic_new(ctx, source, &base.join(format!("{free}{ext}")))?;
+        Ok(())
+    })();
+    (landed, result)
+}
+
+fn copy_under_free_name(ctx: &Context, base: &Path, source: &Path) -> CoreResult<FolderFile> {
+    if !source.is_file() {
+        return Err(CoreError::new(
+            ErrorCode::NotFound,
+            format!("{} is not a file", source.display()),
+        ));
     }
-    folder_list(p, folder)
+    library::hydrate_if_needed(ctx, source)?;
+    let name = folder_name(source);
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_owned(), format!(".{e}")),
+        _ => (name.clone(), String::new()),
+    };
+    let free = crate::naming::first_free(&stem, |c| {
+        std::fs::symlink_metadata(base.join(format!("{c}{ext}"))).is_ok()
+    });
+    let name = format!("{free}{ext}");
+    let target = base.join(&name);
+    fsx::copy_atomic_new(ctx, source, &target)?;
+    let meta = std::fs::metadata(&target).map_err(|e| CoreError::io("reading the copy", &e))?;
+    Ok(folder_file(target, name, &meta))
 }
 
 /// FR-MCP-12 / FR-PRJ-63: `project_id`, when given, must name the open project: another id →
 /// `unknown_id(field: project_id)`. Callers run it under the command's own lock, so a project
-/// switch between the check and the write can't happen. (No open project is `no_project`,
-/// checked first by the caller.)
+/// switch between the check and the write can't happen; a copy that releases the lock stays with
+/// the folder of the project checked here (FR-PRJ-71). (No open project is `no_project`, checked
+/// first by the caller.)
 pub fn check_open_id(p: &OpenProject, project_id: Option<Ulid>) -> CoreResult<()> {
     match project_id {
         Some(id) if id != p.manifest.project_id => Err(not_open_project()),
@@ -1715,7 +1752,7 @@ pub fn not_open_project() -> CoreError {
     CoreError::new(ErrorCode::UnknownId, "that asset project is not open").with_field("project_id")
 }
 
-/// FR-PRJ-61: emitted after `project_folder_add` copied files into `folder`.
+/// FR-PRJ-61: emitted after `project_folder_add` copied at least one file into `folder`.
 pub const EVENT_FOLDER_CHANGED: &str = "project:folder-changed";
 /// FR-PRJ-61: emitted by every command that adds a project to a section.
 pub const EVENT_LIBRARY_CHANGED: &str = "library:changed";
@@ -1728,6 +1765,8 @@ pub fn emit_library_changed(ctx: &Context, kind: Kind) {
     );
 }
 
+#[cfg(test)]
+mod copy_tests;
 #[cfg(test)]
 mod gen_tests;
 #[cfg(test)]
