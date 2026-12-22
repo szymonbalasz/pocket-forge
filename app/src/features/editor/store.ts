@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 
 import type { MaskStatus } from './maskHandoff';
-import type { Size, View } from './view';
+import { fit, type Size, type View } from './view';
 
 export type Tool = 'pan' | 'region' | 'brush' | 'eraser';
 
@@ -79,6 +79,12 @@ export interface PickerState {
 
 export interface EditorState {
   view: View;
+  /** FR-EDT-01: the view is still the one Fit made, so it follows `viewport` and `image`. Every
+   *  other write of `view` (zoom, pan, Actual pixels, Display size) clears it. */
+  fitted: boolean;
+  /** The pointers dragging on the canvas (pan, region, stroke, divider): the view follows once
+   *  they are up. */
+  dragging: readonly number[];
   viewport: Size;
   image: Size | null;
   dpr: number;
@@ -113,6 +119,8 @@ export interface EditorState {
 
 const initial: EditorState = {
   view: { scale: 1, tx: 0, ty: 0 },
+  fitted: true,
+  dragging: [],
   viewport: { w: 0, h: 0 },
   image: null,
   dpr: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
@@ -137,11 +145,21 @@ const initial: EditorState = {
 let state: EditorState = initial;
 const listeners = new Set<() => void>();
 
+/** FR-EDT-01: Fit's view for the present canvas and image. Part of every write, so nobody (a wheel
+ *  event, a render) sees the new canvas size with the old view. */
+function followFit(s: EditorState): EditorState {
+  if (!s.fitted || s.dragging.length || !s.image || s.viewport.w <= 0 || s.viewport.h <= 0)
+    return s;
+  const view = fit(s.image, s.viewport);
+  const { scale, tx, ty } = s.view;
+  return view.scale === scale && view.tx === tx && view.ty === ty ? s : { ...s, view };
+}
+
 export const editorStore = {
   get: (): EditorState => state,
   set(patch: Partial<EditorState> | ((s: EditorState) => Partial<EditorState>)): void {
     const p = typeof patch === 'function' ? patch(state) : patch;
-    state = { ...state, ...p };
+    state = followFit({ ...state, ...(p.view && { fitted: false }), ...p });
     for (const l of listeners) l();
   },
   subscribe(l: () => void): () => void {
@@ -155,6 +173,19 @@ export const editorStore = {
     editorStore.set({ ...initial, dpr: state.dpr, pxPerSquare: state.pxPerSquare, ...kept });
   },
 };
+
+/** FR-EDT-01: a drag on the canvas starts; the view doesn't follow the canvas until it ends. */
+export function dragStarted(pointerId: number): void {
+  editorStore.set((s) => ({
+    dragging: [...s.dragging.filter((id) => id !== pointerId), pointerId],
+  }));
+}
+
+/** The drag ended (pointer up or cancelled, or its element is gone). */
+export function dragEnded(pointerId: number): void {
+  if (!editorStore.get().dragging.includes(pointerId)) return;
+  editorStore.set((s) => ({ dragging: s.dragging.filter((id) => id !== pointerId) }));
+}
 
 export function useEditor<T>(select: (s: EditorState) => T): T {
   return useSyncExternalStore(
