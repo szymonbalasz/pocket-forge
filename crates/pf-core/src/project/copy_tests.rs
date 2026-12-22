@@ -268,6 +268,47 @@ fn fr_prj_71_a_second_copy_waits_and_a_switch_stops_it_too() {
     assert_eq!(folder_changed(&lab).len(), 1);
 }
 
+#[test]
+fn fr_prj_71_quitting_waits_for_the_file_being_copied() {
+    let (lab, gate) = gated_lab("b.png");
+    let files = sources(&lab, &["a.png", "b.png", "c.png"]);
+    std::thread::scope(|s| {
+        let copy = s.spawn(|| add(&lab, &files));
+        gate.wait();
+        let quit = s.spawn(|| (lab.core.finish_copies(HUNG), references(&lab.project_dir)));
+        // The quit has stopped the copy; only then does the held file go on.
+        while !lab.core.copies.stopping() {
+            std::thread::yield_now();
+        }
+        gate.release();
+        let (in_time, left) = quit.join().unwrap();
+        assert!(in_time);
+        assert_eq!(left, ["a.png", "b.png"], "whole files, no temp file");
+        assert_eq!(copy.join().unwrap().unwrap_err().code, ErrorCode::Canceled);
+    });
+    assert!(
+        lab.core.finish_copies(Duration::ZERO),
+        "nothing to wait for"
+    );
+}
+
+#[test]
+fn fr_prj_71_quitting_gives_up_on_a_file_that_takes_too_long() {
+    let (lab, gate) = gated_lab("a.png");
+    let files = sources(&lab, &["a.png"]);
+    std::thread::scope(|s| {
+        let copy = s.spawn(|| add(&lab, &files));
+        gate.wait();
+        // A command that holds the state lock doesn't hold up the quit either.
+        let state = lab.core.state();
+        assert!(!lab.core.finish_copies(Duration::from_millis(20)));
+        drop(state);
+        assert!(!copy.is_finished(), "the file is still being copied");
+        gate.release();
+        copy.join().unwrap().unwrap_err();
+    });
+}
+
 /// BL-54: the files that landed before the failure are announced.
 #[test]
 fn fr_prj_71_a_copy_that_fails_halfway_announces_the_files_that_landed() {

@@ -129,6 +129,12 @@ impl Core {
         self.state.clone()
     }
 
+    /// The app is quitting (FR-PRJ-71): copies into the open project stop after their current
+    /// file, and this waits for that file, at most `within`. False if it wasn't done by then.
+    pub fn finish_copies(&self, within: std::time::Duration) -> bool {
+        self.copies.finish(within)
+    }
+
     /// Validates the input and runs a command.
     pub fn run<C: Command>(&self, input: C::Input) -> CoreResult<C::Output> {
         let result = input.validate().and_then(|()| C::run(self, input));

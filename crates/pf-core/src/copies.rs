@@ -8,7 +8,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::Duration;
 
 use crate::core::State;
 use crate::error::{CoreError, CoreResult, ErrorCode};
@@ -21,6 +22,8 @@ pub struct Copies {
     /// Held by the copy that runs: a second one waits for it.
     turn: Mutex<()>,
     running: Mutex<Vec<Arc<Entry>>>,
+    /// Notified when a copy ends.
+    ended: Condvar,
 }
 
 #[derive(Debug)]
@@ -49,11 +52,22 @@ impl Copies {
     }
 
     /// The open project is being closed or replaced: its copies stop after their current file.
-    /// Call it under the state lock, once the close goes ahead.
+    /// A close or an open calls it under the state lock, once it goes ahead.
     pub(crate) fn stop_all(&self) {
         for e in self.entries().iter() {
             e.stop.store(true, Ordering::SeqCst);
         }
+    }
+
+    /// Quitting: stops every copy and waits until they have ended, at most `within`. False if one
+    /// still runs then. Never takes the state lock, so a busy command can't hold up the quit.
+    pub(crate) fn finish(&self, within: Duration) -> bool {
+        self.stop_all();
+        let (left, _) = self
+            .ended
+            .wait_timeout_while(self.entries(), within, |r| !r.is_empty())
+            .unwrap_or_else(|e| e.into_inner());
+        left.is_empty()
     }
 
     /// `busy` while files are copied into the project in `dir`, open or closed (a rename or a
@@ -70,6 +84,12 @@ impl Copies {
             ));
         }
         Ok(())
+    }
+
+    /// True once every copy was told to stop.
+    #[cfg(test)]
+    pub(crate) fn stopping(&self) -> bool {
+        self.entries().iter().all(|e| e.stop.load(Ordering::SeqCst))
     }
 
     /// Copies that run or wait.
@@ -123,5 +143,6 @@ impl Drop for RunningCopy<'_> {
         self.copies
             .entries()
             .retain(|e| !Arc::ptr_eq(e, &self.entry));
+        self.copies.ended.notify_all();
     }
 }
