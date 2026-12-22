@@ -22,7 +22,6 @@ import {
   type ProjectSnapshot,
   type PromptRetryBadges,
   type ProviderMode,
-  type Spend,
 } from '../../api';
 import { isFolderMovedError, projectStore, type CloseGuard } from '../../store/project';
 import { reportJobRequested } from '../../shared/jobsRequested';
@@ -36,7 +35,12 @@ import {
   type Values,
 } from '../../shared/spend/controls';
 import { errorText, uiErrorFrom, type UiError } from '../../shared/spend/errors';
-import { EstimateDebouncer } from '../../shared/spend/estimate';
+import {
+  createSpendFlow,
+  NO_ESTIMATE,
+  type EstimateState,
+  type SpendState,
+} from '../../shared/spend/flow';
 import { createLatest } from '../../shared/spend/latest';
 import {
   referencesBlocker,
@@ -50,9 +54,7 @@ import {
 import { refreshJobs } from '../region-edit';
 import { clampGrid, clampLongSide, longSideLimits, sizeFor, sizeKey, type GenResult } from './size';
 
-export type EstimateStatus = 'idle' | 'waiting' | 'loading' | 'ready' | 'error';
-
-export interface GenState {
+export interface GenState extends SpendState {
   projectId: string | null;
   kind: ProjectKind;
   readOnly: string | null;
@@ -89,17 +91,7 @@ export interface GenState {
   /** `structure/` images, sorted by name; null until listed. */
   sketches: FolderFile[] | null;
   sketchError: UiError | null;
-  estimate: {
-    status: EstimateStatus;
-    result: GenEstimate | null;
-    error: UiError | null;
-    signature: string | null;
-  };
-  spend: Spend | null;
-  confirmOpen: boolean;
-  confirmError: UiError | null;
-  submitting: boolean;
-  submitError: UiError | null;
+  estimate: EstimateState<GenEstimate>;
   /** One line under the tab's head (Retry filled it, a submit went through). */
   info: string | null;
   /** FR-GEN-09: the newest generate result on an aspect model (its ratio and real size). */
@@ -139,7 +131,7 @@ const initial: GenState = {
   sketchFlag: null,
   sketches: null,
   sketchError: null,
-  estimate: { status: 'idle', result: null, error: null, signature: null },
+  estimate: NO_ESTIMATE,
   spend: null,
   confirmOpen: false,
   confirmError: null,
@@ -166,9 +158,33 @@ const uiError = uiErrorFrom((e) => e instanceof ApiError);
 const latest = createLatest();
 const { next: nextToken, isCurrent } = latest;
 
-const debouncer = new EstimateDebouncer((sig) => void runEstimate(sig));
+const flow = createSpendFlow<GenState, GenJobDraft>({
+  get: () => state,
+  set,
+  latest,
+  uiError,
+  signature: () => signatureOf(state),
+  draft: () => currentDraft(state),
+  estimate: (draft) => api.gen.estimate(draft),
+  // As it was before the flow was shared (#78): the dialog hides without its estimate and shows
+  // again with the next one.
+  confirmFollowsEstimate: false,
+  noteFailure: noteFolderMoved,
+  referenceUnavailable,
+});
+const { schedule } = flow;
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
 let unsubscribe: (() => void) | null = null;
+
+function noteFolderMoved(e: unknown): void {
+  if (isFolderMovedError(e)) projectStore.noteFolderMoved();
+}
+
+/** A file to send is gone: a reference or the sketch. */
+function referenceUnavailable(): void {
+  refreshReferences('gen');
+  void loadSketches();
+}
 
 // ── Derived ──────────────────────────────────────────────────────────────────────────────────
 
@@ -264,42 +280,6 @@ function signatureOf(s: GenState): string | null {
     .map((c) => `${c.name}=${JSON.stringify(controls[c.name] ?? null)}`);
   const sketch = sketchCostly(s) ? (s.sketch ?? '') : '';
   return `${s.modelId}|${key}|${costly.join(',')}|refs:${referencesCostKey('gen')}|sketch:${sketch}`;
-}
-
-function schedule(): void {
-  const sig = signatureOf(state);
-  if (sig === debouncer.signature && sig !== null) return;
-  debouncer.update(sig);
-  set({
-    estimate:
-      sig === null
-        ? { status: 'idle', result: null, error: null, signature: null }
-        : { status: 'waiting', result: null, error: null, signature: sig },
-  });
-}
-
-async function runEstimate(sig: string): Promise<void> {
-  const draft = currentDraft(state);
-  if (!draft) return;
-  const t = nextToken('estimate');
-  set({ estimate: { status: 'loading', result: null, error: null, signature: sig } });
-  try {
-    const result = await api.gen.estimate(draft);
-    if (!isCurrent('estimate', t) || debouncer.signature !== sig) return;
-    set({
-      estimate: { status: 'ready', result, error: null, signature: sig },
-      spend: { spend: result.spend, cap: result.cap, threshold: result.threshold },
-    });
-  } catch (e) {
-    if (!isCurrent('estimate', t)) return;
-    if (isFolderMovedError(e)) projectStore.noteFolderMoved();
-    const error = uiError(e);
-    set({ estimate: { status: 'error', result: null, error, signature: sig } });
-    if (error.code === 'reference_unavailable') {
-      refreshReferences('gen');
-      void loadSketches();
-    }
-  }
 }
 
 function putDraft(): Promise<void> {
@@ -624,7 +604,7 @@ export const gen = {
   detach(): void {
     unsubscribe?.();
     unsubscribe = null;
-    debouncer.reset();
+    flow.resetEstimate();
     // As RGN: an edit still waiting for its save goes with the project (never into another).
     if (draftTimer) clearTimeout(draftTimer);
     draftTimer = null;
@@ -638,7 +618,7 @@ export const gen = {
   setVisible(visible: boolean): void {
     if (visible === state.visible) return;
     set({ visible });
-    if (!visible) debouncer.reset();
+    if (!visible) flow.resetEstimate();
     schedule();
   },
 
@@ -762,7 +742,7 @@ export const gen = {
         if (uiError(e).code !== 'estimate_stale') throw e;
         const fresh = await api.gen.estimate(draft);
         set({
-          estimate: { status: 'ready', result: fresh, error: null, signature: debouncer.signature },
+          estimate: { status: 'ready', result: fresh, error: null, signature: flow.signature() },
           spend: { spend: fresh.spend, cap: fresh.cap, threshold: fresh.threshold },
         });
         if (!withinConfirmed(fresh, plan)) {
@@ -799,12 +779,9 @@ export const gen = {
         return;
       }
       set({ submitting: false, confirmOpen: false, submitError: err });
-      if (isFolderMovedError(e)) projectStore.noteFolderMoved();
-      if (err.code === 'estimate_stale') debouncer.force();
-      if (err.code === 'reference_unavailable') {
-        refreshReferences('gen');
-        void loadSketches();
-      }
+      noteFolderMoved(e);
+      if (err.code === 'estimate_stale') flow.forceEstimate();
+      if (err.code === 'reference_unavailable') referenceUnavailable();
       void refreshJobs();
     }
   },
@@ -831,7 +808,7 @@ export const gen = {
         submitError: null,
         info: 'The tab is filled from the job. Check it, then generate.',
       });
-      debouncer.reset();
+      flow.resetEstimate();
       restoreReferences(d.references, 'gen'); // FR-REF-26 flags (REF resolves them)
       if (d.model_id) await selectModel(d.model_id, d.controls);
       if (state.projectId === pid) saveDraftSoon();

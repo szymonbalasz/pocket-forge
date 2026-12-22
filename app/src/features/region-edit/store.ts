@@ -26,7 +26,6 @@ import {
   type PromptRetryBadges,
   type RgnIteration,
   type RgnPreview,
-  type Spend,
 } from '../../api';
 import { generateTab, NEW_IMAGE_TAB, REGION_TAB } from '../../shared/generateTabs';
 import { reportJobRequested } from '../../shared/jobsRequested';
@@ -41,7 +40,12 @@ import {
   type Values,
 } from '../../shared/spend/controls';
 import { errorText, uiErrorFrom, type UiError } from '../../shared/spend/errors';
-import { EstimateDebouncer } from '../../shared/spend/estimate';
+import {
+  createSpendFlow,
+  NO_ESTIMATE,
+  type EstimateState,
+  type SpendState,
+} from '../../shared/spend/flow';
 import { createLatest } from '../../shared/spend/latest';
 import {
   folderMoved,
@@ -81,9 +85,7 @@ export interface LiveJob {
   startedAt: number;
 }
 
-export type EstimateStatus = 'idle' | 'waiting' | 'loading' | 'ready' | 'error';
-
-export interface RgnState {
+export interface RgnState extends SpendState {
   projectId: string | null;
   readOnly: string | null;
   provider: { configured: boolean; connectivity: Connectivity; mode?: ProviderMode } | null;
@@ -118,17 +120,7 @@ export interface RgnState {
   promptRetry: PromptRetryBadges | null;
   fit: RegionFit | null;
   fitError: UiError | null;
-  estimate: {
-    status: EstimateStatus;
-    result: JobEstimate | null;
-    error: UiError | null;
-    signature: string | null;
-  };
-  spend: Spend | null;
-  confirmOpen: boolean;
-  confirmError: UiError | null;
-  submitting: boolean;
-  submitError: UiError | null;
+  estimate: EstimateState<JobEstimate>;
   iterations: RgnIteration[];
   selectedJobId: string | null;
   live: Record<string, LiveJob>;
@@ -188,7 +180,7 @@ const initial: RgnState = {
   promptRetry: null,
   fit: null,
   fitError: null,
-  estimate: { status: 'idle', result: null, error: null, signature: null },
+  estimate: NO_ESTIMATE,
   spend: null,
   confirmOpen: false,
   confirmError: null,
@@ -228,7 +220,21 @@ const uiError = uiErrorFrom((e) => e instanceof ApiError);
 const latest = createLatest();
 const { next: nextToken, isCurrent } = latest;
 
-const debouncer = new EstimateDebouncer((sig) => void runEstimate(sig));
+const flow = createSpendFlow<RgnState, JobDraft>({
+  get: () => state,
+  set,
+  latest,
+  uiError,
+  signature: () => signatureOf(state),
+  draft: () => currentDraft(state),
+  estimate: (draft) => api.region.estimate(state.projectId!, draft),
+  // The confirm showed the estimate that is gone now (offline, a reference changed…); it closes
+  // rather than coming back by itself with another cost.
+  confirmFollowsEstimate: true,
+  noteFailure: noteFolderMoved,
+  referenceUnavailable: () => refreshReferences(),
+});
+const { schedule } = flow;
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
 let previewTimer: ReturnType<typeof setTimeout> | null = null;
 let probeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -239,6 +245,11 @@ const thumbsInFlight = new Set<string>();
 let editorInner: RectPx | null = null;
 /** EDT's restored region was taken for this attach (`editorRegion`); later changes are edits. */
 let regionTaken = false;
+
+/** §11: a call that failed because the project folder was moved blocks Generate (walk L2). */
+function noteFolderMoved(e: unknown): void {
+  if (isFolderMovedError(e)) projectStore.noteFolderMoved();
+}
 
 const sameRect = (a: RectPx | null, b: RectPx | null) =>
   a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
@@ -351,43 +362,6 @@ function signatureOf(s: RgnState): string | null {
   const sig = costSignature(s.modelId, { w: s.fit.sent_w, h: s.fit.sent_h }, s.caps, controls);
   // FR-RGN-42: ticks in cost-affecting reference slots re-estimate too.
   return `${sig}|refs:${referencesCostKey()}`;
-}
-
-/** FR-RGN-12: re-checks the cost signature; a change re-estimates after 500 ms. */
-function schedule(): void {
-  const sig = signatureOf(state);
-  if (sig === debouncer.signature && sig !== null) return;
-  debouncer.update(sig);
-  set((s) => ({
-    estimate:
-      sig === null
-        ? { status: 'idle', result: null, error: null, signature: null }
-        : { status: 'waiting', result: null, error: null, signature: sig },
-    // FR-RGN-14: the confirm showed the estimate that is gone now (offline, a reference
-    // changed…); it closes rather than coming back by itself with another cost.
-    ...(s.confirmOpen && !s.submitting ? { confirmOpen: false, confirmError: null } : {}),
-  }));
-}
-
-async function runEstimate(sig: string): Promise<void> {
-  const draft = currentDraft(state);
-  if (!draft) return;
-  const t = nextToken('estimate');
-  set({ estimate: { status: 'loading', result: null, error: null, signature: sig } });
-  try {
-    const result = await api.region.estimate(state.projectId!, draft);
-    if (!isCurrent('estimate', t) || debouncer.signature !== sig) return;
-    set({
-      estimate: { status: 'ready', result, error: null, signature: sig },
-      spend: { spend: result.spend, cap: result.cap, threshold: result.threshold },
-    });
-  } catch (e) {
-    if (!isCurrent('estimate', t)) return;
-    if (isFolderMovedError(e)) projectStore.noteFolderMoved(); // blocks Generate (L2)
-    const error = uiError(e);
-    set({ estimate: { status: 'error', result: null, error, signature: sig } });
-    if (error.code === 'reference_unavailable') refreshReferences(); // FR-REF-21
-  }
 }
 
 /** Writes the panel's draft now. `mask_id` absent keeps the draft's mask (EDT owns it, R55);
@@ -645,7 +619,7 @@ function takeMask(maskId: string | null): void {
   if (maskId === state.maskId) return;
   const failed = state.estimate.status === 'error';
   set({ maskId });
-  if (failed) debouncer.reset();
+  if (failed) flow.resetEstimate();
   schedule();
 }
 
@@ -1215,7 +1189,7 @@ export const rgn = {
   detach(): void {
     unsubscribe?.();
     unsubscribe = null;
-    debouncer.reset();
+    flow.resetEstimate();
     if (draftTimer) clearTimeout(draftTimer);
     if (previewTimer) clearTimeout(previewTimer);
     if (probeTimer) clearTimeout(probeTimer);
@@ -1319,7 +1293,7 @@ export const rgn = {
    *  without this the error stays until a cost-affecting input changes. */
   retryEstimate(): void {
     if (state.estimate.status !== 'error') return;
-    debouncer.reset();
+    flow.resetEstimate();
     schedule();
   },
 
@@ -1368,7 +1342,7 @@ export const rgn = {
         if (uiError(e).code !== 'estimate_stale') throw e;
         const fresh = await api.region.estimate(state.projectId!, sent);
         set({
-          estimate: { status: 'ready', result: fresh, error: null, signature: debouncer.signature },
+          estimate: { status: 'ready', result: fresh, error: null, signature: flow.signature() },
           spend: { spend: fresh.spend, cap: fresh.cap, threshold: fresh.threshold },
         });
         if (!withinConfirmed(fresh, plan)) {
@@ -1414,8 +1388,8 @@ export const rgn = {
         return;
       }
       set({ submitting: false, confirmOpen: false, submitError: err });
-      if (isFolderMovedError(e)) projectStore.noteFolderMoved(); // blocks Generate (L2)
-      if (err.code === 'estimate_stale') debouncer.force();
+      noteFolderMoved(e);
+      if (err.code === 'estimate_stale') flow.forceEstimate();
       // FR-REF-21: a ticked reference is gone; the block shows which, and the next edit or
       // resolve re-estimates.
       if (err.code === 'reference_unavailable') refreshReferences();
@@ -1482,7 +1456,7 @@ export const rgn = {
           text: 'The panel is filled from the job. Check it, then submit.',
         },
       });
-      debouncer.reset();
+      flow.resetEstimate();
       // FR-RGN-44: the job's references, with changed / missing flags (REF resets its block).
       restoreReferences(d.references ?? null);
       await selectModel(d.model_id, d.controls);
