@@ -11,10 +11,12 @@ use sha2::{Digest, Sha256};
 use crate::context::{Context, FaultPoint};
 use crate::error::{CoreError, CoreResult, is_locked};
 
-/// Marker every temp file name contains. Files with it are deleted on open (FR-PRJ-20).
+/// Marker every temp file name contains. Files with it are deleted on open (FR-PRJ-20;
+/// in some folders only stale ones, [`STALE_TEMP_FILE_AGE`]).
 pub const TEMP_MARKER: &str = ".pf-tmp-";
 
-/// A `.*.pf-tmp-*` file younger than this may be a running export's (FR-EXP-17): sweeps keep it.
+/// A `.*.pf-tmp-*` file younger than this may be a running export's (FR-EXP-17) or a chat
+/// thread save's (FR-PRJ-20, #78): the sweeps of `exports/` and `.pforge/chat/` keep it.
 pub const STALE_TEMP_FILE_AGE: Duration = Duration::from_secs(3600);
 
 /// How long a locked file is retried before `locked` (FR-PRJ-21).
@@ -310,8 +312,8 @@ pub fn is_stale_temp_file(
             .is_some_and(|age| age >= max_age)
 }
 
-/// Deletes [`is_stale_temp_file`] files in `dir` and its subfolders (BL-32: PRJ's open-time
-/// sweep of `exports/` keeps a fresh temp, as EXP's own sweep does). Returns how many.
+/// Deletes [`is_stale_temp_file`] files in `dir` and its subfolders (BL-32, #78: PRJ's
+/// open-time sweep of `exports/` and `.pforge/chat/` keeps a fresh temp). Returns how many.
 pub fn remove_stale_temp_files(dir: &Path, max_age: Duration) -> usize {
     let now = std::time::SystemTime::now();
     let mut removed = 0;
