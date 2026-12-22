@@ -53,7 +53,7 @@ import {
   isOffline,
   missing,
   MODEL_GONE,
-  touchedValues,
+  remember,
   type ModelState,
 } from '../../shared/spend/models';
 import { refreshProviderStatus } from '../provider';
@@ -558,6 +558,7 @@ export const gen = {
       kind: project.kind,
       readOnly: project.read_only,
       modelId: d?.model_id ?? null,
+      ...remember(d?.controls),
       prompt: d?.typed_prompt ?? '',
       promptHelpers: d?.prompt_helpers ?? null,
       promptRetry: null,
@@ -571,7 +572,7 @@ export const gen = {
       refreshProvider(),
       loadSpend(),
       loadSketches(),
-      loadModels(d?.controls ?? null),
+      loadModels(),
       loadLastResult(),
     ]);
   },
@@ -607,11 +608,10 @@ export const gen = {
   },
 
   pickModel(id: string): Promise<void> {
-    const keep = touchedValues(state);
     // Walk-gen L4: notices were about the previous model; this one's come with its evaluation.
     set({ notices: [] });
     saveDraftSoon();
-    return selectModel(id, keep);
+    return selectModel(id);
   },
 
   setValue: models.setValue,
@@ -704,12 +704,13 @@ export const gen = {
         size: d.size ? sizeFor(state.kind, d.size) : state.size,
         sketch: d.structure?.file ?? null,
         sketchFlag: flag ? { changed_since: flag.changed_since, missing: flag.missing } : null,
+        ...(d.model_id ? remember(d.controls, state.values) : {}),
         submitError: null,
         info: 'The tab is filled from the job. Check it, then generate.',
       });
       flow.resetEstimate();
       restoreReferences(d.references, 'gen'); // FR-REF-26 flags (REF resolves them)
-      if (d.model_id) await selectModel(d.model_id, d.controls);
+      if (d.model_id) await selectModel(d.model_id);
       if (state.projectId === pid) saveDraftSoon();
     } catch (e) {
       if (state.projectId !== pid) return;

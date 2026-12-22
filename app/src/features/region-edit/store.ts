@@ -51,7 +51,7 @@ import {
   isOffline,
   missing,
   MODEL_GONE,
-  touchedValues,
+  remember,
   type ModelState,
 } from '../../shared/spend/models';
 import {
@@ -586,10 +586,11 @@ function applyRestoredDraft(d: ProjectSnapshot['draft'], why: 'restore' | 'kept'
     blendInstruction: d?.blend_instruction !== false,
     promptHelpers: d?.prompt_helpers ?? null,
     promptRetry: null,
+    ...remember(d?.controls, state.values),
   });
   const model = d?.model_id ?? state.modelId;
   let loaded = Promise.resolve();
-  if (model) loaded = selectModel(model, d?.controls ?? null);
+  if (model) loaded = selectModel(model);
   else schedule();
   if (why === 'restore')
     void loaded.then(() => (isCurrent('restore', t) ? keepLiveRegion(d, t) : undefined));
@@ -1112,6 +1113,7 @@ export const rgn = {
       margin: region?.margin ?? DEFAULT_MARGIN,
       maskId: d?.mask_id ?? null,
       modelId: d?.model_id ?? null,
+      ...remember(d?.controls),
       layers: project.layers,
       headRevision: project.head_revision,
     });
@@ -1121,7 +1123,7 @@ export const rgn = {
       loadSpend(),
       refreshIterations(),
       refreshProject(),
-      loadModels(d?.controls ?? null),
+      loadModels(),
       loadBlendText(),
     ]);
   },
@@ -1178,9 +1180,8 @@ export const rgn = {
   },
 
   pickModel(id: string): Promise<void> {
-    const keep = touchedValues(state);
     saveDraftSoon();
-    return selectModel(id, keep);
+    return selectModel(id);
   },
 
   setValue: models.setValue,
@@ -1286,6 +1287,7 @@ export const rgn = {
         margin: d.region.margin,
         inner: d.region.inner,
         maskId: d.mask_id,
+        ...remember(d.controls, state.values),
         submitError: null,
         trackerNotice: {
           kind: 'info',
@@ -1295,7 +1297,7 @@ export const rgn = {
       flow.resetEstimate();
       // FR-RGN-44: the job's references, with changed / missing flags (REF resets its block).
       restoreReferences(d.references ?? null);
-      await selectModel(d.model_id, d.controls);
+      await selectModel(d.model_id);
       if (state.projectId === pid) saveDraftSoon();
     } catch (e) {
       if (state.projectId !== pid) return;

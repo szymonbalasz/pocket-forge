@@ -117,7 +117,7 @@ test('FR-GEN-20 §7 provider:status-changed back online reloads the models at on
   expect(isOffline(gen.get())).toBe(false);
 });
 
-test('FR-GEN-19 §7 a first list slower than the probe keeps the saved controls', async () => {
+test('FR-GEN-19 §7 a first list slower than the probe isn’t asked over again, and keeps the saved controls', async () => {
   const saved = { model_id: 'fake-gen-wh', controls: { num_samples: 3 }, typed_prompt: 'crypt' };
   const p = await openOffline('models', saved);
   await waitFor(() => expect(gen.get().modelsError).not.toBeNull());
@@ -134,7 +134,9 @@ test('FR-GEN-19 §7 a first list slower than the probe keeps the saved controls'
   generateTab.openNextWith('new-image');
   await act(() => projectStore.open(PROJECT_DIR));
   await waitFor(() => expect(isOffline(gen.get())).toBe(true));
+  const asked = lists().length;
   await pass(PROVIDER_PROBE_MS * 1.5);
+  expect(lists()).toHaveLength(asked);
   p.online();
   await act(async () => answer());
   await waitFor(() => expect(gen.get().caps).not.toBeNull());

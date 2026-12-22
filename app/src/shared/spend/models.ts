@@ -54,9 +54,6 @@ const needsProbe = (s: ModelState): boolean =>
   s.provider?.configured !== false &&
   (isOffline(s) || !!s.modelsError || !!s.capsError || (!s.modelsLoading && !s.models.length));
 
-/** The control values to keep as a model loads: saved ones, or read when its controls arrive. */
-type Remembered = Values | null | (() => Values);
-
 /** Required controls without a value, by name; the prompt is `prompt`. */
 export const missing = (
   s: Pick<ModelState, 'caps' | 'evaluation' | 'values' | 'prompt'>,
@@ -65,6 +62,17 @@ export const missing = (
 /** The control values the DM set, to keep across a model change. */
 export const touchedValues = (s: Pick<ModelState, 'values' | 'touched'>): Values =>
   Object.fromEntries(s.touched.map((n) => [n, s.values[n]]));
+
+/** Saved control values (a draft's, a job's; null = none) as the state holds them from the start:
+ *  the model's controls take them when they arrive, however late, and until then the draft is
+ *  saved with them (FR-RGN-11, FR-GEN-19). `shown`: the values on screen meanwhile. */
+export const remember = (
+  saved: Values | null | undefined,
+  shown: Values = {},
+): Pick<ModelState, 'values' | 'touched'> => ({
+  values: { ...shown, ...saved },
+  touched: Object.keys(saved ?? {}),
+});
 
 /** Why submit is disabled once the tab's own reasons are gone: a required control, then the
  *  estimate; null = enabled. */
@@ -118,8 +126,9 @@ export interface ModelFlow {
   providerChanged(): Promise<void>;
   /** The project was let go: no more probes. */
   stopProbe(): void;
-  loadModels(remembered: Remembered): Promise<void>;
-  selectModel(wanted: string, remembered: Remembered): Promise<void>;
+  loadModels(): Promise<void>;
+  /** The controls set in the state stay with the model (`remember` puts saved ones there). */
+  selectModel(wanted: string): Promise<void>;
   setValue(name: string, value: unknown): void;
   setSeedMode(mode: 'random' | 'pinned'): void;
   setSeed(seed: number | null): void;
@@ -157,18 +166,15 @@ export function createModelFlow<S extends ModelState>(host: ModelHost<S>): Model
   async function probe(): Promise<void> {
     const s = host.get();
     if (!needsProbe(s)) return;
-    // A slow load still runs, maybe the first one with the draft's controls: never over it.
+    // A slow load still runs: asking again would drop its answer, maybe every time.
     if (s.modelsLoading || s.capsLoading) return probeSoon();
-    await reloadModels();
+    await loadModels();
     if (host.get().projectId !== s.projectId) return;
     await refreshProvider();
     if (!needsProbe(host.get())) host.recovered();
   }
 
-  /** The controls the DM set stay, also one set while the reload runs. */
-  const reloadModels = () => loadModels(() => touchedValues(host.get()));
-
-  async function loadModels(remembered: Remembered): Promise<void> {
+  async function loadModels(): Promise<void> {
     // A late answer belongs to the project (and load) that asked: never into another one's tab,
     // where it would select a model with the wrong remembered controls (FR-GEN-19).
     const pid = host.get().projectId;
@@ -181,8 +187,8 @@ export function createModelFlow<S extends ModelState>(host: ModelHost<S>): Model
       set({ models, modelsStale: stale, modelsLoading: false });
       // A saved model the list no longer offers falls back in `selectModel`.
       const id = (models.length ? host.get().modelId : null) ?? models[0]?.id ?? null;
-      if (id) await selectModel(id, remembered);
-      else set({ modelId: null, caps: null, evaluation: null }, host.cleared);
+      if (id) await selectModel(id);
+      else set({ modelId: null, caps: null, evaluation: null, ...remember(null) }, host.cleared);
     } catch (e) {
       if (late()) return;
       set({ modelsLoading: false, modelsError: host.uiError(e) });
@@ -191,21 +197,31 @@ export function createModelFlow<S extends ModelState>(host: ModelHost<S>): Model
     probeSoon();
   }
 
-  async function selectModel(wanted: string, remembered: Remembered): Promise<void> {
+  async function selectModel(wanted: string): Promise<void> {
     // A remembered model the list no longer offers (e.g. removed from the overlay) falls back to
     // the first offered model, with a notice (FR-RGN-11, FR-GEN-19).
-    const { models } = host.get();
+    const { models, values: shown } = host.get();
     const gone = models.length > 0 && !models.some((m) => m.id === wanted);
     const id = gone ? models[0]!.id : wanted;
     if (gone) host.modelGone?.();
     const t = latest.next('caps');
-    set({ modelId: id, capsLoading: true, capsError: null, evaluation: null }, host.cleared);
+    latest.next('evaluate'); // one still running is about the values and controls before
+    set(
+      {
+        modelId: id,
+        capsLoading: true,
+        capsError: null,
+        evaluation: null,
+        // The gone model's controls don't carry over to another model.
+        ...(gone ? remember(null, shown) : {}),
+      },
+      host.cleared,
+    );
     try {
       const caps = await host.getCapabilities(id);
       if (!latest.isCurrent('caps', t)) return;
-      // The gone model's remembered values don't carry over to another model.
-      const kept = typeof remembered === 'function' ? remembered() : remembered;
-      const { values, touched } = withRemembered(caps, gone ? null : kept);
+      // Read now, so a control set while this ran is kept.
+      const { values, touched } = withRemembered(caps, touchedValues(host.get()));
       const more = host.loaded(caps, { values, touched }, gone);
       set({ caps, capsLoading: false, values, touched }, more);
       await Promise.all([evaluate(), host.refit()]);
@@ -249,7 +265,7 @@ export function createModelFlow<S extends ModelState>(host: ModelHost<S>): Model
     async providerChanged() {
       await refreshProvider();
       const s = host.get();
-      if (s.provider?.connectivity !== 'offline' && needsProbe(s)) void reloadModels();
+      if (s.provider?.connectivity !== 'offline' && needsProbe(s)) void loadModels();
     },
     stopProbe() {
       if (probeTimer) clearTimeout(probeTimer);
