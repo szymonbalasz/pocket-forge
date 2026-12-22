@@ -1,422 +1,131 @@
+# TEMPORARY (BL-78): measurements only. Reverted before the report.
 name: CI
 
 on:
-  # Every branch push runs CI: branches are merged locally once green (#28).
   push:
-    branches: ['**']
-  # PRs from forks only (same-repo branches are already covered by push).
-  pull_request:
+    branches: [fix/ci-windows]
 
 concurrency:
-  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  # On main every commit gets its own group and is never cancelled: a later docs-only push
-  # would otherwise skip the tests a cancelled or replaced run owed.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 env:
-  CARGO_TERM_COLOR: always
+  CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: 0
-  # Fail fast if a real provider call is ever attempted (AGENTS §3.7).
   PF_PROVIDER: fake
 
-# Jobs run in parallel; keep them balanced (AGENTS §5). Rebalance when one runs > 2× the median.
-# Rust caches: only main saves them. A branch can read main's, but nobody can read a branch's, and
-# GitHub keeps 10 GB per repository, so branch copies would push main's out.
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  # Docs-only pushes skip the build and test jobs (hygiene always runs).
-  changes:
-    name: Changes (docs-only?)
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      code: ${{ steps.diff.outputs.code }}
-      # FR-UPD-14 (OQ-UPD-08): the release job or its script changed: dry-run it on the branch.
-      release: ${{ steps.diff.outputs.release }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: diff
-        env:
-          BEFORE: ${{ github.event.before }}
-          REF: ${{ github.ref_name }}
-        run: |
-          if [ "$REF" = "main" ] && [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -q '^0*$'; then
-            base="$BEFORE"
-          else
-            base=$(git merge-base origin/main HEAD)
-          fi
-          files=$(git diff --name-only "$base" HEAD || echo "unknown")
-          echo "$files"
-          if [ -z "$files" ] || echo "$files" | grep -qvE '^docs/|\.md$'; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "code=false" >> "$GITHUB_OUTPUT"
-          fi
-          if echo "$files" | grep -qE '^(\.github/workflows/ci\.yml|scripts/release-mac(\.test)?\.mjs)$'; then
-            echo "release=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "release=false" >> "$GITHUB_OUTPUT"
-          fi
-
-  hygiene:
-    name: Hygiene (public repo, rustfmt, crate direction)
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - run: bash scripts/check-hygiene.sh
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: rustup show active-toolchain || rustup toolchain install
-      - run: cargo fmt --all --check
-      - run: node scripts/check-crate-deps.mjs
-      # FR-MCP-50: the mcp:call script against a stand-in bridge.
-      - run: node --test scripts/mcp-call.test.mjs
-      # FR-UPD-14–19, 23–26: the release job's logic (version, skip, checks, latest.json, publish
-      # guard) and the promote and withdraw rules.
-      - run: node --test scripts/release-mac.test.mjs
-      # BL-61: the walkthrough runner, and walk.yml's copy of the docs-only rule above.
-      - run: node --test scripts/walk/walk.test.mjs
-
-  rust:
-    name: Rust ${{ matrix.crate }} (clippy + tests)
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  core:
+    name: core ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        crate: [pf-core, pf-imaging, pf-provider, pf-chat, pf-mcp]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.crate }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy -p ${{ matrix.crate }} --all-targets --locked -- -D warnings
-      - run: cargo clippy -p ${{ matrix.crate }} --all-targets --release --locked -- -D warnings
-      - run: cargo test -p ${{ matrix.crate }} --locked
-
-  ui:
-    name: UI (tsc, ESLint, Prettier, Vitest)
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec tsc --noEmit
-        working-directory: app
-      - run: pnpm exec eslint --max-warnings 0 .
-        working-directory: app
-      - run: pnpm exec prettier --check .
-        working-directory: app
-      - run: pnpm exec vitest run
-        working-directory: app
-
-  e2e:
-    name: E2E (Playwright, mocked core)
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-        working-directory: app
-      # One retry (playwright.config.ts); a pass on retry is reported as flaky below.
-      - run: pnpm exec playwright test
-        working-directory: app
-      - name: Report flaky tests
-        if: always()
-        run: node scripts/report-flaky.mjs app/test-results/results.json
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-report
-          path: app/playwright-report/
-          retention-days: 7
-
-  # The app crate needs WebView2/Tauri, so it is linted and built on Windows. Split in two
-  # parallel jobs: clippy (check artifacts) and test + build + smoke (full artifacts) share nothing.
-  windows-clippy:
-    name: Windows app clippy
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: windows-clippy
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Frontend build (tauri::generate_context! embeds it)
-        run: pnpm exec vite build
-        working-directory: app
-      - run: cargo clippy -p pocket-forge --all-targets --locked -- -D warnings
-
-  windows:
-    name: Windows app tests, Tauri build + smoke
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: windows
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Tauri build (debug, no installer; builds the frontend first)
-        run: pnpm exec tauri build --debug --no-bundle
-        working-directory: app
-      - name: Smoke (launch, UI reaches the core, exit)
-        run: node scripts/tauri-smoke.mjs --no-build
-      - run: cargo test -p pocket-forge --locked
-      - name: pf-provider OS credential store test (Windows only, FR-PRV-06)
-        run: cargo test -p pf-provider --locked fr_prv_06
-      - name: pf-chat tests on Windows (Job Object, process tree; R89)
-        run: cargo test -p pf-chat --locked
-
-  # pf-core on Windows (BL-46): its cfg(windows) tests and Windows file-handle behaviour (a folder
-  # rename or delete with a file still open). No Tauri, so no frontend build.
-  windows-core:
-    name: Windows pf-core tests
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: windows-core
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test -p pf-core --locked
-
-  # macOS (owner's dev machine), three parallel jobs (GitHub runs at most five macOS jobs at once):
-  # clippy, the app (build + smoke + tests) and the crates' tests. Tests cover the crates with macOS
-  # branches: the app (WKWebView, pf-tiles:// scheme), pf-core (case folding, data dir) and
-  # pf-provider (the real Keychain round trip, FR-PRV-06); the rest is OS-neutral or Linux-tested.
-  macos-clippy:
-    name: macOS app clippy
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: macos-clippy
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Frontend build (tauri::generate_context! embeds it)
-        run: pnpm exec vite build
-        working-directory: app
-      - run: cargo clippy -p pocket-forge --all-targets --locked -- -D warnings
-
-  macos:
-    name: macOS app build + smoke, app tests
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 30
+        include:
+          - { name: base, debug: '2', linker: link.exe }
+          - { name: lines, debug: line-tables-only, linker: link.exe }
+          - { name: none, debug: '0', linker: link.exe }
+          - { name: lines-lld, debug: line-tables-only, linker: rust-lld.exe }
     env:
-      # `tauri build` sets this to bundle.macOS.minimumSystemVersion (default 10.13). Every cargo
-      # step here needs the same value: with another one, cargo rebuilds each crate with C code and
-      # everything above it (ring, objc2, tauri), about 3 min a step, even on a full cache hit.
-      MACOSX_DEPLOYMENT_TARGET: '10.13'
+      CARGO_PROFILE_DEV_DEBUG: ${{ matrix.debug }}
     steps:
       - uses: actions/checkout@v4
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: macos-app
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Linker
+        if: matrix.linker != 'link.exe'
+        run: echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=${{ matrix.linker }}" >> "$GITHUB_ENV"
+      - name: Machine
+        shell: pwsh
+        run: |
+          "TEMP=$env:TEMP RUNNER_TEMP=$env:RUNNER_TEMP cpus=$env:NUMBER_OF_PROCESSORS"
+          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
+          (Get-MpPreference).ExclusionPath
+          Get-PSDrive -PSProvider FileSystem | Format-Table
+      - name: Cold build
+        run: cargo test -p pf-core --locked --no-run
+      - name: Warm build
+        run: |
+          cargo clean -p pf-core -p pf-imaging -p pf-provider -p pf-chat
+          du -sm target | sed 's/^/DEPS MB /'
+          time cargo test -p pf-core --locked --no-run
+          ls -la target/debug/deps/pf_core-*
+      - name: Tests, TEMP as it is
+        run: cargo test -p pf-core --locked --lib 2>&1 | tail -3
+      - name: Tests, TEMP on D
+        run: |
+          export TMP="$RUNNER_TEMP" TEMP="$RUNNER_TEMP"
+          cargo test -p pf-core --locked --lib 2>&1 | tail -3
+      - name: Tests, TEMP on D, 8 threads
+        run: |
+          export TMP="$RUNNER_TEMP" TEMP="$RUNNER_TEMP" RUST_TEST_THREADS=8
+          cargo test -p pf-core --locked --lib 2>&1 | tail -3
+      - name: Per-test times
+        run: |
+          export TMP="$RUNNER_TEMP" TEMP="$RUNNER_TEMP" RUSTC_BOOTSTRAP=1
+          exe=$(ls target/debug/deps/pf_core-*.exe | head -1)
+          cd crates/pf-core && "../../$exe" -Zunstable-options --report-time 2>&1 | grep -E '<[0-9.]+s>' | sed -E 's/^test (.*) \.\.\. .*<([0-9.]+)s>.*/\2 \1/' | sort -rn > "$RUNNER_TEMP/t.txt" || true
+          head -40 "$RUNNER_TEMP/t.txt"; awk '{s+=$1} END {print "SUM", s, NR}' "$RUNNER_TEMP/t.txt"
+      - name: Where rustc spends its time
+        if: matrix.name == 'base' || matrix.name == 'lines-lld'
+        run: |
+          export RUSTC_BOOTSTRAP=1
+          cargo rustc -p pf-core --locked --profile test --lib -- -Ztime-passes 2>&1 | grep -E 'time: +[0-9]+\.[0-9]+; ' | sort -t: -k2 -rn | awk '{ if ($2+0 > 0.8) print }' | head -40
+
+  app:
+    name: app ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: base, debug: '2', linker: link.exe }
+          - { name: lines, debug: line-tables-only, linker: link.exe }
+          - { name: none, debug: '0', linker: link.exe }
+          - { name: lines-lld, debug: line-tables-only, linker: rust-lld.exe }
+    env:
+      CARGO_PROFILE_DEV_DEBUG: ${{ matrix.debug }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Linker
+        if: matrix.linker != 'link.exe'
+        run: echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=${{ matrix.linker }}" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Tauri build (debug, no bundle; builds the frontend first)
-        run: pnpm exec tauri build --debug --no-bundle
-        working-directory: app
-      - name: Smoke (launch, UI reaches the core, exit)
-        run: node scripts/tauri-smoke.mjs --no-build
-      - run: cargo test -p pocket-forge --locked
-
-  macos-core:
-    name: macOS pf-core + pf-provider tests
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: macos-core
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Tests (pf-core, pf-provider incl. the Keychain round trip)
-        run: cargo test -p pf-core -p pf-provider --locked
-
-  # FR-UPD-14–20 (ADR 0006, ADR 0007): on a push to main, once every test job is green, publish
-  # the macOS app as a held version: a GitHub pre-release, which the in-app updater
-  # (releases/latest/download/latest.json) skips until promote-release.yml promotes it.
-  # A branch push that changes this job or scripts/release-mac.mjs runs it as a dry run: build,
-  # sign and check, never publish (OQ-UPD-08). Docs-only pushes skip the test jobs, so this is
-  # skipped too (FR-UPD-15). The logic lives in scripts/release-mac.mjs (tested in hygiene).
-  release-mac:
-    name: macOS release (in-app updates)
-    needs: [changes, hygiene, rust, ui, e2e, windows-clippy, windows, windows-core, macos-clippy, macos, macos-core]
-    if: >-
-      github.event_name == 'push' && needs.changes.outputs.code == 'true' &&
-      (github.ref == 'refs/heads/main' || needs.changes.outputs.release == 'true')
-    runs-on: macos-latest # arm64
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    # One publish at a time, never cancelled; a dry run has its own group, so it never displaces
-    # a pending publish.
-    concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && 'release-mac' || format('release-mac-dry-{0}', github.ref) }}
-      cancel-in-progress: false
-    env:
-      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      PF_BUILD_COMMIT: ${{ github.sha }}
-      BUNDLE: target/release/bundle/macos
-    steps:
-      - uses: actions/checkout@v4
-      # FR-UPD-16: 0.1.<run number>, computed once; it is the bundle version and PF_BUILD_VERSION.
-      - name: Version
-        run: echo "PF_BUILD_VERSION=$(node scripts/release-mac.mjs version '${{ github.run_number }}')" >> "$GITHUB_ENV"
-      # FR-UPD-17: publish only a version greater than every published one, held or promoted; a dry
-      # run always builds.
-      - name: Newer than every published version?
-        id: head
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Cold build
         run: |
-          gh release list --limit 1000 --json tagName,isDraft,isPrerelease,isLatest > "$RUNNER_TEMP/releases.json"
-          newer=$(node scripts/release-mac.mjs newer "$PF_BUILD_VERSION" "$RUNNER_TEMP/releases.json")
-          if [ "$PUBLISH" = "true" ] && [ "$newer" != "true" ]; then
-            echo "build=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Rust toolchain (rust-toolchain.toml)
-        if: steps.head.outputs.build == 'true'
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        if: steps.head.outputs.build == 'true'
-        with:
-          key: release-mac
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: pnpm/action-setup@v4
-        if: steps.head.outputs.build == 'true'
-      - uses: actions/setup-node@v4
-        if: steps.head.outputs.build == 'true'
-        with:
-          node-version: 24
-          cache: pnpm
-      - if: steps.head.outputs.build == 'true'
-        run: pnpm install --frozen-lockfile
-      # Release build. The bundler seals the .app ad hoc ("-") before it packs the .app.tar.gz and
-      # minisigns the archive (the version goes into the trusted comment). The endpoint comes from
-      # this repository (#73); nothing below is committed (FR-UPD-13). The signing key is set only
-      # here (FR-UPD-20).
-      - name: Tauri build (release, app bundle + updater archive)
-        if: steps.head.outputs.build == 'true'
-        working-directory: app
-        env:
-          PF_UPDATE_ENDPOINT: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          (cd app && pnpm exec tauri build --debug --no-bundle)
+          cargo test -p pocket-forge -p pf-provider -p pf-chat --locked --no-run
+      - name: Warm tauri build
         run: |
-          pnpm exec tauri build --bundles app --config "{\"version\":\"$PF_BUILD_VERSION\",\"bundle\":{\"active\":true,\"createUpdaterArtifacts\":true,\"macOS\":{\"signingIdentity\":\"-\"}}}"
-      # FR-UPD-18: nothing is published unless the archived app is sealed, the signature carries
-      # the version, and the binary isn't a walk build.
-      - name: Checks before publishing
-        if: steps.head.outputs.build == 'true'
+          cargo clean -p pocket-forge -p pf-mcp -p pf-core -p pf-imaging -p pf-provider -p pf-chat
+          du -sm target | sed 's/^/DEPS MB /'
+          tar --zstd -cf "$RUNNER_TEMP/t.tzst" target && ls -la "$RUNNER_TEMP/t.tzst"
+          cd app && time pnpm exec tauri build --debug --no-bundle
+      - name: Smoke
+        run: time node scripts/tauri-smoke.mjs --no-build
+      - name: App tests
+        run: time cargo test -p pocket-forge --locked
+      - name: pf-provider
+        run: time cargo test -p pf-provider --locked fr_prv_06
+      - name: pf-chat
+        run: time cargo test -p pf-chat --locked
+      - name: Timings
+        if: matrix.name == 'base' || matrix.name == 'lines-lld'
         run: |
-          x="$RUNNER_TEMP/extract"
-          rm -rf "$x" && mkdir -p "$x"
-          tar -xzf "$BUNDLE/Pocket Forge.app.tar.gz" -C "$x"
-          codesign --verify --deep --strict -v "$x/Pocket Forge.app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$x/Pocket Forge.app/Contents/Info.plist")" = "$PF_BUILD_VERSION"
-          node scripts/release-mac.mjs check-sig "$BUNDLE/Pocket Forge.app.tar.gz.sig" "$PF_BUILD_VERSION"
-          node scripts/release-mac.mjs check-marker "$x/Pocket Forge.app/Contents/MacOS/"*
-      # FR-UPD-19: a draft first, all three assets checked, then published as a pre-release and
-      # never marked latest; a leftover draft with this tag (a rerun) is deleted first.
-      - name: Publish release (archive, signature, latest.json)
-        if: steps.head.outputs.build == 'true' && env.PUBLISH == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          node scripts/release-mac.mjs guard-publish
-          tag="v$PF_BUILD_VERSION"
-          asset="Pocket-Forge_${PF_BUILD_VERSION}_aarch64.app.tar.gz"
-          cp "$BUNDLE/Pocket Forge.app.tar.gz" "$asset"
-          cp "$BUNDLE/Pocket Forge.app.tar.gz.sig" "$asset.sig"
-          notes=$(node scripts/release-mac.mjs notes "$(git log -1 --format=%h)" "$(git log -1 --format=%s)")
-          node scripts/release-mac.mjs latest-json "$PF_BUILD_VERSION" "$asset.sig" \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset" "$notes" > latest.json
-          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)" = "true" ]; then
-            gh release delete "$tag" --yes
-          fi
-          gh release create "$tag" "$asset" "$asset.sig" latest.json --draft --prerelease \
-            --target "$GITHUB_SHA" --title "Pocket Forge $PF_BUILD_VERSION" --notes "$notes"
-          gh release view "$tag" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets.txt"
-          node scripts/release-mac.mjs check-assets "$PF_BUILD_VERSION" "$RUNNER_TEMP/assets.txt"
-          gh release edit "$tag" --draft=false --prerelease --latest=false
+          cargo clean -p pocket-forge -p pf-mcp -p pf-core -p pf-imaging -p pf-provider -p pf-chat
+          cargo build -p pocket-forge --timings --locked
+          grep -oE '"name": ?"[^"]*"|"duration": ?[0-9.]+|"rmeta_time": ?[0-9.]+|"target": ?"[^"]*"|"start": ?[0-9.]+' target/cargo-timings/cargo-timing.html | paste - - - - - | head -20
