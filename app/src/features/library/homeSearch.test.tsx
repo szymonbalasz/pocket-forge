@@ -242,18 +242,22 @@ test('FR-PRJ-70 a burst of thumbnail updates re-lists at once and then once more
     },
   });
   const before = listings('maps'); // new handlers start a new call list
-  for (let i = 1; i <= 10; i++) {
-    version = i;
-    act(() => core.emit('project:thumb-updated', { project_id: 'x' }));
-    await pause(5);
-    if (i === 1) expect(listings('maps')).toBe(before + 1);
-  }
+  const landed = () => core.emit('project:thumb-updated', { project_id: 'x' });
+  version = 1;
+  act(landed);
+  await pause(5);
+  expect(listings('maps')).toBe(before + 1);
+  // The other nine land together, while the first one's 250 ms still run.
+  version = 10;
+  act(() => {
+    for (let i = 2; i <= 10; i++) landed();
+  });
   const thumb = () => screen.getAllByTestId('prj-home-card-thumb')[0]!.getAttribute('src');
   await waitFor(() => expect(thumb()).toMatch(/v10\.png$/));
   await pause(300);
   expect(listings('maps')).toBe(before + 2);
   // The burst is over: the next update lists at once again.
-  act(() => core.emit('project:thumb-updated', { project_id: 'x' }));
+  act(landed);
   await pause(5);
   expect(listings('maps')).toBe(before + 3);
 });
