@@ -116,7 +116,7 @@ scripts/             dev and CI scripts: check, env:init, dev, tauri:smoke, hygi
 
 | Command | Does |
 |---|---|
-| `corepack pnpm check` | typecheck + lint + Vitest + `cargo clippy` + targeted `cargo test` for changed crates |
+| `corepack pnpm check` | hygiene (new files too) + typecheck + lint + Vitest + `cargo clippy` + targeted `cargo test` for changed crates |
 | `cargo test -p <crate>` | Rust tests for one crate |
 | `corepack pnpm test` | Vitest (UI units) |
 | `corepack pnpm e2e <spec>` | Playwright on the UI with mocked core commands (KQ-33) |
