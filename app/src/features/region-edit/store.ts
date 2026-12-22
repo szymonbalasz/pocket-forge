@@ -30,15 +30,7 @@ import {
 import { generateTab, NEW_IMAGE_TAB, REGION_TAB } from '../../shared/generateTabs';
 import { reportJobRequested } from '../../shared/jobsRequested';
 import type { ConfirmPlan } from '../../shared/spend/confirm';
-import {
-  costSignature,
-  evaluateInput,
-  missingRequired,
-  fromEvaluation,
-  withRemembered,
-  sentValues,
-  type Values,
-} from '../../shared/spend/controls';
+import { costSignature, sentValues } from '../../shared/spend/controls';
 import { errorText, uiErrorFrom, type UiError } from '../../shared/spend/errors';
 import {
   createSpendFlow,
@@ -48,6 +40,15 @@ import {
   type SpendState,
 } from '../../shared/spend/flow';
 import { createLatest } from '../../shared/spend/latest';
+import {
+  createModelFlow,
+  estimateBlocker,
+  isOffline,
+  missing,
+  MODEL_GONE,
+  touchedValues,
+  type ModelState,
+} from '../../shared/spend/models';
 import {
   folderMoved,
   isFolderMovedError,
@@ -86,25 +87,12 @@ export interface LiveJob {
   startedAt: number;
 }
 
-export interface RgnState extends SpendState {
-  projectId: string | null;
+export interface RgnState extends SpendState, ModelState {
   readOnly: string | null;
   provider: { configured: boolean; connectivity: Connectivity; mode?: ProviderMode } | null;
   models: ModelSummary[];
-  modelsStale: boolean;
-  modelsLoading: boolean;
-  modelsError: UiError | null;
-  modelId: string | null;
   caps: Capabilities | null;
-  capsLoading: boolean;
-  capsError: UiError | null;
-  values: Values;
-  touched: string[];
   evaluation: ControlState[] | null;
-  notices: string[];
-  prompt: string;
-  seedMode: 'random' | 'pinned';
-  seed: number | null;
   margin: number;
   /** The region's inner rect: EDT's (R18), or a retried job's until the region changes. */
   inner: RectPx | null;
@@ -269,6 +257,24 @@ const flow: SpendFlow = createSpendFlow<RgnState, JobDraft>({
   submitFailed: () => void refreshIterations(),
 });
 const { schedule, loadSpend } = flow;
+
+const models = createModelFlow<RgnState>({
+  get: () => state,
+  set,
+  latest,
+  uiError,
+  schedule,
+  saveDraftSoon,
+  listModels: () => api.provider.listModels('edit_masked'),
+  getCapabilities: (id) => api.provider.getCapabilities(id),
+  evaluateControls: (id, values) => api.region.evaluateControls(id, values),
+  refit,
+  listSettled: probeSoon,
+  // A loaded model starts its notices anew.
+  loaded: (_caps, _restored, gone) => ({ notices: gone ? [MODEL_GONE] : [] }),
+  capsFailed: probeSoon,
+});
+const { loadModels, selectModel } = models;
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
 let previewTimer: ReturnType<typeof setTimeout> | null = null;
 let probeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -290,9 +296,7 @@ const sameRect = (a: RectPx | null, b: RectPx | null) =>
 
 // ── Derived ──────────────────────────────────────────────────────────────────────────────────
 
-/** Offline: PRV returned cached models (§7 *offline*), or the provider says so. */
-export const isOffline = (s: RgnState): boolean =>
-  s.modelsStale || s.provider?.connectivity === 'offline';
+export { isOffline, missing };
 
 /** Walk D7: one unit label for every amount in the panel: the estimate's, else the newest job's,
  *  else the provider's (the fake reports "fake", Scenario "CU"). */
@@ -306,9 +310,6 @@ export function costUnit(s: RgnState): string {
 
 export const activeJobId = (s: RgnState): string | null =>
   orderRows(s.iterations).find((r) => isActive(r.state))?.job_id ?? null;
-
-export const missing = (s: RgnState): string[] =>
-  s.caps ? missingRequired(s.caps, s.evaluation, s.values, s.prompt) : [];
 
 /** Owner 2026-11-08: the hint while the region has no painted mask (`rgn-panel-mask-hint`). */
 export const MASK_HINT = 'Paint a mask inside the region to choose what changes.';
@@ -345,13 +346,7 @@ export function submitBlocker(s: RgnState): string | null {
   if (!s.maskId) return 'Saving the mask…';
   const refs = referencesBlocker(); // FR-REF-18: a slot under its min
   if (refs) return refs;
-  const m = missing(s);
-  if (m.length) return `Required: ${m.join(', ')}.`;
-  if (s.estimate.status === 'error' && s.estimate.error)
-    return errorText(s.estimate.error.code, s.estimate.error.message);
-  if (s.estimate.status !== 'ready' || !s.estimate.result) return 'Waiting for the estimate…';
-  if (s.submitting) return 'Submitting…';
-  return null;
+  return estimateBlocker(s);
 }
 
 /** FR-PRM-23/24: what the Region edit tab publishes for the prompt chat: the estimate's draft,
@@ -487,8 +482,7 @@ async function probe(): Promise<void> {
   if (!needsProbe(state)) void refreshProviderStatus();
 }
 
-const reloadModels = () =>
-  loadModels(Object.fromEntries(state.touched.map((n) => [n, state.values[n]])));
+const reloadModels = () => loadModels(touchedValues(state));
 
 /** #55: the instruction this project appends (shown in the final-prompt preview). */
 async function loadBlendText(): Promise<void> {
@@ -688,54 +682,6 @@ async function refreshIterations(): Promise<void> {
   } catch {
     // `no_project` or a transient error: the next event retries.
   }
-}
-
-async function loadModels(remembered: Values | null): Promise<void> {
-  // A late list of the previous project (or an older load) must not select a model with its
-  // remembered controls in this one (the RGN twin of GEN's FR-GEN-19 guard).
-  const pid = state.projectId;
-  const t = nextToken('models');
-  const stale = () => !isCurrent('models', t) || state.projectId !== pid;
-  set({ modelsLoading: true, modelsError: null });
-  try {
-    const { models, stale: cached } = await api.provider.listModels('edit_masked');
-    if (stale()) return;
-    set({ models, modelsStale: cached, modelsLoading: false });
-    // A saved model the list no longer offers falls back in `selectModel` (FR-RGN-11).
-    const id = (models.length ? state.modelId : null) ?? models[0]?.id ?? null;
-    if (id) await selectModel(id, remembered);
-    else set({ modelId: null, caps: null, evaluation: null });
-  } catch (e) {
-    if (stale()) return;
-    set({ modelsLoading: false, modelsError: uiError(e) });
-  }
-  probeSoon();
-}
-
-async function evaluate(): Promise<void> {
-  const s = state;
-  if (!s.caps || !s.modelId) return;
-  const t = nextToken('evaluate');
-  try {
-    const r = await api.region.evaluateControls(
-      s.modelId,
-      evaluateInput(s.caps, s.values, s.prompt, s.seedMode === 'pinned' ? s.seed : null),
-    );
-    // The core resets and re-evaluates itself (FR-RGN-33); one call is enough.
-    const { values, touched, notices } = fromEvaluation(s.caps, s.values, s.touched, r);
-    const evaluation = r.controls;
-    if (!isCurrent('evaluate', t) || state.modelId !== s.modelId) return;
-    set((cur) => ({
-      evaluation,
-      values,
-      touched,
-      notices: notices.length ? [...cur.notices, ...notices] : cur.notices,
-    }));
-  } catch (e) {
-    if (!isCurrent('evaluate', t)) return;
-    set({ capsError: uiError(e) });
-  }
-  schedule();
 }
 
 async function refit(): Promise<void> {
@@ -1128,32 +1074,6 @@ function subscribe(): void {
   };
 }
 
-/** FR-RGN-11: a remembered model (draft, restored job) that the loaded list no longer offers. */
-const MODEL_GONE = 'The saved model isn’t available; the first one is selected.';
-
-async function selectModel(wanted: string, remembered: Values | null): Promise<void> {
-  // A remembered model the list no longer offers (e.g. removed from the overlay) falls back
-  // to the first offered model, with a notice (FR-RGN-11).
-  const gone = state.models.length > 0 && !state.models.some((m) => m.id === wanted);
-  const id = gone ? state.models[0]!.id : wanted;
-  const t = nextToken('caps');
-  set({ modelId: id, capsLoading: true, capsError: null, evaluation: null });
-  try {
-    const caps = await api.provider.getCapabilities(id);
-    if (!isCurrent('caps', t)) return;
-    // The gone model's remembered values don't carry over to another model.
-    const r = withRemembered(caps, gone ? null : remembered);
-    const notices = gone ? [MODEL_GONE, ...r.notices] : r.notices;
-    set({ caps, capsLoading: false, values: r.values, touched: r.touched, notices });
-    await Promise.all([evaluate(), refit()]);
-  } catch (e) {
-    if (!isCurrent('caps', t)) return;
-    set({ caps: null, capsLoading: false, capsError: uiError(e) });
-    schedule();
-    probeSoon();
-  }
-}
-
 // ── Actions ──────────────────────────────────────────────────────────────────────────────────
 
 export const rgn = {
@@ -1256,20 +1176,12 @@ export const rgn = {
   },
 
   pickModel(id: string): Promise<void> {
-    const keep = Object.fromEntries(state.touched.map((n) => [n, state.values[n]]));
+    const keep = touchedValues(state);
     saveDraftSoon();
     return selectModel(id, keep);
   },
 
-  setValue(name: string, value: unknown): void {
-    set((s) => ({
-      values: { ...s.values, [name]: value },
-      touched: s.touched.includes(name) ? s.touched : [...s.touched, name],
-    }));
-    saveDraftSoon();
-    schedule();
-    void evaluate();
-  },
+  setValue: models.setValue,
 
   /** #55: the "Blend with surroundings" toggle (saved in the draft). */
   setBlendInstruction(on: boolean): void {
@@ -1299,15 +1211,8 @@ export const rgn = {
     schedule();
   },
 
-  setSeedMode(mode: 'random' | 'pinned'): void {
-    set((s) => ({ seedMode: mode, seed: mode === 'pinned' ? (s.seed ?? 0) : s.seed }));
-    saveDraftSoon();
-  },
-
-  setSeed(seed: number | null): void {
-    set({ seed });
-    saveDraftSoon();
-  },
+  setSeedMode: models.setSeedMode,
+  setSeed: models.setSeed,
 
   setMargin(margin: number): void {
     set({ margin: Math.max(0, Math.min(512, Math.round(margin))) });

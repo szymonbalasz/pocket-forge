@@ -185,17 +185,19 @@ export function sentValues(
   return out;
 }
 
-/** FR-RGN-12: the inputs that change the cost: model, sent size, cost-affecting controls. */
+/** FR-RGN-12, FR-GEN-20: the inputs that change the cost: model, sent size (GEN: or its key, for
+ *  a ratio), cost-affecting controls. */
 export function costSignature(
   modelId: string,
-  sent: { w: number; h: number },
+  sent: { w: number; h: number } | string,
   caps: ModelControls,
   sentControls: Values,
 ): string {
   const costly = caps.controls
     .filter((c) => c.cost_affecting)
     .map((c) => `${c.name}=${JSON.stringify(sentControls[c.name] ?? null)}`);
-  return `${modelId}|${sent.w}x${sent.h}|${costly.join(',')}`;
+  const size = typeof sent === 'string' ? sent : `${sent.w}x${sent.h}`;
+  return `${modelId}|${size}|${costly.join(',')}`;
 }
 
 /** Snaps a numeric value to the control's step from its min (Appendix A "step snapping"). */
