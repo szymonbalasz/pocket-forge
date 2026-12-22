@@ -24,7 +24,7 @@ At most 5 worker sessions at once. Workers are interactive Claude Code sessions 
 | 1 | What the save fix, the shared spend flow and the review turned up: BL-75, BL-76, BL-80 | `fix/generate-followups` | merged (R167) |
 | 2 | Shorter Windows CI jobs, yanked crates: BL-78, part of BL-77 | `fix/ci-windows` | merged (R168) |
 | 2 | A walk for choosing and changing the library folder: BL-79 | `build/walk-library` | merged, after three green runs in a row |
-| 3 gate | Transparent project Export (needs an ADR 0004 change) | `build/alpha-export` | built and walked in the real app; being checked once more with the canvas fix (BL-83). The merge waits for the owner (D1) |
+| 3 gate | Transparent project Export (needs an ADR 0004 change) | `build/alpha-export` | built; CI and three walkthrough runs green with the canvas fix (BL-83) merged in. The merge waits for the owner (D1) |
 | 2 | A reopened project shows its image whole and centred: BL-83, found by the walks | `fix/canvas-fit` | merged (R169) |
 | 3 gate | Token and item presets: spec | `spec/token-item-presets` | merged, in review; the build waits for the owner (D2) |
 | — | Docs cleanup, gate doc with the 2026-11-10 owner questions | `main` | orchestrator |
