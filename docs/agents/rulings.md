@@ -174,3 +174,5 @@ Every ruling the orchestrator made, in one list. **Append only:** a later ruling
 - **R161:** Mac wording: the specs keep the name "Open in Explorer"; only the label changes, to "Show in Finder" on macOS (FR-PRJ-59). Cmd+Return does what Ctrl+Enter does in the prompt chat and the brief.
 - **R162:** only `main` saves the Rust caches in CI. Branches read `main`'s copies, nobody can read a branch's, and GitHub keeps 10 GB per repository. Measured on `main`: the macOS app job went from 624 s to 152 s, and macOS clippy from 510 s to 72 s.
 - **R163:** watch CI with `--interval 60` ([AGENTS](../../AGENTS.md) §5). `gh run watch` asks every 3 s by default, and a few sessions together used up GitHub's hourly API limit on 2026-12-22.
+- **R164:** saving (FR-PRJ-19, 23): a second save waits for the first, and a save or an accept pressed while the project closes or switches does nothing. A pick and a drop on Working will write what waits first too, as an accept does (BL-76).
+- **R165:** the shared spend flow keeps today's behaviour. The six differences it turned up go against the specs, so they are fixed as bugs in a branch of their own (BL-75), not inside the refactor.
