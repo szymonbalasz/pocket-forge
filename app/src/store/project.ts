@@ -68,6 +68,19 @@ export type LeaveReason = 'close' | 'rename' | 'delete';
  *  false to hold the close and later call `proceed` (once) or `cancel`. */
 export type CloseGuard = (proceed: () => void, cancel: () => void, why: LeaveReason) => boolean;
 const closeGuards = new Set<CloseGuard>();
+/** Writes what a feature still holds back (a debounced draft, the last mask), without asking
+ *  anything: null if nothing waits, else the write; it rejects with the error if it failed.
+ *  A save runs these first (FR-PRJ-19, 23), and the feature's close guard uses the same one. */
+export type Flush = () => Promise<void> | null;
+const flushes = new Set<Flush>();
+/** Bumped when the open project starts to close, switch or be deleted: what waited for a flush
+ *  compares it, since `project` changes only once the core answered. */
+let visit = 0;
+/** Closes, switches and deletes the core hasn't answered yet: no save starts meanwhile, since the
+ *  core could run it in the next project. */
+let leaving = 0;
+/** The save that runs, and the visit it belongs to: the next one waits for it. */
+let savingNow: { visit: number; done: Promise<void> } | null = null;
 /** Told the folder and the id of the open project that was just deleted, before home shows
  *  (FR-PRJ-57). The id is what identifies it: a path kept from before a rename is out of date. */
 export type DeletedListener = (projectDir: string, projectId: string) => void;
@@ -148,6 +161,28 @@ function settled(p: ProjectSnapshot): SaveStatus {
 export function spoolDroppedMessage(op: string, code: string): string {
   const what = op === 'add_candidates' ? 'Results of a job' : 'A job status update';
   return `${what} waiting to be saved couldn’t be applied and was discarded (${code.replace(/_/g, ' ')}).`;
+}
+
+/** The save segment for a save that failed. */
+function failedSave(e: unknown): SaveStatus {
+  const err = errorOf(e);
+  return err.code === 'conflict'
+    ? { kind: 'conflict' }
+    : { kind: 'failed', ...err, code: saveCode(e), retrying: false };
+}
+
+/** Runs every feature's flush: null if nothing waits. Rejects with the first error once all of
+ *  them ended, and the save segment shows it (another flush's commit may have set it to Saved). */
+function writeWaiting(): Promise<void> | null {
+  const writes = [...flushes].map((f) => f()).filter((w) => w !== null);
+  if (!writes.length) return null;
+  const at = visit;
+  return Promise.allSettled(writes).then((ended) => {
+    const failed = ended.find((r) => r.status === 'rejected');
+    if (!failed) return;
+    if (state.project && visit === at) set({ save: failedSave(failed.reason) });
+    throw failed.reason;
+  });
 }
 
 function bump(): void {
@@ -251,8 +286,21 @@ function listen(): void {
   );
 }
 
+/** Runs what ends the open project's visit (close, switch, delete). */
+async function leave<T>(run: () => Promise<T>): Promise<T> {
+  visit++;
+  leaving++;
+  try {
+    return await run();
+  } finally {
+    leaving--;
+  }
+}
+
 /** `open` once the guards allowed it. */
-async function openNow(path: string): Promise<boolean> {
+const openNow = (path: string): Promise<boolean> => leave(() => openPath(path));
+
+async function openPath(path: string): Promise<boolean> {
   set({ busy: true, error: null, opening: path });
   try {
     if (state.project) {
@@ -307,7 +355,9 @@ async function resync(): Promise<void> {
 }
 
 /** `close` once the guards allowed it. */
-async function closeNow(force: boolean): Promise<void> {
+const closeNow = (force: boolean): Promise<void> => leave(() => closeOpen(force));
+
+async function closeOpen(force: boolean): Promise<void> {
   try {
     await api.project.close(force);
   } catch (e) {
@@ -319,6 +369,42 @@ async function closeNow(force: boolean): Promise<void> {
     }
   }
   set({ project: null, save: initial.save, error: null, trashNotice: null });
+  bump();
+}
+
+/** `save` once the save before it ended; `at` is the visit it was asked in. */
+async function saveNow(label: string | undefined, at: number): Promise<void> {
+  if (!state.project || visit !== at) return;
+  const before = state.save;
+  const saving: SaveStatus = { kind: 'saving' };
+  // The project is closing or another one is open: no revision, and nothing to show. If that
+  // close was refused, the segment doesn't stay on Saving….
+  const left = (): boolean => {
+    if (visit === at) return false;
+    if (state.save === saving) set({ save: before });
+    return true;
+  };
+  set({ save: saving });
+  try {
+    const writing = writeWaiting();
+    if (writing) {
+      await writing;
+      if (left()) return;
+      set({ save: saving }); // the flush's own commit said Saved
+    }
+    const rev = await api.project.saveRevision(label);
+    const project = await api.project.get();
+    if (left()) return;
+    set({ project: project ?? state.project, save: { kind: 'saved', at: rev.created_at } });
+  } catch (e) {
+    if (left() || !state.project) return; // closed meanwhile: nothing to show it on
+    set({
+      save:
+        errorOf(e).code === 'unchanged'
+          ? { kind: 'unchanged', at: savedAt(state.project) }
+          : failedSave(e),
+    });
+  }
   bump();
 }
 
@@ -351,6 +437,21 @@ export const projectStore = {
   addCloseGuard(guard: CloseGuard): () => void {
     closeGuards.add(guard);
     return () => closeGuards.delete(guard);
+  },
+
+  /** Registers a feature's flush (see `Flush`); returns its removal. */
+  addFlush(flush: Flush): () => void {
+    flushes.add(flush);
+    return () => flushes.delete(flush);
+  },
+
+  /** Writes what is waiting before an action that makes a revision (accept, re-tune). Rejects if
+   *  a write failed; false if the project closed or switched meanwhile. Either way: no revision. */
+  async flush(): Promise<boolean> {
+    const at = visit;
+    if (leaving) return false;
+    await writeWaiting();
+    return visit === at;
   },
 
   /** Opens a project folder (FR-PRJ-14). Closing the open one asks the close guards first. */
@@ -406,7 +507,7 @@ export const projectStore = {
     if (!p) return null;
     if (!(await guardsAllow('delete')) || state.project?.project_id !== p.project_id) return null;
     try {
-      await api.project.delete(p.project_dir);
+      await leave(() => api.project.delete(p.project_dir));
     } catch (e) {
       await resync();
       return errorOf(e);
@@ -472,28 +573,20 @@ export const projectStore = {
     );
   },
 
-  /** Ctrl+S: a `save` revision if anything changed since the head (FR-PRJ-23). */
-  async save(label?: string): Promise<void> {
-    if (!state.project) return;
-    set({ save: { kind: 'saving' } });
-    try {
-      const rev = await api.project.saveRevision(label);
-      const project = await api.project.get();
-      set({ project: project ?? state.project, save: { kind: 'saved', at: rev.created_at } });
-    } catch (e) {
-      if (!state.project) return; // closed meanwhile: nothing to show it on
-      const err = errorOf(e);
-      const at = savedAt(state.project);
-      set({
-        save:
-          err.code === 'unchanged'
-            ? { kind: 'unchanged', at }
-            : err.code === 'conflict'
-              ? { kind: 'conflict' }
-              : { kind: 'failed', ...err, code: saveCode(e), retrying: false },
-      });
-    }
-    bump();
+  /** Ctrl+S and History's Save: a `save` revision if anything changed since the head
+   *  (FR-PRJ-23). What the panels still hold back is written first (FR-PRJ-19); if that fails
+   *  there is no revision. A second save waits for the first, so an edit typed in between is
+   *  saved too. */
+  save(label?: string): Promise<void> {
+    if (leaving) return Promise.resolve();
+    const at = visit;
+    const done =
+      savingNow?.visit === at ? savingNow.done.then(() => saveNow(label, at)) : saveNow(label, at);
+    const mine = { visit: at, done };
+    savingNow = mine;
+    return done.finally(() => {
+      if (savingNow === mine) savingNow = null;
+    });
   },
 
   /** Restores a revision as a new `restore` revision (FR-PRJ-23, 43). */

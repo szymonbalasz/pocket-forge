@@ -35,6 +35,7 @@ import {
   isFolderMovedError,
   projectStore,
   type CloseGuard,
+  type Flush,
 } from '../../store/project';
 import { refreshProviderStatus } from '../provider';
 import {
@@ -408,9 +409,12 @@ async function runEstimate(sig: string): Promise<void> {
 function putDraft(mask?: { mask_id: string | null }): Promise<void> {
   const s = state;
   if (!s.projectId || s.readOnly) return Promise.resolve();
-  // A failed write shows in the save segment (walk D3); the next change saves again.
-  return api.project
-    .putDraft({
+  // A failed write shows in the save segment (walk D3); the next change or save writes again.
+  const send = async () => {
+    // It may have waited for an older write, and the command names no project: never into another.
+    if (state.projectId !== s.projectId || projectStore.get().project?.project_id !== s.projectId)
+      return;
+    await api.project.putDraft({
       final_prompt: s.prompt,
       model_id: s.modelId,
       controls: Object.fromEntries(s.touched.map((n) => [n, s.values[n]])),
@@ -421,35 +425,52 @@ function putDraft(mask?: { mask_id: string | null }): Promise<void> {
       prompt_helpers: s.promptHelpers, // FR-PRM-05
       // No region, no mask (FR-EDT-20): the draft must not keep the removed region's mask.
       ...(mask ?? (s.inner ? {} : { mask_id: null })),
+    });
+  };
+  // The core runs commands side by side, so an older write lands first.
+  const write = (draftWrite ? draftWrite.catch(() => undefined).then(send) : send())
+    .catch((e) => {
+      if (draftWrite === write && state.projectId === s.projectId) draftFailed = true;
+      projectStore.draftSaveFailed(e);
+      throw e;
     })
-    .then(() => undefined)
-    .catch((e) => projectStore.draftSaveFailed(e));
+    .finally(() => {
+      if (draftWrite === write) draftWrite = null;
+    });
+  draftWrite = write;
+  draftFailed = false;
+  return write;
 }
+/** The newest draft write, until it lands. */
+let draftWrite: Promise<void> | null = null;
+/** It failed, and nothing was typed since: the next save writes the draft again. */
+let draftFailed = false;
+
+/** FR-PRJ-19: writes the draft now if an edit waits or its last write failed, else joins the
+ *  write that runs; null if there is neither. */
+const flushDraft: Flush = () => {
+  if (!draftTimer && !draftFailed) return draftWrite;
+  if (draftTimer) clearTimeout(draftTimer);
+  draftTimer = null;
+  return putDraft();
+};
 
 /** FR-PRJ-19 "…and on close" (R97): a save still waiting is written before the project closes
- *  or another one opens (PRJ's close guard); a failed write still lets it close. */
+ *  or another one opens (PRJ's close guard); a failed write still lets it close. A second close
+ *  while it runs (R109: ← Home after the window X) waits for it too. */
 const flushOnClose: CloseGuard = (proceed) => {
-  if (draftTimer) {
-    clearTimeout(draftTimer);
-    draftTimer = null;
-    const p = putDraft().finally(() => {
-      if (closeFlush === p) closeFlush = null;
-    });
-    closeFlush = p;
-  }
-  // R109: a second close while that write runs (← Home after the window X) waits for it too.
-  if (!closeFlush) return true;
-  void closeFlush.then(proceed);
+  if (!draftTimer && !draftWrite) return true;
+  void flushDraft()
+    ?.catch(() => undefined)
+    .then(proceed);
   return false;
 };
-/** The write `flushOnClose` started, until it lands. */
-let closeFlush: Promise<void> | null = null;
 
 function saveDraftSoon(): void {
   if (draftTimer) clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
     draftTimer = null;
-    putDraft();
+    void putDraft().catch(() => undefined); // shown in the save segment
   }, DRAFT_SAVE_MS);
 }
 
@@ -599,6 +620,7 @@ type DraftRegion = { inner?: RectPx; margin?: number } | null | undefined;
 function applyRestoredDraft(d: ProjectSnapshot['draft'], why: 'restore' | 'kept'): void {
   if (draftTimer) clearTimeout(draftTimer);
   draftTimer = null;
+  draftFailed = false;
   const t = nextToken('restore');
   reloadReferences(d?.references ?? null);
   const region = d?.region as DraftRegion;
@@ -648,7 +670,7 @@ async function keepLiveRegion(d: ProjectSnapshot['draft'], t: number): Promise<v
   const sameMask = !mask || (d?.mask_id ?? null) === mask.mask_id;
   if (sameRegion && sameMask) return;
   if (mask?.mask_id) takeMask(mask.mask_id);
-  putDraft(mask);
+  void putDraft(mask).catch(() => undefined); // shown in the save segment
 }
 
 /** The draft's mask changed (EDT submitted the live mask, R7). The mask isn't cost-affecting
@@ -988,6 +1010,7 @@ async function acceptNow(jobId: string, candidateId: string): Promise<void> {
   const s = state;
   const parent = s.headRevision;
   try {
+    if (!(await projectStore.flush())) return; // FR-PRJ-19: the revision holds the draft
     const r = await api.region.accept({
       job_id: jobId,
       candidate_id: candidateId,
@@ -1011,6 +1034,7 @@ async function retuneNow(): Promise<void> {
   if (!layer) return;
   const parent = s.headRevision;
   try {
+    if (!(await projectStore.flush())) return; // FR-PRJ-19: the revision holds the draft
     const r = await api.region.retune(layer.id, s.blend);
     if (parent) pushUndo(revisionUndoEntry('Re-tune patch', parent, r.revision_id));
     set({ trackerNotice: { kind: 'info', text: 'Patch re-tuned.' } });
@@ -1128,8 +1152,10 @@ function subscribe(): void {
   syncMoved();
   const offProject = projectStore.subscribe(syncMoved);
   const offGuard = projectStore.addCloseGuard(flushOnClose);
+  const offFlush = projectStore.addFlush(flushDraft);
   unsubscribe = () => {
     offGuard();
+    offFlush();
     offProject();
     subs.forEach(
       (p) =>
@@ -1233,6 +1259,7 @@ export const rgn = {
     if (previewTimer) clearTimeout(previewTimer);
     if (probeTimer) clearTimeout(probeTimer);
     draftTimer = previewTimer = probeTimer = null;
+    draftFailed = false;
     editorInner = null;
     regionTaken = false;
     thumbsInFlight.clear();

@@ -24,7 +24,7 @@ import {
   type ProviderMode,
   type Spend,
 } from '../../api';
-import { isFolderMovedError, projectStore, type CloseGuard } from '../../store/project';
+import { isFolderMovedError, projectStore, type CloseGuard, type Flush } from '../../store/project';
 import { reportJobRequested } from '../../shared/jobsRequested';
 import {
   referencesBlocker,
@@ -314,37 +314,56 @@ async function runEstimate(sig: string): Promise<void> {
 function putDraft(): Promise<void> {
   const s = state;
   if (!s.projectId || s.readOnly) return Promise.resolve();
-  if (projectStore.get().project?.project_id !== s.projectId) return Promise.resolve();
-  return api.project
-    .putDraft({ generate: storedDraft(s) })
-    .then(() => undefined)
-    .catch((e) => projectStore.draftSaveFailed(e));
+  const send = async () => {
+    // It may have waited for an older write, and the command names no project: never into another.
+    if (state.projectId !== s.projectId || projectStore.get().project?.project_id !== s.projectId)
+      return;
+    await api.project.putDraft({ generate: storedDraft(s) });
+  };
+  // The core runs commands side by side, so an older write lands first.
+  const write = (draftWrite ? draftWrite.catch(() => undefined).then(send) : send())
+    .catch((e) => {
+      if (draftWrite === write && state.projectId === s.projectId) draftFailed = true;
+      projectStore.draftSaveFailed(e);
+      throw e;
+    })
+    .finally(() => {
+      if (draftWrite === write) draftWrite = null;
+    });
+  draftWrite = write;
+  draftFailed = false;
+  return write;
 }
+/** The newest draft write, until it lands. */
+let draftWrite: Promise<void> | null = null;
+/** It failed, and nothing was typed since: the next save writes the draft again. */
+let draftFailed = false;
+
+/** FR-PRJ-19: writes the draft now if an edit waits or its last write failed, else joins the
+ *  write that runs; null if there is neither. */
+const flushDraft: Flush = () => {
+  if (!draftTimer && !draftFailed) return draftWrite;
+  if (draftTimer) clearTimeout(draftTimer);
+  draftTimer = null;
+  return putDraft();
+};
 
 /** FR-PRJ-19 "…and on close" (R97): a save still waiting is written before the project closes
- *  or another one opens (PRJ's close guard); a failed write still lets it close. */
+ *  or another one opens (PRJ's close guard); a failed write still lets it close. A second close
+ *  while it runs (R109: ← Home after the window X) waits for it too. */
 const flushOnClose: CloseGuard = (proceed) => {
-  if (draftTimer) {
-    clearTimeout(draftTimer);
-    draftTimer = null;
-    const p = putDraft().finally(() => {
-      if (closeFlush === p) closeFlush = null;
-    });
-    closeFlush = p;
-  }
-  // R109: a second close while that write runs (← Home after the window X) waits for it too.
-  if (!closeFlush) return true;
-  void closeFlush.then(proceed);
+  if (!draftTimer && !draftWrite) return true;
+  void flushDraft()
+    ?.catch(() => undefined)
+    .then(proceed);
   return false;
 };
-/** The write `flushOnClose` started, until it lands. */
-let closeFlush: Promise<void> | null = null;
 
 function saveDraftSoon(): void {
   if (draftTimer) clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
     draftTimer = null;
-    putDraft();
+    void putDraft().catch(() => undefined); // shown in the save segment
   }, DRAFT_SAVE_MS);
 }
 
@@ -548,6 +567,7 @@ function subscribe(): void {
   let structureSeq = projectStore.get().folders.structure ?? 0;
   let head = projectStore.get().project?.head_revision ?? null;
   const offGuard = projectStore.addCloseGuard(flushOnClose);
+  const offFlush = projectStore.addFlush(flushDraft);
   const offProject = projectStore.subscribe(() => {
     const ps = projectStore.get();
     if (state.projectId && ps.project?.project_id !== state.projectId) return gen.detach();
@@ -564,6 +584,7 @@ function subscribe(): void {
   });
   unsubscribe = () => {
     offGuard();
+    offFlush();
     offProject();
     subs.forEach((p) => void p.then((u) => u()).catch(() => undefined));
   };
@@ -637,6 +658,7 @@ export const gen = {
     // As RGN: an edit still waiting for its save goes with the project (never into another).
     if (draftTimer) clearTimeout(draftTimer);
     draftTimer = null;
+    draftFailed = false;
     for (const k of Object.keys(tokens)) nextToken(k);
     state = initial;
     reportJobRequested('gen', false);
