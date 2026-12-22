@@ -345,7 +345,7 @@ export function spendCases(a: SpendAdapter): void {
       await waitFor(() => expect(cost()).toBe(3));
     });
 
-    test('a failed estimate blocks Generate until an input changes', async () => {
+    test('FR-RGN-12 FR-GEN-20 a failed estimate blocks Generate until an input changes', async () => {
       await ready();
       const h = handlers();
       const estimate = h[a.estimateCmd]!;
