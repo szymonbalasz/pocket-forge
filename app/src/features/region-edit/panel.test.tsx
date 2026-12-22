@@ -6,12 +6,13 @@ import { api, type Capabilities } from '../../api';
 import type { FakeTauri } from '../../api/mocks/tauri';
 import type { RgnMockSeed } from '../../api/mocks/rgn';
 import { jobRequested } from '../../shared/jobsRequested';
+import { FOLDER_MOVED_BLOCKER } from '../../shared/spend/errors';
 import { projectStore } from '../../store/project';
 import { editorFeature } from '../editor';
 import { GeneratePanel } from './GeneratePanel';
 import { IterationTracker } from './IterationTracker';
 import { JobStatus } from './JobStatus';
-import { FOLDER_MOVED_BLOCKER, rgn } from './store';
+import { rgn } from './store';
 import { ALL_TYPES, mockControls, mockCore, polyfillRadix, SIMPLE } from './testUtils';
 
 const Picker = editorFeature.slots.bottom!;

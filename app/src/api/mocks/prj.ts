@@ -499,9 +499,11 @@ export function prjMock(
       state.openPath = null;
       return {};
     },
-    project_put_draft: () => {
+    project_put_draft: (input) => {
       const p = open();
       if (!p) return fail('no_project', 'No asset project is open');
+      if (input.project_id && input.project_id !== p.id)
+        return fail('unknown_id', 'that asset project is not open', { field: 'project_id' });
       if (p.read_only) return fail('read_only', 'Read-only');
       p.dirty = true;
       p.seq = Number(p.seq) + 1;

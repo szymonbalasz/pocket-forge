@@ -31,7 +31,12 @@ import { generateTab, NEW_IMAGE_TAB, REGION_TAB } from '../../shared/generateTab
 import { reportJobRequested } from '../../shared/jobsRequested';
 import type { ConfirmPlan } from '../../shared/spend/confirm';
 import { costSignature, sentValues } from '../../shared/spend/controls';
-import { errorText, uiErrorFrom, type UiError } from '../../shared/spend/errors';
+import {
+  errorText,
+  FOLDER_MOVED_BLOCKER,
+  uiErrorFrom,
+  type UiError,
+} from '../../shared/spend/errors';
 import {
   createSpendFlow,
   NO_ESTIMATE,
@@ -46,7 +51,7 @@ import {
   isOffline,
   missing,
   MODEL_GONE,
-  touchedValues,
+  remember,
   type ModelState,
 } from '../../shared/spend/models';
 import {
@@ -131,9 +136,6 @@ export interface RgnState extends SpendState, ModelState {
 
 export const DEFAULT_MARGIN = 128;
 export const DEFAULT_BLEND: RgnBlend = { feather_px: 48, colour_match: true };
-/** Walk D5: while the provider is offline, or the model list or capabilities failed, the panel
- *  asks again this often (PRV's offline poll delay, FR-PRV-19), so it recovers on reconnect. */
-export const PROVIDER_PROBE_MS = 10_000;
 /** FR-PRJ-19: the draft is saved ≥ 2 s after the last change. */
 export const DRAFT_SAVE_MS = 2000;
 const PREVIEW_DEBOUNCE_MS = 150;
@@ -218,9 +220,6 @@ const flow: SpendFlow = createSpendFlow<RgnState, JobDraft>({
   signature: () => signatureOf(state),
   draft: () => currentDraft(state),
   estimate: (draft) => api.region.estimate(state.projectId!, draft),
-  // The confirm showed the estimate that is gone now (offline, a reference changed…); it closes
-  // rather than coming back by itself with another cost.
-  confirmFollowsEstimate: true,
   noteFailure: noteFolderMoved,
   referenceUnavailable: () => refreshReferences(),
   getSpend: () => api.region.getSpend(),
@@ -266,19 +265,21 @@ const models = createModelFlow<RgnState>({
   uiError,
   schedule,
   saveDraftSoon,
+  providerStatus: async () => {
+    const { configured, connectivity, mode } = await api.provider.status();
+    return { configured, connectivity, mode };
+  },
+  recovered: () => void refreshProviderStatus(),
   listModels: () => api.provider.listModels('edit_masked'),
   getCapabilities: (id) => api.provider.getCapabilities(id),
   evaluateControls: (id, values) => api.region.evaluateControls(id, values),
   refit,
-  listSettled: probeSoon,
   // A loaded model starts its notices anew.
   loaded: (_caps, _restored, gone) => ({ notices: gone ? [MODEL_GONE] : [] }),
-  capsFailed: probeSoon,
 });
-const { loadModels, selectModel } = models;
+const { loadModels, refreshProvider, selectModel } = models;
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
 let previewTimer: ReturnType<typeof setTimeout> | null = null;
-let probeTimer: ReturnType<typeof setTimeout> | null = null;
 let unsubscribe: (() => void) | null = null;
 /** Candidate ids whose thumbnail (FR-EDT-32) is being fetched. */
 const thumbsInFlight = new Set<string>();
@@ -326,10 +327,6 @@ export function blendForPreview(s: RgnState): string | null {
   const text = s.blendText?.trim() ?? '';
   return s.blendInstruction && text ? text : null;
 }
-
-/** Walk owner-UX L2: why Generate is disabled while the project folder is moved (§11). */
-export const FOLDER_MOVED_BLOCKER =
-  'The project folder was moved or renamed. Reopen it from home to generate.';
 
 /** Why submit is disabled (null = enabled). FR-RGN-09/17/33/38, §7 states. */
 export function submitBlocker(s: RgnState): string | null {
@@ -403,10 +400,10 @@ function putDraft(mask?: { mask_id: string | null }): Promise<void> {
   const since = draftReplaced;
   const send = async () => {
     if (draftReplaced !== since) return; // a restore replaced this draft while it waited
-    // It may have waited for an older write, and the command names no project: never into another.
+    // It may have waited for an older write: not sent once the project is let go.
     if (state.projectId !== s.projectId || projectStore.get().project?.project_id !== s.projectId)
       return;
-    await api.project.putDraft({
+    await api.project.putDraft(s.projectId!, {
       final_prompt: s.prompt,
       model_id: s.modelId,
       controls: Object.fromEntries(s.touched.map((n) => [n, s.values[n]])),
@@ -423,7 +420,7 @@ function putDraft(mask?: { mask_id: string | null }): Promise<void> {
   const write = (draftWrite ? draftWrite.catch(() => undefined).then(send) : send())
     .catch((e) => {
       if (draftWrite === write && state.projectId === s.projectId) draftFailed = true;
-      projectStore.draftSaveFailed(e);
+      projectStore.draftSaveFailed(e, s.projectId!);
       throw e;
     })
     .finally(() => {
@@ -469,45 +466,6 @@ function saveDraftSoon(): void {
 }
 
 // ── Loads ────────────────────────────────────────────────────────────────────────────────────
-
-async function refreshProvider(): Promise<void> {
-  try {
-    const st = await api.provider.status();
-    set({ provider: { configured: st.configured, connectivity: st.connectivity, mode: st.mode } });
-  } catch {
-    // Unknown provider status: leave submit to the estimate's errors.
-  }
-  schedule();
-  probeSoon();
-}
-
-/** The panel can't work with the provider's current answers (walk D5). */
-const needsProbe = (s: RgnState): boolean =>
-  !!s.projectId &&
-  s.provider?.configured !== false &&
-  (isOffline(s) || !!s.modelsError || !!s.capsError || (!s.modelsLoading && !s.models.length));
-
-function probeSoon(): void {
-  if (probeTimer || !needsProbe(state)) return;
-  probeTimer = setTimeout(() => {
-    probeTimer = null;
-    void probe();
-  }, PROVIDER_PROBE_MS);
-}
-
-/** Asks the provider again: models (then capabilities), and the status. A call that succeeds
- *  after offline makes the core emit `provider:status-changed`; the chip's balance is refreshed
- *  as well, since a cleared balance error changes no connectivity. */
-async function probe(): Promise<void> {
-  if (!needsProbe(state)) return;
-  const pid = state.projectId;
-  await reloadModels();
-  if (state.projectId !== pid) return;
-  await refreshProvider();
-  if (!needsProbe(state)) void refreshProviderStatus();
-}
-
-const reloadModels = () => loadModels(touchedValues(state));
 
 /** #55: the instruction this project appends (shown in the final-prompt preview). */
 async function loadBlendText(): Promise<void> {
@@ -628,10 +586,11 @@ function applyRestoredDraft(d: ProjectSnapshot['draft'], why: 'restore' | 'kept'
     blendInstruction: d?.blend_instruction !== false,
     promptHelpers: d?.prompt_helpers ?? null,
     promptRetry: null,
+    ...remember(d?.controls, state.values),
   });
   const model = d?.model_id ?? state.modelId;
   let loaded = Promise.resolve();
-  if (model) loaded = selectModel(model, d?.controls ?? null);
+  if (model) loaded = selectModel(model);
   else schedule();
   if (why === 'restore')
     void loaded.then(() => (isCurrent('restore', t) ? keepLiveRegion(d, t) : undefined));
@@ -871,8 +830,9 @@ async function pickNow(pid: string | null, jobId: string, candidateId: string): 
   const layers = state.layers as (Layer & { candidate_id?: string })[];
   if (layers.length === 1 && layers[0]?.kind === 'base' && layers[0].candidate_id === candidateId)
     return;
-  const parent = state.headRevision;
   try {
+    if (!(await projectStore.flush())) return; // FR-PRJ-19: the revision holds the draft
+    const parent = state.headRevision;
     const r = await ownBaseWrite(() => api.gen.pick(jobId, candidateId));
     if (parent) pushUndo(pickUndoEntry(parent, r.revision_id));
     const kept = r.patches_dropped ?? 0;
@@ -901,7 +861,8 @@ export type DropResult =
  *  bottom image as one undoable revision, exactly as a pick does: queued with picks (FR-GEN-29),
  *  refused while a job runs (R97) or the project is read-only, undo = restore the parent. */
 export function dropNewImage(path: string): Promise<DropResult> {
-  const run = picking.then(() => dropNow(path));
+  const pid = projectStore.get().project?.project_id ?? null;
+  const run = picking.then(() => dropNow(pid, path));
   picking = run.then(
     () => undefined,
     () => undefined,
@@ -909,9 +870,24 @@ export function dropNewImage(path: string): Promise<DropResult> {
   return run;
 }
 
-async function dropNow(path: string): Promise<DropResult> {
+/** The project the image was dropped on closed or switched before the drop's turn came. */
+const DROP_LEFT: DropResult = {
+  ok: false,
+  code: 'canceled',
+  message: 'The project was closing, so nothing was dropped.',
+};
+
+async function dropNow(pid: string | null, path: string): Promise<DropResult> {
+  if ((projectStore.get().project?.project_id ?? null) !== pid) return DROP_LEFT;
   let out: DropResult;
   try {
+    // FR-PRJ-19: the revision holds the draft. Its failure isn't the file's.
+    const flushed = await projectStore.flush().catch((e: unknown) => {
+      const err = uiError(e);
+      if (isFolderMovedError(e)) throw e;
+      throw new ApiError({ code: 'draft_failed', message: errorText(err.code, err.message) });
+    });
+    if (!flushed) return DROP_LEFT;
     const r = await ownBaseWrite(() => api.project.baseFromFile(path));
     // The core names the parent: something else may have been committed during the copy.
     pushUndo(pickUndoEntry(r.parent_revision, r.revision_id, 'Drop new image'));
@@ -1064,12 +1040,7 @@ function subscribe(): void {
     }),
     // #55: the Settings text changed.
     onEventSafe('rgn:blend-instruction', (p) => set({ blendText: p.for_project })),
-    onEventSafe('provider:status-changed', () =>
-      // Back online: the stale or missing list and a failed capability load reload at once.
-      refreshProvider().then(() => {
-        if (state.provider?.connectivity !== 'offline' && needsProbe(state)) void reloadModels();
-      }),
-    ),
+    onEventSafe('provider:status-changed', () => void models.providerChanged()),
     Promise.resolve(
       // Keep other (walk 2 N1): the kept draft. Keep this: the panel is this version already
       // (the core saved the refused draft; a save still waiting now succeeds).
@@ -1142,6 +1113,7 @@ export const rgn = {
       margin: region?.margin ?? DEFAULT_MARGIN,
       maskId: d?.mask_id ?? null,
       modelId: d?.model_id ?? null,
+      ...remember(d?.controls),
       layers: project.layers,
       headRevision: project.head_revision,
     });
@@ -1151,7 +1123,7 @@ export const rgn = {
       loadSpend(),
       refreshIterations(),
       refreshProject(),
-      loadModels(d?.controls ?? null),
+      loadModels(),
       loadBlendText(),
     ]);
   },
@@ -1169,8 +1141,8 @@ export const rgn = {
     flow.resetEstimate();
     if (draftTimer) clearTimeout(draftTimer);
     if (previewTimer) clearTimeout(previewTimer);
-    if (probeTimer) clearTimeout(probeTimer);
-    draftTimer = previewTimer = probeTimer = null;
+    draftTimer = previewTimer = null;
+    models.stopProbe();
     draftFailed = false;
     editorInner = null;
     regionTaken = false;
@@ -1208,9 +1180,8 @@ export const rgn = {
   },
 
   pickModel(id: string): Promise<void> {
-    const keep = touchedValues(state);
     saveDraftSoon();
-    return selectModel(id, keep);
+    return selectModel(id);
   },
 
   setValue: models.setValue,
@@ -1252,13 +1223,7 @@ export const rgn = {
     void refit();
   },
 
-  /** FR-RGN-12: a failed estimate (rate limit, 5xx, io…) is asked again for the same inputs;
-   *  without this the error stays until a cost-affecting input changes. */
-  retryEstimate(): void {
-    if (state.estimate.status !== 'error') return;
-    flow.resetEstimate();
-    schedule();
-  },
+  retryEstimate: (): void => flow.retryEstimate(),
 
   dismissNotices(): void {
     set({ notices: [] });
@@ -1322,6 +1287,7 @@ export const rgn = {
         margin: d.region.margin,
         inner: d.region.inner,
         maskId: d.mask_id,
+        ...remember(d.controls, state.values),
         submitError: null,
         trackerNotice: {
           kind: 'info',
@@ -1331,7 +1297,7 @@ export const rgn = {
       flow.resetEstimate();
       // FR-RGN-44: the job's references, with changed / missing flags (REF resets its block).
       restoreReferences(d.references ?? null);
-      await selectModel(d.model_id, d.controls);
+      await selectModel(d.model_id);
       if (state.projectId === pid) saveDraftSoon();
     } catch (e) {
       if (state.projectId !== pid) return;

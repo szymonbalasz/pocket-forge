@@ -49,9 +49,6 @@ export interface SpendHost<S extends SpendState, D> {
   /** What estimate and submit send; null while it is incomplete. */
   draft(): D | null;
   estimate(draft: D): Promise<EstimateOf<S>>;
-  /** The open confirm closes when its estimate goes away (FR-RGN-14). Off, it is only hidden
-   *  until the next estimate. */
-  confirmFollowsEstimate: boolean;
   /** Any failed estimate or submit, as thrown: a moved project folder is noted here (§11). */
   noteFailure(e: unknown): void;
   /** `reference_unavailable`: a file to send is gone; the tab shows which (FR-REF-21). */
@@ -79,6 +76,9 @@ export interface SpendFlow {
   schedule(): void;
   /** Forgets the signature, so the next `schedule` estimates whatever it is. */
   resetEstimate(): void;
+  /** FR-RGN-12, FR-GEN-20: a failed estimate (rate limit, 5xx, io…) is asked again for the same
+   *  inputs; without this the error stays until a cost-affecting input changes. */
+  retryEstimate(): void;
   loadSpend(): Promise<void>;
   /** Opens the confirm, with the limits read again, unless `blocker` says why not. */
   openConfirm(blocker: string | null): Promise<void>;
@@ -100,9 +100,9 @@ export function createSpendFlow<S extends SpendState, D>(host: SpendHost<S, D>):
     const s = host.get();
     set({
       estimate: sig === null ? NO_ESTIMATE : { ...NO_ESTIMATE, status: 'waiting', signature: sig },
-      ...(host.confirmFollowsEstimate && s.confirmOpen && !s.submitting
-        ? { confirmOpen: false, confirmError: null }
-        : {}),
+      // The confirm showed the estimate that is gone now (offline, a reference changed…): it
+      // closes rather than coming back by itself with another cost (FR-RGN-14, FR-GEN-21).
+      ...(s.confirmOpen && !s.submitting ? { confirmOpen: false, confirmError: null } : {}),
     });
   }
 
@@ -119,7 +119,8 @@ export function createSpendFlow<S extends SpendState, D>(host: SpendHost<S, D>):
         spend: { spend: result.spend, cap: result.cap, threshold: result.threshold },
       });
     } catch (e) {
-      if (!latest.isCurrent('estimate', t)) return;
+      // Late, as an answer is: the inputs changed, or no estimate is possible any more.
+      if (!latest.isCurrent('estimate', t) || debouncer.signature !== sig) return;
       host.noteFailure(e);
       const error = host.uiError(e);
       set({ estimate: { status: 'error', result: null, error, signature: sig } });
@@ -138,6 +139,7 @@ export function createSpendFlow<S extends SpendState, D>(host: SpendHost<S, D>):
   async function openConfirm(blocker: string | null): Promise<void> {
     if (blocker) return;
     await loadSpend();
+    if (!host.get().estimate.result) return; // it went away meanwhile
     set({ confirmOpen: true, confirmError: null, submitError: null });
   }
 
@@ -173,8 +175,10 @@ export function createSpendFlow<S extends SpendState, D>(host: SpendHost<S, D>):
   }
 
   async function confirm(plan: ConfirmPlan): Promise<void> {
+    const s = host.get();
+    if (s.submitting || !s.confirmOpen) return; // a second OK: one confirm is one job
     const draft = host.draft();
-    const shown = host.get().estimate.result as EstimateOf<S> | null;
+    const shown = s.estimate.result as EstimateOf<S> | null;
     if (!draft || !shown || !plan.canConfirm) return;
     set({ submitting: true, confirmError: null });
     try {
@@ -188,7 +192,13 @@ export function createSpendFlow<S extends SpendState, D>(host: SpendHost<S, D>):
       const err = host.uiError(e);
       if (err.code === 'over_spend_cap' || err.code === 'confirmation_missing') {
         await loadSpend();
-        set({ submitting: false, confirmError: err });
+        // Shown in the dialog, unless its estimate went away while the submit ran.
+        const open = host.get().estimate.result !== null;
+        set({
+          submitting: false,
+          confirmOpen: open,
+          ...(open ? { confirmError: err } : { submitError: err }),
+        });
         return;
       }
       set({ submitting: false, confirmOpen: false, submitError: err });
@@ -203,6 +213,11 @@ export function createSpendFlow<S extends SpendState, D>(host: SpendHost<S, D>):
   return {
     schedule,
     resetEstimate: () => debouncer.reset(),
+    retryEstimate() {
+      if (host.get().estimate.status !== 'error') return;
+      debouncer.reset();
+      schedule();
+    },
     loadSpend,
     openConfirm,
     closeConfirm: () => set({ confirmOpen: false, confirmError: null }),

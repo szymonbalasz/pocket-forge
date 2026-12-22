@@ -308,8 +308,8 @@ export const api = {
     open: (path: string) => call('project_open', { path }),
     close: (force = false) => call('project_close', force ? { force: true } : {}),
     get: () => call('project_get', {}),
-    putDraft: (draft: Commands['project_put_draft'][0]['draft']) =>
-      call('project_put_draft', { draft }),
+    putDraft: (projectId: string, draft: Commands['project_put_draft'][0]['draft']) =>
+      call('project_put_draft', { project_id: projectId, draft }),
     saveRevision: (label?: string) =>
       call('project_save_revision', label === undefined ? {} : { label }),
     listRevisions: () => call('project_list_revisions', {}),

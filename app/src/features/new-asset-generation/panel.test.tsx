@@ -447,6 +447,7 @@ test('FR-GEN-19 draft.generate is saved after an edit and restored on open', asy
   setInt('gen-size-rows', 18);
   await waitFor(() => expect(fake.callsOf('project_put_draft').length).toBe(1), { timeout: 4000 });
   expect(fake.callsOf('project_put_draft')[0]).toEqual({
+    project_id: expect.any(String),
     draft: {
       generate: {
         model_id: 'fake-gen-aspect',
@@ -473,6 +474,54 @@ test('FR-GEN-34 read-only: the tab is shown, no estimate, Generate disabled with
   // Walk L3: with no estimate the unit is still the provider's ("fake"), never "CU".
   await waitFor(() => expect(screen.getByTestId('gen-panel-spend').textContent).toContain('fake'));
   expect(screen.getByTestId('gen-panel-spend').textContent).not.toContain('CU');
+});
+
+test('FR-GEN-20 FR-GEN-21 a moved project folder blocks Generate and estimates, and closes the confirm', async () => {
+  await setup();
+  fireEvent.change(screen.getByTestId('prm-block-prompt'), { target: { value: 'crypt' } });
+  await estimated();
+  const button = () => screen.getByTestId<HTMLButtonElement>('gen-panel-submit');
+  await waitFor(() => expect(button().disabled).toBe(false));
+  await act(async () => fireEvent.click(button()));
+  await screen.findByTestId('rgn-confirm');
+
+  act(() => projectStore.noteFolderMoved()); // another feature's call found it moved
+  await waitFor(() => expect(screen.queryByTestId('rgn-confirm')).toBeNull());
+  expect(button().disabled).toBe(true);
+  expect(screen.getByTestId('gen-panel-submit-reason').textContent).toBe(
+    'The project folder was moved or renamed. Reopen it from home to generate.',
+  );
+  expect(gen.get().estimate.status).toBe('idle');
+  const before = fake.callsOf('gen_job_estimate').length;
+  act(() => gen.setValue('num_samples', 3));
+  await act(() => new Promise((r) => setTimeout(r, 600)));
+  expect(fake.callsOf('gen_job_estimate')).toHaveLength(before);
+
+  // The next save that goes through says the folder is back.
+  mockWindow().__pfMockHandlers.project_save_revision = () => ({
+    id: 'r1',
+    seq: 1,
+    created_at: '2026-12-22T10:00:00Z',
+  });
+  await act(() => projectStore.save());
+  await estimated();
+  await waitFor(() => expect(button().disabled).toBe(false));
+  expect(fake.callsOf('gen_job_estimate')).toHaveLength(before + 1);
+});
+
+test('FR-GEN-20 a New image estimate that finds the folder moved blocks Generate', async () => {
+  await setup();
+  mockWindow().__pfMockHandlers.gen_job_estimate = () =>
+    Promise.reject({ code: 'not_found', message: 'gone', detail: { reason: 'folder_moved' } });
+  fireEvent.change(screen.getByTestId('prm-block-prompt'), { target: { value: 'crypt' } });
+  act(() => gen.setValue('num_samples', 3));
+  await waitFor(
+    () =>
+      expect(screen.getByTestId('gen-panel-submit-reason').textContent).toMatch(
+        /^The project folder was moved/,
+      ),
+    { timeout: 4000 },
+  );
 });
 
 test('walk L2 FR-GEN-14 the sketch list follows structure/ changes (the project panel ⟳, focus, Add)', async () => {
@@ -611,15 +660,20 @@ test('FR-PRJ-23 FR-PRJ-19 a save right after a New image edit writes the draft b
   expect(order().slice(2)).toEqual(['project_put_draft', 'project_put_draft']);
 });
 
-test('FR-PRJ-19 a New image write queued behind a slow one is dropped when another project opened meanwhile', async () => {
+test('FR-PRJ-19 a New image write queued behind a slow one is dropped when another project opened meanwhile, and the slow one’s refusal shows no error there', async () => {
   await setup();
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
   let closed!: () => void;
   Object.assign(mockWindow().__pfMockHandlers, {
-    project_put_draft: () => gate.then(() => ({ seq: 9 })),
+    // The core has the other project open when the write gets its turn.
+    project_put_draft: () =>
+      gate.then(() =>
+        Promise.reject({ code: 'unknown_id', message: 'not open', field: 'project_id' }),
+      ),
     project_close: () => new Promise<void>((r) => (closed = r)),
   });
+  const mine = projectStore.get().project!.project_id;
   const opening = projectStore.open('C:/pf-test/library/Maps/other');
   await act(() => new Promise((r) => setTimeout(r, 0)));
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -634,9 +688,10 @@ test('FR-PRJ-19 a New image write queued behind a slow one is dropped when anoth
   await waitFor(() => expect(projectStore.get().project?.project_id).toBe(PROJECT_B));
   release();
   await act(() => new Promise((r) => setTimeout(r, 0)));
-  expect(fake.callsOf('project_put_draft').map((c) => c.draft)).toMatchObject([
-    { generate: { typed_prompt: 'sunken' } },
+  expect(fake.callsOf('project_put_draft')).toMatchObject([
+    { project_id: mine, draft: { generate: { typed_prompt: 'sunken' } } },
   ]);
+  expect(projectStore.get().save.kind).toBe('saved');
 });
 
 test('FR-GEN-19 R97 a late model list of the previous project never lands in the next one', async () => {
