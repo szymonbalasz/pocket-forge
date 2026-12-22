@@ -829,8 +829,9 @@ async function pickNow(pid: string | null, jobId: string, candidateId: string): 
   const layers = state.layers as (Layer & { candidate_id?: string })[];
   if (layers.length === 1 && layers[0]?.kind === 'base' && layers[0].candidate_id === candidateId)
     return;
-  const parent = state.headRevision;
   try {
+    if (!(await projectStore.flush())) return; // FR-PRJ-19: the revision holds the draft
+    const parent = state.headRevision;
     const r = await ownBaseWrite(() => api.gen.pick(jobId, candidateId));
     if (parent) pushUndo(pickUndoEntry(parent, r.revision_id));
     const kept = r.patches_dropped ?? 0;
@@ -859,7 +860,8 @@ export type DropResult =
  *  bottom image as one undoable revision, exactly as a pick does: queued with picks (FR-GEN-29),
  *  refused while a job runs (R97) or the project is read-only, undo = restore the parent. */
 export function dropNewImage(path: string): Promise<DropResult> {
-  const run = picking.then(() => dropNow(path));
+  const pid = projectStore.get().project?.project_id ?? null;
+  const run = picking.then(() => dropNow(pid, path));
   picking = run.then(
     () => undefined,
     () => undefined,
@@ -867,9 +869,24 @@ export function dropNewImage(path: string): Promise<DropResult> {
   return run;
 }
 
-async function dropNow(path: string): Promise<DropResult> {
+/** The project the image was dropped on closed or switched before the drop's turn came. */
+const DROP_LEFT: DropResult = {
+  ok: false,
+  code: 'canceled',
+  message: 'The project was closing, so nothing was dropped.',
+};
+
+async function dropNow(pid: string | null, path: string): Promise<DropResult> {
+  if ((projectStore.get().project?.project_id ?? null) !== pid) return DROP_LEFT;
   let out: DropResult;
   try {
+    // FR-PRJ-19: the revision holds the draft. Its failure isn't the file's.
+    const flushed = await projectStore.flush().catch((e: unknown) => {
+      const err = uiError(e);
+      if (isFolderMovedError(e)) throw e;
+      throw new ApiError({ code: 'draft_failed', message: errorText(err.code, err.message) });
+    });
+    if (!flushed) return DROP_LEFT;
     const r = await ownBaseWrite(() => api.project.baseFromFile(path));
     // The core names the parent: something else may have been committed during the copy.
     pushUndo(pickUndoEntry(r.parent_revision, r.revision_id, 'Drop new image'));
