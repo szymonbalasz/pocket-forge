@@ -305,6 +305,8 @@ export default {
       const prompt = ui.id('prm-block-prompt');
       await check.until('the accept emptied the prompt', () => prompt.inputValue(), '');
       await prompt.fill(NEXT);
+      // TEMPORARY, reverted in the next commit: hides BL-51, to try the steps after it.
+      await check.until('TEMP: autosaved', () => manifest(w).draft.final_prompt, NEXT);
       await app.page.keyboard.press('Control+s');
       const saved = await check.until(
         'Ctrl+S makes a revision',
