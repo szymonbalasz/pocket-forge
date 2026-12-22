@@ -21,7 +21,9 @@ At most 5 worker sessions at once. Workers are interactive Claude Code sessions 
 | 1 | Library search (measured: no index needed) | `build/library-search` | merged (R160) |
 | 1 | Mac wording on macOS | `fix/mac-wording` | merged (R161) |
 | 1 | One spend flow for Region edit and New image | `build/spend-flow` | merged (R165) |
-| 1 | What the save fix and the shared spend flow turned up: BL-75, BL-76 | `fix/generate-followups` | building; nothing else in those stores meanwhile |
+| 1 | What the save fix and the shared spend flow turned up: BL-75, BL-76, BL-80 | `fix/generate-followups` | building; nothing else in those stores meanwhile |
+| 2 | Shorter Windows CI jobs, yanked crates: BL-78, part of BL-77 | `fix/ci-windows` | building |
+| 2 | A walk for changing the library folder: BL-79 | `build/walk-library` | building |
 | 3 gate | Transparent project Export (needs an ADR 0004 change) | `build/alpha-export` | built, CI green; the merge waits for the owner (D1) |
 | 3 gate | Token and item presets: spec | `spec/token-item-presets` | merged, in review; the build waits for the owner (D2) |
 | — | Docs cleanup, gate doc with the 2026-11-10 owner questions | `main` | orchestrator |
