@@ -50,6 +50,23 @@ async function middle(w, guess) {
   );
 }
 
+/** The canvas around the map (`--pf-bg-0`). The darkest rock on the map is 40, 40, 40. */
+const SURROUND = [0x1b, 0x1b, 0x1b];
+
+/** Where the map is on a picture of the canvas: the box around every pixel that isn't surround. */
+function mapOn({ width, height, rgb }) {
+  let [left, top, right, bottom] = [width, height, 0, 0];
+  for (let y = 0, i = 0; y < height; y++)
+    for (let x = 0; x < width; x++, i += 3) {
+      if (SURROUND.every((v, c) => Math.abs(rgb[i + c] - v) <= 4)) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x + 1);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y + 1);
+    }
+  return { left, top, right, bottom };
+}
+
 export default {
   title: 'Core loop: open, mask, generate, accept, reopen, export',
   steps: [
@@ -377,6 +394,29 @@ export default {
         'the accepted iteration',
         () => ui.attr('rgn-tracker-item', 'data-accepted'),
         'true',
+      );
+      // FR-EDT-01, before anything clicks Fit. The tracker and the picker load after the map and
+      // take their height from the canvas; the map must have followed (BL-83).
+      await check.until(
+        'the picker has the three candidates',
+        () => ui.id('edt-picker-item').count(),
+        3,
+      );
+      const s = await ui.stage();
+      const { w: iw, h: ih } = state.image;
+      const scale = Math.min(s.w / iw, s.h / ih);
+      const [left, top] = [(s.w - iw * scale) / 2, (s.h - ih * scale) / 2];
+      const whole = {
+        left,
+        top,
+        right: left + iw * scale,
+        bottom: top + ih * scale,
+      };
+      await check.until(
+        'the whole map is on the canvas, centred, to a pixel',
+        async () => mapOn(await ui.pixels(s)),
+        (box) => Object.keys(whole).every((side) => Math.abs(box[side] - whole[side]) <= 1),
+        { every: 250 },
       );
       const now = manifest(w);
       const job = readJson(join(state.dir, '.pforge', 'jobs', now.jobs[0].id, 'job.json'));
