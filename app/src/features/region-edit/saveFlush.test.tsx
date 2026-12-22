@@ -10,7 +10,8 @@ import { GeneratePanel } from './GeneratePanel';
 import { DRAFT_SAVE_MS, rgn } from './store';
 import { mockCore, polyfillRadix } from './testUtils';
 
-type Handlers = Record<string, (i: Record<string, unknown>) => unknown>;
+type Rec = Record<string, unknown>;
+type Handlers = Record<string, (i: Rec) => unknown>;
 
 let fake: FakeTauri;
 /** What the core holds: the draft's prompt, and the prompt each revision was made with. */
@@ -223,4 +224,22 @@ test('FR-PRJ-19 FR-PRJ-23 an edit or a save made while the project is switching 
     draft: { final_prompt: 'flooded' },
   });
   expect(revisions).toEqual(['']);
+});
+
+test('FR-PRJ-19 FR-PRJ-36 a draft write queued behind a slow one is dropped when Keep other replaces the draft', async () => {
+  const release = gatePut();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  type('mine');
+  await act(() => vi.advanceTimersByTimeAsync(DRAFT_SAVE_MS)); // written, and slow to land
+  type('mine, moss');
+  await act(() => vi.advanceTimersByTimeAsync(DRAFT_SAVE_MS)); // queued behind it
+  vi.useRealTimers();
+  w().__pfMockSnapshot.draft = { final_prompt: 'theirs', model_id: null, controls: {} };
+  await act(() => projectStore.resolved('other'));
+  expect(rgn.get().prompt).toBe('theirs');
+  release();
+  await settle();
+  const sent = fake.callsOf('project_put_draft').map((c) => (c.draft as Rec).final_prompt);
+  expect(sent).not.toContain('mine, moss');
+  expect(sent[0]).toBe('mine');
 });

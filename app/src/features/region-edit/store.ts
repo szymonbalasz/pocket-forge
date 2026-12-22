@@ -410,7 +410,9 @@ function putDraft(mask?: { mask_id: string | null }): Promise<void> {
   const s = state;
   if (!s.projectId || s.readOnly) return Promise.resolve();
   // A failed write shows in the save segment (walk D3); the next change or save writes again.
+  const since = draftReplaced;
   const send = async () => {
+    if (draftReplaced !== since) return; // a restore replaced this draft while it waited
     // It may have waited for an older write, and the command names no project: never into another.
     if (state.projectId !== s.projectId || projectStore.get().project?.project_id !== s.projectId)
       return;
@@ -445,6 +447,8 @@ function putDraft(mask?: { mask_id: string | null }): Promise<void> {
 let draftWrite: Promise<void> | null = null;
 /** It failed, and nothing was typed since: the next save writes the draft again. */
 let draftFailed = false;
+/** Bumped when a restore or Keep other replaces the draft: a write still queued is dropped. */
+let draftReplaced = 0;
 
 /** FR-PRJ-19: writes the draft now if an edit waits or its last write failed, else joins the
  *  write that runs; null if there is neither. */
@@ -621,6 +625,7 @@ function applyRestoredDraft(d: ProjectSnapshot['draft'], why: 'restore' | 'kept'
   if (draftTimer) clearTimeout(draftTimer);
   draftTimer = null;
   draftFailed = false;
+  draftReplaced++;
   const t = nextToken('restore');
   reloadReferences(d?.references ?? null);
   const region = d?.region as DraftRegion;
