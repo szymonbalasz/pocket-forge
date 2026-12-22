@@ -1,0 +1,49 @@
+name: Dependency audit
+
+# Known vulnerabilities in the locked dependencies (#78). Its own workflow, and not in release-mac's
+# `needs:`: a new advisory must never block unrelated work.
+on:
+  push:
+    branches: ['**']
+    paths: [Cargo.lock, pnpm-lock.yaml, .github/workflows/audit.yml]
+  pull_request:
+    paths: [Cargo.lock, pnpm-lock.yaml, .github/workflows/audit.yml]
+  schedule:
+    - cron: '17 6 * * 1' # Mondays; runs on main
+  workflow_dispatch:
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  cargo:
+    name: cargo audit
+    # PRs from forks only, as in ci.yml.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Install cargo-audit (pinned)
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      # Fails on a vulnerability. Unmaintained and unsound notices are printed as warnings only.
+      - run: cargo audit
+
+  pnpm:
+    name: pnpm audit (production)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm audit --prod
