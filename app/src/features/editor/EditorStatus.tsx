@@ -1,5 +1,6 @@
 // Status-bar part of the editor (FR-EDT-04): zoom readout and the Fit / Actual / Display presets,
 // plus the mask hand-off state (FR-EDT-28/29).
+import { shortcut } from '../../shared/platform';
 import { actions } from './actions';
 import { maskStatusText } from './maskHandoff';
 import { noMouseFocus } from './shortcuts';
@@ -16,12 +17,12 @@ export function EditorStatus() {
   const display = displayScale(pxPerSquare.source, pxPerSquare.target);
   return (
     <div className="edt-status" onMouseDown={noMouseFocus}>
-      <Tip text="Fit (Ctrl+0)" side="top">
+      <Tip text={`Fit (${shortcut('Ctrl+0')})`} side="top">
         <button type="button" data-testid="edt-view-fit" onClick={actions.fit}>
           Fit
         </button>
       </Tip>
-      <Tip text="Actual pixels: 1 image px = 1 screen px (Ctrl+1)" side="top">
+      <Tip text={`Actual pixels: 1 image px = 1 screen px (${shortcut('Ctrl+1')})`} side="top">
         <button type="button" data-testid="edt-view-actual" onClick={actions.actual}>
           1:1
         </button>
@@ -31,7 +32,7 @@ export function EditorStatus() {
         text={
           display === null
             ? 'Display size needs both px-per-square values in Export'
-            : `Display size: ${pxPerSquare.target} px per square in the VTT (Ctrl+2)`
+            : `Display size: ${pxPerSquare.target} px per square in the VTT (${shortcut('Ctrl+2')})`
         }
       >
         <button

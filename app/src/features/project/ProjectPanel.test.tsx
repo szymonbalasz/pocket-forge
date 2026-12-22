@@ -9,6 +9,7 @@ import {
   type PrjMockState,
 } from '../../api/mocks/prj';
 import { installTestCore } from '../../api/mocks/testCore';
+import { setPlatformForTest } from '../../shared/platform';
 import { projectStore } from '../../store/project';
 import { ProjectPanel } from './ProjectPanel';
 import { ProjectStatus } from './ProjectStatus';
@@ -50,7 +51,10 @@ beforeEach(() => {
   projectStore.reset();
   rgnJob.id = null;
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setPlatformForTest(null);
+});
 
 test('FR-PRJ-48 FR-PRJ-12 the panel lists Working and the user folders on open', async () => {
   await openCrypt({
@@ -143,6 +147,15 @@ test('FR-PRJ-23 Ctrl+S with nothing changed reports no changes', async () => {
     expect(screen.getByTestId('prj-status-save').dataset.state).toBe('unchanged'),
   );
   expect(core.names()).toContain('project_save_revision');
+});
+
+test('FR-PRJ-23 FR-PRJ-59 Save’s tooltip names the shortcut the platform’s way', async () => {
+  await openCrypt();
+  expect(screen.getByTestId('prj-panel-history-save').title).toBe('Save a revision (Ctrl+S)');
+  cleanup();
+  setPlatformForTest('mac');
+  await openCrypt();
+  expect(screen.getByTestId('prj-panel-history-save').title).toBe('Save a revision (⌘S)');
 });
 
 test('FR-PRJ-23 History Save with nothing changed says so next to the button', async () => {

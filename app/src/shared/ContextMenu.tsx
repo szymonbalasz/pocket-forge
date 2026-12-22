@@ -6,6 +6,8 @@
 import type { ReactElement, ReactNode } from 'react';
 import { ContextMenu as Menu } from 'radix-ui';
 
+import { revealLabel } from './platform';
+
 export interface MenuItem {
   kind?: 'item';
   /** Test id suffix: `<menu test id>-<id>`. */
@@ -43,7 +45,7 @@ export interface ImageMenuActions {
   formatDisabled?: Partial<Record<MenuFormat, string | null>>;
   /** Why Save as is disabled, or null. */
   saveAsDisabled?: string | null;
-  /** Open in Explorer (absent: not offered). */
+  /** Open in Explorer, Show in Finder on macOS (absent: not offered). */
   onReveal?: () => void;
 }
 
@@ -77,7 +79,7 @@ export function imageMenuEntries(a: ImageMenuActions): MenuEntry[] {
   }
   if (a.onReveal) {
     if (out.length) out.push({ kind: 'separator' });
-    out.push({ id: 'reveal', label: 'Open in Explorer', onSelect: a.onReveal });
+    out.push({ id: 'reveal', label: revealLabel(), onSelect: a.onReveal });
   }
   return out;
 }

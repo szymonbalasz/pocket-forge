@@ -422,15 +422,28 @@ pub fn explorer_args(path: &Path, select: bool) -> Vec<String> {
     }
 }
 
-/// The shell seam (FR-PRJ-59): opens Explorer at a path. Only the app installs the real one;
-/// tests record the call, so no test ever spawns Explorer.
+/// What the real shell runs off Windows (FR-PRJ-59), as the program and its arguments. macOS:
+/// `open -R <file>` shows a file selected in Finder, `open <folder>` opens a folder. Elsewhere
+/// `xdg-open` can't select a file, so it opens the file's folder.
+pub fn opener_command(macos: bool, path: &Path, select: bool) -> (&'static str, Vec<PathBuf>) {
+    match (macos, select) {
+        (true, true) => ("open", vec!["-R".into(), path.into()]),
+        (true, false) => ("open", vec![path.into()]),
+        (false, true) => ("xdg-open", vec![path.parent().unwrap_or(path).into()]),
+        (false, false) => ("xdg-open", vec![path.into()]),
+    }
+}
+
+/// The shell seam (FR-PRJ-59): opens Explorer (Finder on macOS) at a path. Only the app installs
+/// the real one; tests record the call, so no test ever spawns Explorer.
 pub trait Shell: Send + Sync {
     /// Opens Explorer with [`explorer_args`]. Explorer's exit code is not a failure; only a
     /// failed spawn is.
     fn reveal(&self, path: &Path, select: bool) -> std::io::Result<()>;
 }
 
-/// The real shell: spawns `explorer.exe` and doesn't wait for it.
+/// The real shell: spawns `explorer.exe`, or [`opener_command`] off Windows, and doesn't wait
+/// for it.
 #[derive(Debug, Default)]
 pub struct OsShell;
 
@@ -452,18 +465,9 @@ impl Shell for OsShell {
 
     #[cfg(not(windows))]
     fn reveal(&self, path: &Path, select: bool) -> std::io::Result<()> {
-        let dir = if select {
-            path.parent().unwrap_or(path)
-        } else {
-            path
-        };
-        let opener = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        std::process::Command::new(opener)
-            .arg(dir)
+        let (program, args) = opener_command(cfg!(target_os = "macos"), path, select);
+        std::process::Command::new(program)
+            .args(args)
             .spawn()
             .map(drop)
     }

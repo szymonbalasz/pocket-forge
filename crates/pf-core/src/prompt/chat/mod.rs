@@ -790,7 +790,11 @@ pub(crate) fn check_claude_path(p: &str) -> CoreResult<()> {
     if !named {
         return Err(CoreError::invalid(
             "claude_path",
-            "the path must end in claude.exe, claude.cmd or claude",
+            if cfg!(target_os = "macos") {
+                "the path must end in claude"
+            } else {
+                "the path must end in claude.exe, claude.cmd or claude"
+            },
         ));
     }
     if !path.is_absolute() {
