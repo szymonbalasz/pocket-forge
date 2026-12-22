@@ -120,7 +120,6 @@ fn fr_upd_28_32_no_key_prompt_or_chat_text_reaches_the_log() {
         default(info);
     }));
     pocket_forge_app::logging::init(Some(log.clone()), LevelFilter::TRACE);
-    tracing::info!("the first line");
 
     let core = Core::new(ctx).unwrap();
     ok(&core, "rgn_spend_set", json!({"cap": 100, "threshold": 50}));
@@ -201,15 +200,15 @@ fn fr_upd_28_32_no_key_prompt_or_chat_text_reaches_the_log() {
         json!({
             "kind": "error",
             "message": format!("SyntaxError: Unexpected token, \"{PROMPT}\" is not valid JSON"),
-            "stack": "render@index.js:1:2",
+            "stack": "render (index.js:1:2)",
         }),
     );
 
-    // A panic on a thread that quotes it (FR-UPD-28): a cut past the end of the text.
-    let end = std::hint::black_box(PROMPT.len() + 1);
+    // A panic on a thread that quotes it (FR-UPD-28).
+    let failed: Result<(), &str> = std::hint::black_box(Err(PROMPT));
     std::thread::Builder::new()
         .name("pf-test-panic".into())
-        .spawn(move || PROMPT[..end].len())
+        .spawn(move || failed.unwrap())
         .unwrap()
         .join()
         .unwrap_err();
@@ -227,13 +226,17 @@ fn fr_upd_28_32_no_key_prompt_or_chat_text_reaches_the_log() {
 
     // And the log did see all of it.
     for seen in [
-        "the first line",
+        &format!(
+            "Pocket Forge starts version={} os=",
+            pf_core::diag::version_label()
+        ),
+        "called `Result::unwrap()` on an `Err` value: \"<42 chars>\"",
         "command failed command=\"prm_chat_send\"",
         "not a New image draft",
         "job file unreadable",
         "command=\"provider_test_connection\" code=provider provider_failure",
         "UI error: SyntaxError",
-        "render@index.js:1:2",
+        "render (index.js:1:2)",
         "ERROR panic on thread pf-test-panic at ",
         "diagnostics.rs:",
     ] {

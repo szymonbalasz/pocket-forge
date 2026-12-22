@@ -11,7 +11,7 @@ pub(crate) fn cut(text: &str, max: usize) -> String {
 }
 
 /// Replaces quoted text by its length (FR-UPD-32). Parser errors and panics quote the data they
-/// failed on (`invalid type: string "…"`, `out of bounds of `…``), and that data can be a prompt,
+/// failed on (`invalid type: string "…"`, an `Err` value's `{:?}`), and that data can be a prompt,
 /// chat text or a file. Double quotes and backticks count; a quote without its end hides the
 /// rest. Kept as they are:
 ///

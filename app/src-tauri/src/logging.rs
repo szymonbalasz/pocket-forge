@@ -15,15 +15,9 @@ pub fn start() {
         .ok()
         .map(|dir| LogFile::new(&dir));
     init(log, LevelFilter::INFO);
-    tracing::info!(
-        version = %diag::version_label(),
-        os = %diag::os_label(),
-        pid = std::process::id(),
-        "Pocket Forge starts"
-    );
 }
 
-/// The global subscriber and the panic hook. Two layers, not one tee: only stderr gets colours,
+/// The global subscriber, the panic hook, and the start's line. Two layers, not one tee: only stderr gets colours,
 /// and a file that can't be written never shows up as an error on stderr.
 pub fn init(log: Option<LogFile>, level: LevelFilter) {
     let file = log.clone().map(|log| {
@@ -40,4 +34,10 @@ pub fn init(log: Option<LogFile>, level: LevelFilter) {
     if let Some(log) = log {
         diag::install_panic_hook(log);
     }
+    tracing::info!(
+        version = %diag::version_label(),
+        os = %diag::os_label(),
+        pid = std::process::id(),
+        "Pocket Forge starts"
+    );
 }
