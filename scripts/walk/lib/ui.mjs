@@ -124,13 +124,11 @@ export class Ui {
 
   // ---- steps both walks need
 
-  /** Home → + New → From image…, with the dialog's answer replaced. Returns the new project's
-   *  folder. */
-  async newMap(source, name) {
+  /** + New → From image… in the open section of Home, with the dialog's answer replaced. */
+  async create(files) {
     const { check } = this;
-    await check.until('Home shows Maps', () => this.text('prj-home-title'), 'Maps');
-    await check.until('the library is empty', () => this.id('prj-home-empty').isVisible());
-    await this.answerOpenDialog([source]);
+    await check.until('the section is empty', () => this.id('prj-home-empty').isVisible());
+    await this.answerOpenDialog(files);
     await this.id('prj-home-new').click();
     await this.id('prj-home-new-image').click();
     await check.until(
@@ -139,8 +137,20 @@ export class Ui {
         (await this.dialogRequests()).map((r) => [r.options.multiple, r.options.directory]),
       [[true, false]],
     );
+    await check.until(
+      `${files.length} new on Home`,
+      () => this.id('prj-home-card').count(),
+      files.length,
+    );
+  }
+
+  /** Creates the walk's first map. Returns its folder. */
+  async newMap(source, name) {
+    const { check } = this;
+    await check.until('Home shows Maps', () => this.text('prj-home-title'), 'Maps');
+    await this.create([source]);
     const dir = join(this.app.library, 'Maps', name);
-    await check.until('project.json is on disk', () => existsSync(join(dir, 'project.json')));
+    check.ok('project.json is on disk', existsSync(join(dir, 'project.json')));
     return dir;
   }
 

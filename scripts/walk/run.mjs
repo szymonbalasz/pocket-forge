@@ -5,7 +5,7 @@
 //   corepack pnpm --filter ./app tauri build --debug --no-bundle
 // Output: .pf-dev/walk/ (result.json, summary.md, one folder of screenshots per walk).
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { root } from '../lib/env.mjs';
@@ -14,10 +14,15 @@ import { checker, runWalk } from './lib/steps.mjs';
 import { summary } from './lib/summary.mjs';
 import { Ui } from './lib/ui.mjs';
 import coreLoop from './walks/core-loop.mjs';
+import homeAndSettings from './walks/home-and-settings.mjs';
 import promptChat from './walks/prompt-chat.mjs';
 
 /** Every walk, in the order they run. A new walk is one file and one line here. */
-const WALKS = { 'core-loop': coreLoop, 'prompt-chat': promptChat };
+const WALKS = {
+  'core-loop': coreLoop,
+  'prompt-chat': promptChat,
+  'home-and-settings': homeAndSettings,
+};
 
 const names = process.argv.slice(2).filter((a) => a !== '--');
 const unknown = names.filter((n) => !WALKS[n]);
@@ -52,7 +57,8 @@ for (const name of names.length ? names : Object.keys(WALKS)) {
   console.log(`\n▶ ${name}: ${walk.title}`);
   const shots = join(out, name);
   mkdirSync(shots, { recursive: true });
-  const dir = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'pf-walk-'));
+  // In the home folder, as a person's library is (the runner's own temp folder is on D:).
+  const dir = mkdtempSync(join(onRunner() ? homedir() : tmpdir(), 'pf-walk-'));
   const app = new App(dir, walk.env);
   const check = checker();
   const w = {
