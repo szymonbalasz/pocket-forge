@@ -783,7 +783,7 @@ fn step(core: &Core, t: Tracked) {
         Outcome::Wait(d) => delay = Some(d),
         Outcome::PollError(e) => {
             cur.poll_errors += 1;
-            tracing::warn!(job = %cur.job.id, errors = cur.poll_errors, error = %e, "poll failed");
+            tracing::warn!(job = %cur.job.id, errors = cur.poll_errors, error = e.code(), "poll failed");
             if cur.poll_errors >= MAX_POLL_ERRORS {
                 match commit_update(ctx, &mut state, &cur, poll_gave_up(&e)) {
                     Ok(j) => cur.job = j,
@@ -795,7 +795,7 @@ fn step(core: &Core, t: Tracked) {
         }
         Outcome::FetchError(e) => {
             cur.fetch_errors += 1;
-            tracing::warn!(job = %cur.job.id, errors = cur.fetch_errors, error = %e, "fetch failed; the job stays succeeded");
+            tracing::warn!(job = %cur.job.id, errors = cur.fetch_errors, error = e.code(), "fetch failed; the job stays succeeded");
             let shown = fetch_error_value(&e);
             if cur.job.error.as_ref() != Some(&shown) {
                 let u = SpoolUpdate {

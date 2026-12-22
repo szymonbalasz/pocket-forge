@@ -1600,6 +1600,9 @@ pub use crate::region_edit::confirm::{RgnConfirmAnswer, RgnConfirmRequest};
 /// MCP slice 1 (mcp-endpoint §9): Agent connections in Settings.
 pub use crate::mcp::{McpSettingsGet, McpSettingsSet};
 
+// Diagnostics (FR-UPD-29–31).
+pub use crate::diag::{DiagOpenLogs, DiagReport, DiagUiError};
+
 // ---------------------------------------------------------------- registry (append-only)
 
 /// A registry row: command name → JSON adapter.
@@ -1737,6 +1740,9 @@ registry![
     PrmBriefGet,
     PrmBriefPut,
     PrmChatBriefAccept,
+    DiagUiError,
+    DiagReport,
+    DiagOpenLogs,
 ];
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ pub mod context;
 mod core;
 pub mod create;
 pub mod decoded;
+pub mod diag;
 pub mod error;
 pub mod export;
 pub mod fsx;

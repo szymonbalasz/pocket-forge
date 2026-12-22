@@ -3,12 +3,14 @@ import { createRoot } from 'react-dom/client';
 
 import { api, appReady } from './api';
 import { App } from './shell/App';
+import { installErrorLog } from './shell/errorLog';
 import './shell/theme.css';
 import './shell/styles.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');
-createRoot(root).render(
+// FR-UPD-29: before the first render, so an error in it is logged too.
+createRoot(root, installErrorLog()).render(
   <StrictMode>
     <App />
   </StrictMode>,
