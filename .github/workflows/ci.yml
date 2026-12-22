@@ -23,6 +23,8 @@ env:
   PF_PROVIDER: fake
 
 # Jobs run in parallel; keep them balanced (AGENTS §5). Rebalance when one runs > 2× the median.
+# Rust caches: only main saves them. A branch can read main's, but nobody can read a branch's, and
+# GitHub keeps 10 GB per repository, so branch copies would push main's out.
 jobs:
   # Docs-only pushes skip the build and test jobs (hygiene always runs).
   changes:
@@ -96,6 +98,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.crate }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy -p ${{ matrix.crate }} --all-targets --locked -- -D warnings
       - run: cargo clippy -p ${{ matrix.crate }} --all-targets --release --locked -- -D warnings
       - run: cargo test -p ${{ matrix.crate }} --locked
@@ -167,6 +170,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-clippy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -191,6 +195,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -223,6 +228,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-core
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test -p pf-core --locked
 
   # macOS (owner's dev machine), three parallel jobs (GitHub runs at most five macOS jobs at once):
@@ -242,6 +248,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-clippy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -271,6 +278,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-app
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -297,6 +305,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-core
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Tests (pf-core, pf-provider incl. the Keychain round trip)
         run: cargo test -p pf-core -p pf-provider --locked
 
@@ -351,6 +360,7 @@ jobs:
         if: steps.head.outputs.build == 'true'
         with:
           key: release-mac
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pnpm/action-setup@v4
         if: steps.head.outputs.build == 'true'
       - uses: actions/setup-node@v4
