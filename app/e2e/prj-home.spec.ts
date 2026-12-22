@@ -71,6 +71,33 @@ test('FR-PRJ-49 section switching: the rail picks the section; Items is empty; t
   expect(names).toContain('project_close');
 });
 
+test('FR-PRJ-67 FR-PRJ-68 FR-PRJ-69 Ctrl+F searches Home: cards filter, the other section’s matches open with the search kept, no match, Esc', async ({
+  page,
+}) => {
+  await expect(cards(page)).toHaveCount(2);
+  const field = page.getByTestId('prj-home-search');
+  await page.keyboard.press('Control+f');
+  await expect(field).toBeFocused();
+  await page.keyboard.type('CR');
+  await expect(page.getByTestId('prj-home-card-name')).toHaveText(['Crypt']);
+  await expect(page.getByTestId('prj-home-search-others')).toHaveCount(0);
+
+  await field.fill('gob');
+  await expect(page.getByTestId('prj-home-no-match')).toContainText('No maps match “gob”.');
+  await expect(page.getByTestId('prj-home-search-others')).toHaveText('Also in Tokens (1)');
+  await page.getByTestId('prj-home-search-other').click();
+  await expect(page.getByTestId('prj-home-title')).toHaveText('Tokens');
+  await expect(page.getByTestId('prj-home-card-name')).toHaveText(['Goblin']);
+  await expect(field).toHaveValue('gob');
+  await expect(field).toBeFocused();
+
+  await page.getByTestId('prj-rail-maps').click();
+  await expect(page.getByTestId('prj-home-no-match')).toBeVisible();
+  await field.press('Escape');
+  await expect(field).toHaveValue('');
+  await expect(cards(page)).toHaveCount(2);
+});
+
 test('FR-PRJ-03 FR-PRJ-06 FR-PRJ-08 dropping images creates cards, summarises skips, and a second drop is already in library', async ({
   page,
 }) => {
