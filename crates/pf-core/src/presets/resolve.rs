@@ -1,4 +1,4 @@
-//! `pre_resolve` (FR-PRE-06 to 11): what a preset sets in the New image tab and the export
+//! `pre_resolve` (FR-PRE-06 to 11, 22): what a preset sets in the New image tab and the export
 //! settings, for one model. It writes nothing. Each group has its own pure function over the
 //! model's capabilities; the command gathers what they need, outside the state lock.
 
@@ -58,6 +58,9 @@ pub struct ResolvedExport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_px_per_square: Option<Option<i64>>,
     pub format: ExportFormat,
+    /// Only when the target needs one and the project has no source for it (FR-PRE-22).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub creature_size: Option<f64>,
 }
 
 /// What to put into the New image draft and the export settings. An absent group is left alone.
@@ -196,11 +199,25 @@ pub(super) fn resolve_packs(
     Some(out)
 }
 
-pub(super) fn resolve_export(preset: &Preset) -> Option<ResolvedExport> {
+/// The export group. FR-PRE-22: a target needs a source px per square, so a project that
+/// `lacks_source` (no creature size, no grid) gets creature size 1, with a notice.
+pub(super) fn resolve_export(
+    preset: &Preset,
+    lacks_source: bool,
+    notices: &mut Vec<PresetNotice>,
+) -> Option<ResolvedExport> {
     let e = preset.values.export.as_ref()?;
+    let sized = lacks_source && preset.kind == Kind::Token && e.target_px_per_square.is_some();
+    if sized {
+        notices.push(PresetNotice::new(
+            "creature_size_set",
+            "The creature size is set to 1, because the target px per square needs one.",
+        ));
+    }
     Some(ResolvedExport {
         target_px_per_square: (preset.kind == Kind::Token).then_some(e.target_px_per_square),
         format: e.format,
+        creature_size: sized.then_some(1.0),
     })
 }
 
@@ -270,11 +287,12 @@ impl Command for PreResolve {
 
     fn run(core: &Core, input: PreResolveInput) -> CoreResult<PreResolveOutput> {
         // Only this needs the state lock: the model and the pack folders are read without it.
-        let (preset, settings) = {
+        let (preset, settings, lacks_source) = {
             let state = core.state();
             let preset = effective(&state.settings)
                 .find(&input.preset_id)
                 .ok_or_else(|| not_found("preset_id"))?;
+            let mut lacks_source = false;
             if input.project_id.is_some() {
                 let p = state.project.as_ref().ok_or_else(no_project)?;
                 crate::project::check_open_id(p, input.project_id)?;
@@ -284,8 +302,9 @@ impl Command for PreResolve {
                         "that preset is for another asset type",
                     ));
                 }
+                lacks_source = !crate::export::current_settings(&state.exp, p).has_source();
             }
-            (preset, state.settings.clone())
+            (preset, state.settings.clone(), lacks_source)
         };
         let mut notices = vec![];
         let (model_id, caps) = choose_model(core, &preset, &input.model_id, &mut notices)?;
@@ -295,6 +314,7 @@ impl Command for PreResolve {
         let controls = resolve_background(&preset, &caps, &mut notices);
         let picked = find_picked(&core.ctx, &settings, &picks(&preset));
         let packs = resolve_packs(&preset, picked, &caps, &mut notices);
+        let export = resolve_export(&preset, lacks_source, &mut notices);
         Ok(PreResolveOutput {
             model_id,
             values: ResolvedValues {
@@ -302,7 +322,7 @@ impl Command for PreResolve {
                 size,
                 controls,
                 packs,
-                export: resolve_export(&preset),
+                export,
             },
             notices,
         })

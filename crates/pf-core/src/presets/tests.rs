@@ -881,6 +881,55 @@ fn fr_pre_17_the_target_is_a_number_or_null_on_tokens_and_absent_on_items() {
     assert_eq!(r["values"]["export"], json!({"format": "webp"}));
 }
 
+/// Size 1 only with a target and neither a creature size nor a grid, and only for a project.
+#[test]
+fn fr_pre_22_a_target_without_a_source_sets_creature_size_1() {
+    let e = env();
+    let new = json!({"section": "tokens", "name": "Ogre"});
+    let path = e.ok("gen_project_create", new)["path"].clone();
+    let id = e.ok("project_open", json!({"path": path}))["project_id"].clone();
+    let top_down = json!("builtin:token-top-down");
+    let resolve = |preset: &Value| {
+        let input = json!({"preset_id": preset, "model_id": WH, "project_id": id});
+        let r = e.ok("pre_resolve", input);
+        let codes: Vec<String> = codes(&r).into_iter().map(String::from).collect();
+        (r["values"]["export"].clone(), codes)
+    };
+    let kept = json!({"target_px_per_square": 140, "format": "png"});
+    let mut sized = kept.clone();
+    sized["creature_size"] = json!(1.0);
+    let set = vec!["creature_size_set".to_owned()];
+    assert_eq!(resolve(&top_down), (sized.clone(), set.clone()));
+    // Without a project there is nothing to look at.
+    assert_eq!(e.resolve(&top_down, WH)["values"]["export"], kept);
+    // No target, no need for a source.
+    let full = json!({"export": {"format": "png"}});
+    let full = e.save("token", "Full", full).unwrap()["id"].clone();
+    assert!(resolve(&full).1.is_empty());
+
+    // What it gives can be saved as it is, before the first image, and is then kept.
+    let settings = |size: Value, px: Value| {
+        let grid = json!({"mode": "px", "source_px_per_square": px});
+        let mut s = json!({"grid": grid, "target_px_per_square": null, "format": "png"});
+        s["creature_size"] = size;
+        e.ok("export_set_settings", json!({"settings": s}));
+    };
+    let mut both = sized;
+    both["grid"] = json!({"mode": "px"});
+    e.ok("export_set_settings", json!({"settings": both}));
+    assert_eq!(resolve(&top_down), (kept.clone(), vec![]));
+    settings(json!(3), Value::Null);
+    assert_eq!(
+        resolve(&top_down),
+        (kept.clone(), vec![]),
+        "an existing size"
+    );
+    settings(Value::Null, json!(70));
+    assert_eq!(resolve(&top_down), (kept, vec![]), "an existing grid");
+    settings(Value::Null, Value::Null);
+    assert_eq!(resolve(&top_down).1, set);
+}
+
 // ---------------------------------------------------------------- the state lock
 
 /// Says whether the core's state was locked while pack files were looked at.
