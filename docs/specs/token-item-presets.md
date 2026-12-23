@@ -216,7 +216,7 @@ All picks below were accepted as written (#79).
 | OQ-PRE-15 | Changes to [asset-project](asset-project.md) and the schema | **A. Accept §8's new optional fields and the `presets` settings section** / B. A `presets.json` of its own: damage to one file can't touch the other, but one more file to guard | Yes | 1–3, PRJ |
 
 ## Appendix A: built-in presets
-The first of each kind is the one a new project starts with. Every shape has a long side of 1024 px, and every export is PNG.
+The first of each kind is the one a new project starts with. Every shape has a long side of 1024 px, and every export is PNG. Helper ids are shown without their `builtin:` prefix.
 
 | id | Name | Helpers | Aspect | Background | Target |
 |---|---|---|---|---|---|
