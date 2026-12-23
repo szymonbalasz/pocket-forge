@@ -311,6 +311,7 @@ export default {
       const { check, ui } = w;
       await helper(w, NO_TEXT).click();
       await check.until('one is left', () => ticked(w), [SINGLE]);
+      // Use the grid changed the label already. "Delete the pack" sees a helper change it alone.
       check.eq('it says changed', labelled('Token, top-down · changed')(await label(w)), true);
       const { draft } = await check.until(
         'the ticks are on disk',
@@ -484,8 +485,15 @@ export default {
       await ui.choose('pre-row-select', PORTRAIT);
       await check.until('Token, portrait', () => label(w), labelled('Token, portrait'));
       check.eq('two other helpers', await ticked(w), [PORTRAIT, NO_TEXT]);
+      await helper(w, NO_TEXT).click();
+      await check.until(
+        'a helper alone is a change',
+        () => label(w),
+        labelled('Token, portrait · changed'),
+      );
+      check.eq('one helper is left', await ticked(w), [PORTRAIT]);
       await ui.choose('gen-size-aspect', '3:4');
-      await check.until('3:4 is a change', () => label(w), labelled('Token, portrait · changed'));
+      await check.until('3:4 is set', () => ui.text('gen-size-aspect'), labelled('3:4'));
       await check.until(
         '140 px per square is on disk',
         () => project(w, 'Tokens', 'Wraith').export.target_px_per_square,
