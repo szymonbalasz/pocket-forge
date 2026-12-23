@@ -61,7 +61,7 @@ Open since 2026-11-10. I found no answer in the decisions log, the specs or the 
 | #61's integrator calls: Undo for Discard all is lost on a restart; a dropped base image keeps its file name; New chat ends the backend session | Keep them |
 | File the `image-webp` 16384 px bug upstream (OQ-IMG-12) | Not now |
 
-**Rulings to confirm:** R28–R45, R75–R112 and R119–R173 in [rulings.md](rulings.md). The ones you'd notice most: R101 (quitting closes the project first), R102 (a lost job is never resubmitted by Retry), R98 (undo leaves the New image draft alone), and from this batch:
+**Rulings to confirm:** R28–R45, R75–R112 and R119–R178 in [rulings.md](rulings.md). The ones you'd notice most: R101 (quitting closes the project first), R102 (a lost job is never resubmitted by Retry), R98 (undo leaves the New image draft alone), and from this batch:
 - R164: a save or an accept pressed while the project closes or switches does nothing.
 - R167: in New image, too, the confirm dialog closes when its estimate goes away, for example offline.
 - R169: a fitted canvas stays fitted when the picker or a panel changes its size, until you zoom or pan.
