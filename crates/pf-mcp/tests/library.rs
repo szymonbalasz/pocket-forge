@@ -156,6 +156,48 @@ fn fr_exp_37_export_run_follows_the_keep_transparency_setting() {
     assert_eq!(plan["transparent"], true);
 }
 
+#[test]
+fn fr_exp_06_r170_creature_size_left_out_null_and_a_value() {
+    let a = app();
+    let (id, _) = token_project(&a);
+    let own = json!({"grid": {"mode": "px"}, "creature_size": 2, "target_px_per_square": 64, "format": "png"});
+    a.core
+        .dispatch("export_set_settings", json!({"settings": own}))
+        .unwrap();
+    let saved = a.core.dispatch("export_get_settings", json!({})).unwrap();
+    // The agent's grid: 64 px a square, one square for this 64 px image.
+    let with = |size: Option<Value>| {
+        let mut s = settings_70px();
+        s["target_px_per_square"] = json!(64);
+        if let Some(v) = size {
+            s["creature_size"] = v;
+        }
+        json!({"project_id": id, "settings": s})
+    };
+    for (size, width) in [
+        (None, 128),
+        (Some(Value::Null), 64),
+        (Some(json!(0.5)), 32),
+        (Some(json!(1)), 64),
+        (Some(json!(1.0)), 64),
+    ] {
+        assert_eq!(a.ok("export_plan", with(size.clone()))["width"], width);
+        let out = a.ok("export_run", with(size.clone()));
+        assert_eq!(out["width"], width, "{size:?}");
+        std::fs::remove_file(out["path"].as_str().unwrap()).unwrap();
+    }
+    let e = a.call("export_run", with(Some(json!(5)))).unwrap_err();
+    assert_eq!(
+        (e.code.as_str(), e.field.as_deref()),
+        ("invalid_settings", Some("creature_size"))
+    );
+    assert_eq!(
+        a.core.dispatch("export_get_settings", json!({})).unwrap(),
+        saved,
+        "one run's choice isn't saved"
+    );
+}
+
 // ---------------------------------------------------------------- create (FR-MCP-20)
 
 #[test]

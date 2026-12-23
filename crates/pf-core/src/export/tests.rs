@@ -1235,6 +1235,9 @@ fn close_hook_cancels_a_running_export() {
 #[path = "menu_tests.rs"]
 mod menu;
 
+#[path = "creature_tests.rs"]
+mod creature_tests;
+
 #[path = "alpha_tests.rs"]
 mod alpha;
 
