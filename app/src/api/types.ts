@@ -394,9 +394,15 @@ export interface ExportGrid {
 
 export type ExportFormat = 'png' | 'jpeg' | 'webp';
 
+/** A token's squares a side (FR-PRE-19). */
+export type CreatureSize = 0.5 | 1 | 2 | 3 | 4;
+
 /** The export settings the owner edits (EXP §9 `export_set_settings` input). */
 export interface ExportSettingsInput {
   grid: ExportGrid;
+  /** Tokens only: while set, it counts instead of the grid (FR-EXP-06). Null = none. Left out =
+   *  the project's current value (R170). */
+  creature_size?: CreatureSize | null;
   target_px_per_square: number | null;
   format: ExportFormat;
   /** Keep the base image's transparency (FR-EXP-37). Left out = the project's current value; never
@@ -412,7 +418,8 @@ export interface ExportSettings extends Partial<ExportSettingsInput> {
 }
 
 /** `invalid_settings` limit (`detail.limit`): the bound the field broke. */
-export type ExportLimit = { min: number } | { max: number } | { requires: string };
+export type ExportLimit =
+  { min: number } | { max: number } | { requires: string } | { one_of: number[] };
 
 /** `export_plan` result (FR-EXP-24). `path` is relative to the project folder. */
 export interface ExportPlan {

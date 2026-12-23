@@ -2,9 +2,9 @@
 // the plan line, Start / Replace, progress with Cancel, errors with Retry, and the done toast.
 // `Ctrl+E` expands the section and focuses it.
 import { useEffect, useRef, useState } from 'react';
-import { Collapsible, RadioGroup, Toast, ToggleGroup, Tooltip } from 'radix-ui';
+import { Collapsible, RadioGroup, Select, Toast, ToggleGroup, Tooltip } from 'radix-ui';
 
-import type { ExportFormat } from '../../api';
+import type { CreatureSize, ExportFormat } from '../../api';
 import { useSlotIdle } from '../../shared/slot';
 import { projectHasImage } from '../../shared/generateTabs';
 import { useProjectState } from '../../store/project';
@@ -13,6 +13,7 @@ import { exportStore, useExportState, type AgentExport } from './store';
 import {
   alphaBox,
   closeQuestion,
+  CREATURE_SIZE_LABELS,
   fileNameOf,
   formatBytes,
   formHasSource,
@@ -21,6 +22,7 @@ import {
   replaceNote,
   startState,
   type FieldName,
+  type TextField,
 } from './view';
 import './export.css';
 
@@ -44,7 +46,7 @@ function Field({
   inputMode,
   testId,
 }: {
-  id: FieldName;
+  id: TextField;
   label: string;
   value: string;
   disabled?: boolean;
@@ -72,6 +74,73 @@ function Field({
         </span>
       )}
     </label>
+  );
+}
+
+const USE_GRID = 'grid';
+const SIZE_OPTIONS = [
+  ...CREATURE_SIZE_LABELS.map((s) => ({ value: String(s.size), label: s.label })),
+  { value: USE_GRID, label: 'Use the grid' },
+];
+
+/** FR-PRE-19, 20: the squares a side a token takes. It takes the grid's place. */
+function CreatureSizeSelect({
+  value,
+  disabled,
+  error,
+}: {
+  value: CreatureSize | null;
+  disabled: boolean;
+  error: string | null;
+}) {
+  const id = 'exp-panel-creature-size';
+  const at = value === null ? USE_GRID : String(value);
+  return (
+    <div className="exp-field">
+      <span className="exp-field-label small muted">Creature size (squares a side)</span>
+      <Select.Root
+        value={at}
+        disabled={disabled}
+        onValueChange={(v) =>
+          void exportStore.edit({
+            creatureSize: v === USE_GRID ? null : (Number(v) as CreatureSize),
+          })
+        }
+      >
+        <Select.Trigger
+          className="exp-select"
+          aria-label="Creature size"
+          aria-invalid={error ? true : undefined}
+          data-testid={id}
+          data-value={at}
+        >
+          <Select.Value />
+          <Select.Icon className="muted">▾</Select.Icon>
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Content className="exp-select-content" position="popper" sideOffset={2}>
+            <Select.Viewport>
+              {SIZE_OPTIONS.map((o) => (
+                <Select.Item
+                  key={o.value}
+                  className="exp-select-item"
+                  value={o.value}
+                  data-testid={`${id}-option`}
+                  data-record-id={o.value}
+                >
+                  <Select.ItemText>{o.label}</Select.ItemText>
+                </Select.Item>
+              ))}
+            </Select.Viewport>
+          </Select.Content>
+        </Select.Portal>
+      </Select.Root>
+      {error && (
+        <span className="small error" data-testid={`${id}-error`}>
+          {error}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -180,16 +249,17 @@ export function ExportPanel() {
   const s = useExportState();
   const body = useRef<HTMLDivElement>(null);
   // FR-GEN-03: Export is disabled with `no_image` until the first pick; nothing is prefetched.
+  // The settings are followed all the same: they can be set before it (FR-EXP-04, #79).
   const noImage = !!project && !projectHasImage(project);
-  const projectId = project && !noImage ? project.project_id : null;
+  const projectId = project?.project_id ?? null;
   useSlotIdle(!project);
 
   useEffect(() => {
     void exportStore.listen();
   }, []);
   useEffect(() => {
-    void exportStore.bind(projectId);
-  }, [projectId]);
+    void exportStore.bind(projectId, !noImage);
+  }, [projectId, noImage]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isExportChord(e)) return;
@@ -203,7 +273,7 @@ export function ExportPanel() {
     if (!s.focusTick) return;
     const id = requestAnimationFrame(() => {
       const el = body.current?.querySelector<HTMLElement>(
-        '[data-testid="exp-panel-grid-mode"] [data-state="on"], input:not(:disabled)',
+        '[data-testid="exp-panel-creature-size"], [data-testid="exp-panel-grid-mode"] [data-state="on"], input:not(:disabled)',
       );
       // A modifier chord doesn't count as keyboard modality in Chromium, so ask for the ring
       // (ui-guidelines: focus ring always visible).
@@ -235,7 +305,7 @@ export function ExportPanel() {
     plan,
     format: form.format,
     running: !!run,
-    blocked: !!s.fieldError || !!s.planError,
+    blocked: !!s.fieldError || !!s.planError || s.planFor !== s.settings,
     menuBusy: s.menuBusy,
     agentBusy: !!s.agentRun && s.agentRun.outcome === null,
   });
@@ -288,54 +358,67 @@ export function ExportPanel() {
             </p>
           )}
           <fieldset className="exp-fieldset" disabled={!project || noImage}>
-            <div className="exp-row">
-              <span className="small muted">Grid</span>
-              <ToggleGroup.Root
-                type="single"
-                className="exp-toggle"
-                value={form.mode}
-                aria-label="Grid input"
-                data-testid="exp-panel-grid-mode"
-                onValueChange={(v) => v && void exportStore.edit({ mode: v as 'px' | 'cells' })}
-              >
-                <ToggleGroup.Item value="px" data-testid="exp-panel-grid-mode-px">
-                  Px per square
-                </ToggleGroup.Item>
-                <ToggleGroup.Item value="cells" data-testid="exp-panel-grid-mode-cells">
-                  Cells
-                </ToggleGroup.Item>
-              </ToggleGroup.Root>
-            </div>
-            {form.mode === 'px' ? (
+            {project?.kind === 'token' && (
               <div className="exp-row">
-                <Field
-                  id="source"
-                  label="Source px per square"
-                  value={form.source}
-                  inputMode="decimal"
-                  error={err('source')}
-                  testId="exp-panel-grid-source"
+                <CreatureSizeSelect
+                  value={form.creatureSize ?? null}
+                  disabled={noImage}
+                  error={err('creatureSize')}
                 />
               </div>
-            ) : (
-              <div className="exp-row">
-                <Field
-                  id="cols"
-                  label="Columns"
-                  value={form.cols}
-                  inputMode="numeric"
-                  error={err('cols')}
-                  testId="exp-panel-grid-cols"
-                />
-                <Field
-                  id="rows"
-                  label="Rows (optional)"
-                  value={form.rows}
-                  inputMode="numeric"
-                  error={err('rows')}
-                  testId="exp-panel-grid-rows"
-                />
-              </div>
+            )}
+            {!form.creatureSize && (
+              <>
+                <div className="exp-row">
+                  <span className="small muted">Grid</span>
+                  <ToggleGroup.Root
+                    type="single"
+                    className="exp-toggle"
+                    value={form.mode}
+                    aria-label="Grid input"
+                    data-testid="exp-panel-grid-mode"
+                    onValueChange={(v) => v && void exportStore.edit({ mode: v as 'px' | 'cells' })}
+                  >
+                    <ToggleGroup.Item value="px" data-testid="exp-panel-grid-mode-px">
+                      Px per square
+                    </ToggleGroup.Item>
+                    <ToggleGroup.Item value="cells" data-testid="exp-panel-grid-mode-cells">
+                      Cells
+                    </ToggleGroup.Item>
+                  </ToggleGroup.Root>
+                </div>
+                {form.mode === 'px' ? (
+                  <div className="exp-row">
+                    <Field
+                      id="source"
+                      label="Source px per square"
+                      value={form.source}
+                      inputMode="decimal"
+                      error={err('source')}
+                      testId="exp-panel-grid-source"
+                    />
+                  </div>
+                ) : (
+                  <div className="exp-row">
+                    <Field
+                      id="cols"
+                      label="Columns"
+                      value={form.cols}
+                      inputMode="numeric"
+                      error={err('cols')}
+                      testId="exp-panel-grid-cols"
+                    />
+                    <Field
+                      id="rows"
+                      label="Rows (optional)"
+                      value={form.rows}
+                      inputMode="numeric"
+                      error={err('rows')}
+                      testId="exp-panel-grid-rows"
+                    />
+                  </div>
+                )}
+              </>
             )}
             <div className="exp-row">
               <Field

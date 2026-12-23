@@ -13,3 +13,10 @@ export const exportFeature: Feature = {
 // #63: the image menus other features place, and the menu exports' store (tests).
 export { CanvasMenu, FileMenu, PackImageMenu, revealEntry } from './Menus';
 export { menuExport } from './menu';
+// #79: the one way in for other features that set export settings (presets).
+export {
+  applyExportSettings,
+  onExportSettings,
+  type ExportSettingsListener,
+  type ExportSettingsPatch,
+} from './store';

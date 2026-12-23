@@ -1178,7 +1178,9 @@ impl Command for ProjectRestoreRevision {
         let mut state = core.state();
         let install_id = state.settings.install_id;
         let p = state.project.as_mut().ok_or_else(no_project)?;
-        project::restore_revision(&core.ctx, install_id, p, input.rev_id)
+        let entry = project::restore_revision(&core.ctx, install_id, p, input.rev_id)?;
+        crate::export::on_base_changed(&core.ctx, &mut state);
+        Ok(entry)
     }
 }
 
@@ -1436,7 +1438,9 @@ impl Command for ProjectBaseFromFile {
             {
                 placed.discard(copy.dir());
             }
-            committed?
+            let committed = committed?;
+            crate::export::on_base_changed(&core.ctx, &mut state);
+            committed
         };
         // #61: like an accept or a pick, the chat starts a fresh thread (PRM FR-PRM-47).
         crate::prompt::chat::start_after_commit(

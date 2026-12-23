@@ -164,6 +164,42 @@ test('FR-EXP-30 Export as on the canvas starts with format_override and the pane
   expect(screen.getByTestId('exp-toast-copy')).toBeTruthy();
 });
 
+test('FR-EXP-30 Export as follows the creature size; a size that no longer fits is named as such', async () => {
+  let refuse = false;
+  await setup({
+    export_get_settings: () => ({
+      ...SETTINGS,
+      creature_size: 2,
+      target_px_per_square: 140,
+      source_px_per_square: 512,
+    }),
+    export_save_default: () => ({ path: 'C:/out/Ogre_140px.png' }),
+    export_start: () =>
+      refuse
+        ? Promise.reject({
+            code: 'invalid_settings',
+            message: 'scale is out of range',
+            field: 'scale',
+            detail: { limit: { max: 4 } },
+          })
+        : { export_id: '01JEXP00000000000000000021' },
+  });
+  const sent = { ...SENT, creature_size: 2, target_px_per_square: 140 };
+  await act(() => menuExport.canvasExportAs('webp'));
+  expect(core.calls.at(-1)!.input).toEqual({
+    settings: sent,
+    replace: false,
+    format_override: 'webp',
+  });
+  await done('01JEXP00000000000000000021', 'C:/out/Ogre_140px.webp');
+  refuse = true;
+  await act(() => menuExport.canvasExportAs('png'));
+  expect(menuExport.get()).toMatchObject({
+    phase: 'failed',
+    error: 'Check the size in the Export panel: At most 4× upscale',
+  });
+});
+
 test('FR-EXP-30 an existing file asks Replace in the toast and writes nothing until Replace', async () => {
   let calls = 0;
   await setup({

@@ -1,7 +1,7 @@
 // Same vectors as `pf-imaging` sizing.rs, so the mocked plan matches the core's.
 import { describe, expect, test } from 'vitest';
 
-import type { ExportGrid, ExportLimit } from '../../api';
+import type { CreatureSize, ExportGrid, ExportLimit } from '../../api';
 import {
   exportFileName,
   exportPath,
@@ -31,6 +31,29 @@ function invalid(f: () => unknown): { field: string; limit: ExportLimit } {
 describe('export sizing (mirror of sizing.rs)', () => {
   test('FR-EXP-06 cells give source as width over cols', () => {
     expect(sourcePxPerSquare(cells(30, 40), 4200, 5600)).toEqual({ source: 140, warning: null });
+  });
+
+  test('FR-PRE-20 a creature size: the long side fills its squares, and the grid is ignored', () => {
+    const at = (w: number, h: number, size: CreatureSize) => planSize(w, h, px(9999), 140, size);
+    for (const [size, out] of [
+      [0.5, 70],
+      [1, 140],
+      [2, 280],
+      [3, 420],
+      [4, 560],
+    ] as const) {
+      expect(at(1024, 1024, size)).toMatchObject({
+        source: 1024 / size,
+        width: out,
+        height: out,
+        warnings: [],
+      });
+      expect(at(800, 1000, size)).toMatchObject({ width: Math.round(out * 0.8), height: out });
+    }
+    expect(invalid(() => at(1024, 1024, 5 as CreatureSize))).toEqual({
+      field: 'creature_size',
+      limit: { one_of: [0.5, 1, 2, 3, 4] },
+    });
   });
 
   test('FR-EXP-06 a non-square grid warns without blocking', () => {

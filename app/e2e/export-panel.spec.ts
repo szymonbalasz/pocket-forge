@@ -274,3 +274,67 @@ test('FR-EXP-37 an opaque image has no Keep transparency checkbox', async ({ pag
   await expect(start(page)).toBeEnabled();
   await expect(page.getByTestId('exp-panel-alpha')).toBeHidden();
 });
+
+test('FR-PRE-19 FR-PRE-20 FR-PRE-21 a creature size takes the grid’s place on a token', async ({
+  page,
+}) => {
+  await openExport(page, {
+    name: 'Ogre',
+    kind: 'token',
+    image: { w: 1024, h: 1024 },
+    transparent: true,
+  });
+  await expandExport(page);
+  const size = page.getByTestId('exp-panel-creature-size');
+  const grid = page.getByTestId('exp-panel-grid-mode');
+  const target = page.getByTestId('exp-panel-target-ppsq');
+  const pick = async (value: string) => {
+    await size.click();
+    await page
+      .locator(`[data-testid="exp-panel-creature-size-option"][data-record-id="${value}"]`)
+      .click();
+  };
+  // Ctrl+E focuses the section's first control; a token that never had a size uses the grid.
+  await expect(size).toBeFocused();
+  await expect(size).toHaveText(/Use the grid/);
+  await expect(grid).toBeVisible();
+  await expect(target).toBeDisabled();
+
+  await pick('2');
+  await expect(size).toHaveText(/Large 2/);
+  await expect(grid).toBeHidden();
+  await expect(page.getByTestId('exp-panel-grid-source')).toBeHidden();
+  await target.fill('140');
+  await expect(plan(page)).toContainText('1024×1024 → 280×280');
+  await expect(plan(page)).toContainText('exports/Ogre_140px.png');
+  await expect(page.getByTestId('edt-view-display')).toBeEnabled();
+  await pick('0.5');
+  await expect(plan(page)).toContainText('1024×1024 → 70×70');
+  await start(page).click();
+  await expect(page.getByTestId('exp-toast')).toContainText('Exported Ogre_140px.png');
+  expect((await exportState(page)).starts.at(-1)!.settings).toMatchObject({
+    creature_size: 0.5,
+    target_px_per_square: 140,
+  });
+
+  // No grid is set: the target goes with the size.
+  await pick('grid');
+  await expect(grid).toBeVisible();
+  await expect(target).toHaveValue('');
+  await expect(plan(page)).toContainText('1024×1024 · Full resolution');
+  // With one, both stay.
+  await page.getByTestId('exp-panel-grid-source').fill('256');
+  await target.fill('128');
+  await pick('4');
+  await expect(plan(page)).toContainText('→ 512×512');
+  await pick('grid');
+  await expect(page.getByTestId('exp-panel-grid-source')).toHaveValue('256');
+  await expect(target).toHaveValue('128');
+});
+
+test('FR-PRE-19 a map has no creature size', async ({ page }) => {
+  await openExport(page);
+  await expandExport(page);
+  await expect(page.getByTestId('exp-panel-grid-mode')).toBeVisible();
+  await expect(page.getByTestId('exp-panel-creature-size')).toHaveCount(0);
+});

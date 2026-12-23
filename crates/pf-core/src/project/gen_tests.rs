@@ -197,7 +197,8 @@ fn fr_gen_03_region_edit_masks_and_export_fail_with_no_image() {
         "target_px_per_square": 70, "format": "png"}});
     assert_eq!(code("export_plan", settings.clone()), ErrorCode::NoImage);
     assert_eq!(code("export_start", settings.clone()), ErrorCode::NoImage);
-    assert_eq!(code("export_set_settings", settings), ErrorCode::NoImage);
+    // The settings themselves can be saved (FR-EXP-04, #79).
+    core.dispatch("export_set_settings", settings).unwrap();
     // Store-level: the decoded handle says the same.
     let st = core.state();
     let p = st.project.as_ref().unwrap();
