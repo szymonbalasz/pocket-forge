@@ -1,7 +1,6 @@
 // FR-PRE-15: the preset and, on Tokens, the creature size in the Generate new… dialog. GEN's
 // dialog renders them and holds the choice; `startOf` turns it into what the project starts with.
-import type { PresetKind } from '../../api';
-import type { CreatureSize } from './exportSettings';
+import type { CreatureSize, PresetKind } from '../../api';
 import { CREATURE_SIZES, firstChoice, presetError } from './logic';
 import { NO_PRESET, PickList } from './PickList';
 import { loadPresets, presets, usePresets } from './store';

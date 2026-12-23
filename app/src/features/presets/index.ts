@@ -14,12 +14,6 @@ export {
   type PresetGroup,
   type PresetSetup,
 } from './logic';
-export {
-  applyExportSettings,
-  onExportSettings,
-  type CreatureSize,
-  type ExportSettingsPatch,
-} from './exportSettings';
 
 export const presetsFeature: Feature = {
   id: 'presets',

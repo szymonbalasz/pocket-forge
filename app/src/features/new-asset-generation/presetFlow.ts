@@ -6,6 +6,7 @@ import {
   api,
   ApiError,
   type Capabilities,
+  type CreatureSize,
   type ExportSettingsInput,
   type Preset,
   type PresetLabel,
@@ -22,12 +23,11 @@ import {
 import { errorText, type UiError } from '../../shared/spend/errors';
 import type { Latest } from '../../shared/spend/latest';
 import { isOffline, touchedValues } from '../../shared/spend/models';
+import { applyExportSettings } from '../export';
 import {
-  applyExportSettings,
   presets,
   rowNotices,
   setsGroup,
-  type ExportSettingsPatch,
   type PresetGroup,
   type PresetSetup,
   type PresetStart,
@@ -249,8 +249,7 @@ export function createPresetFlow(host: PresetHost) {
         if (moved(from)) continue;
         // Before the tab, so that a refusal applies nothing.
         const patch = { ...r.values.export, ...(size === null ? {} : { creature_size: size }) };
-        if (Object.keys(patch).length)
-          await applyExportSettings(projectId, patch as ExportSettingsPatch);
+        if (Object.keys(patch).length) await applyExportSettings(projectId, patch);
         if (late()) return;
         if (moved(from)) continue;
         applying = null;
@@ -332,9 +331,9 @@ export function createPresetFlow(host: PresetHost) {
     }
   }
 
-  async function setCreatureSize(projectId: string, size: number): Promise<void> {
+  async function setCreatureSize(projectId: string, size: CreatureSize): Promise<void> {
     try {
-      await applyExportSettings(projectId, { creature_size: size } as ExportSettingsPatch);
+      await applyExportSettings(projectId, { creature_size: size });
       if (get().projectId === projectId) host.saveDraftSoon();
     } catch (e) {
       if (get().projectId === projectId)

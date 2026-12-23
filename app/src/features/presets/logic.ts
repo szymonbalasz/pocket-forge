@@ -1,5 +1,6 @@
 // Pure rules of the presets in the window (FR-PRE-02, 05, 12, 15, 17).
 import type {
+  CreatureSize,
   ExportFormat,
   Preset,
   PresetKind,
@@ -10,7 +11,6 @@ import type {
   PresetValues,
   PromptHelper,
 } from '../../api';
-import type { CreatureSize } from './exportSettings';
 
 /** FR-PRE-19, in the Export panel's words. */
 export const CREATURE_SIZES: readonly { value: CreatureSize; label: string }[] = [

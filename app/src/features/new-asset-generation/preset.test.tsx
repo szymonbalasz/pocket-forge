@@ -21,7 +21,8 @@ const ex = vi.hoisted(() => ({
   fail: null as unknown,
   listeners: new Set<(p: string, s: never, by: 'user' | 'apply') => void>(),
 }));
-vi.mock('../presets/exportSettings', () => ({
+vi.mock('../export', async (original) => ({
+  ...(await original<typeof import('../export')>()),
   applyExportSettings: async (projectId: string, patch: Record<string, unknown>) => {
     if (ex.fail) throw ex.fail;
     ex.calls.push([projectId, patch]);

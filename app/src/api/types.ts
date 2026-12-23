@@ -1721,7 +1721,7 @@ export interface PresetResolved {
     controls?: Record<string, unknown>;
     packs?: DraftReferences['packs'];
     export?: {
-      creature_size?: number | null;
+      creature_size?: CreatureSize | null;
       target_px_per_square?: number | null;
       format?: ExportFormat;
     };

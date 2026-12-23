@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { Capabilities } from '../src/api';
 import { installGenMock } from '../src/api/mocks/gen';
 import { installRgnMock } from '../src/api/mocks/rgn';
-import { inputsOf, rgnSeed } from './rgn-mock';
+import { drive, inputsOf, rgnSeed } from './rgn-mock';
 import { installMap } from './edt-mock';
 
 const GEN = JSON.parse(
@@ -28,7 +28,21 @@ test.beforeEach(async ({ page }) => {
     capabilities: GEN,
     costPerImage: 1,
   });
-  await installMap(page, { pxPerSquare: { source: null, target: null } });
+  await installMap(page);
+  // Export settings per project, as the core keeps them until the draft's commit (FR-EXP-25).
+  await page.addInitScript(() => {
+    type Rec = Record<string, unknown>;
+    const w = window as unknown as { __pfMockHandlers: Record<string, (i: Rec) => unknown> };
+    const h = w.__pfMockHandlers;
+    const kept: Record<string, Rec> = {};
+    const core = (window as unknown as Rec).__TAURI_INTERNALS__ as {
+      invoke(c: string, a: Rec): Promise<Rec>;
+    };
+    const id = async () => String((await core.invoke('project_get', {})).project_id);
+    const none = { grid: { mode: 'px' }, source_px_per_square: null, target_px_per_square: null };
+    h.export_get_settings = async () => kept[await id()] ?? none;
+    h.export_set_settings = async (i) => (kept[await id()] = i.settings as Rec);
+  });
   await page.goto('/');
 });
 
@@ -62,6 +76,13 @@ test('FR-PRE-15 FR-PRE-17 a new token starts from a preset, and the next one fro
   expect(await chosen(page)).toEqual(['Single creature', 'No text']);
   expect(await inputsOf(page, 'gen_job_submit')).toHaveLength(0);
 
+  // The Export panel has the preset's values and the chosen creature size.
+  expect((await inputsOf(page, 'export_set_settings')).map((i) => i.settings)).toEqual([
+    expect.objectContaining({ creature_size: 2, target_px_per_square: 140, format: 'png' }),
+  ]);
+  await page.keyboard.press('Control+e');
+  await expect(page.getByTestId('exp-panel-creature-size')).toContainText('Large 2');
+
   // One helper less is the user's own edit.
   await page.getByTestId('prm-block-helper').filter({ hasText: 'No text' }).click();
   await expect(page.getByTestId('pre-row-select')).toContainText('Token, top-down · changed');
@@ -89,4 +110,34 @@ test('FR-PRE-15 FR-PRE-17 a new token starts from a preset, and the next one fro
   expect(last).toHaveLength(2);
   expect(last[0]).toEqual({ kind: 'token', preset_id: 'builtin:token-top-down' });
   expect(last[1]!.preset_id).not.toContain('builtin:');
+});
+
+test('FR-PRE-12 a format changed in the Export panel marks the preset changed; applying it again sets it back', async ({
+  page,
+}) => {
+  await openDialog(page, 'Ogre');
+  await page.getByTestId('gen-new-ok').click();
+  const select = page.getByTestId('pre-row-select');
+  await expect(select).toContainText('Token, top-down');
+  // The panel can be edited once there is an image.
+  await page.getByTestId('prm-block-prompt').fill('an ogre');
+  await expect(page.getByTestId('gen-panel-submit')).toBeEnabled();
+  await page.getByTestId('gen-panel-submit').click();
+  await page.getByTestId('rgn-confirm-ok').click();
+  await expect(page.getByTestId('rgn-confirm')).toBeHidden();
+  await drive(page, 'finish', 1);
+  await page.getByTestId('edt-picker-item').first().click();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('edt-canvas-stage')).toBeVisible();
+  await page.locator('[data-testid="gen-tab"][data-record-id="new-image"]').click();
+  await expect(select).toHaveText(/^Token, top-down▾$/);
+
+  await page.keyboard.press('Control+e');
+  await page.getByTestId('exp-panel-format-webp').click();
+  await expect(select).toContainText('Token, top-down · changed');
+  await select.click();
+  await page.getByRole('option', { name: 'Token, top-down' }).click();
+  await expect(select).toHaveText(/^Token, top-down▾$/);
+  await expect(page.getByTestId('exp-panel-format-png')).toHaveAttribute('data-state', 'checked');
+  await expect(page.getByTestId('exp-panel-creature-size')).toContainText('Small or Medium 1');
 });

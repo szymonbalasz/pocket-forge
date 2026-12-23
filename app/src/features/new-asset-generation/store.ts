@@ -57,7 +57,8 @@ import {
   remember,
   type ModelState,
 } from '../../shared/spend/models';
-import { onExportSettings, type PresetStart } from '../presets';
+import { onExportSettings } from '../export';
+import type { PresetStart } from '../presets';
 import { refreshProviderStatus } from '../provider';
 import {
   referencesBlocker,
