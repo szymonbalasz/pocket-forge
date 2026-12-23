@@ -35,4 +35,6 @@ At most 5 worker sessions at once. Workers are interactive Claude Code sessions 
 | 4 | The Export button is in view after `Ctrl+E` (BL-88) | `fix/export-in-view` | merged (#79) |
 | — | Docs cleanup, gate doc with the 2026-11-10 owner questions | `main` | orchestrator |
 
-**Released:** v0.1.621 is what the installed app offers (promoted 2026-12-23, #79). Later versions are held.
+**Released:** v0.1.621 is what the installed app offers (promoted 2026-12-23, #79). Later versions are held. v0.1.656 (90bcb73) has transparent Export and presets, passed the promote dry run, and waits for the owner's yes.
+
+**Nothing is being built.** Every #79 branch is merged and its worktree is gone. `fix/tile-event-race` (BL-93) belongs to another session of the owner and waits for their OK.
