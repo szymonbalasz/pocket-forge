@@ -75,9 +75,7 @@ export default {
       // A preset would set an export target (#79); this walk exports at full resolution.
       await check.until('the dialog offers a preset', () => ui.id('pre-new-select').isEnabled());
       await ui.id('pre-new-select').click();
-      await ui.page
-        .locator('[data-testid="pre-new-select-option"][data-record-id="none"]')
-        .click();
+      await ui.page.locator('[data-testid="pre-new-select-option"][data-record-id="none"]').click();
       await check.until(
         'No preset is chosen',
         () => ui.text('pre-new-select'),
