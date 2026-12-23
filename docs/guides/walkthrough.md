@@ -12,7 +12,7 @@ A **walk** is a script that uses the real debug app like a person: real mouse an
 
 ## Run it
 
-- **On a branch:** push a change under `scripts/walk/`. *Walk (branch)* runs by itself. Other branches don't get one.
+- **On a branch:** push a change under `scripts/walk/`. *Walk (branch)* runs by itself. On another branch, start it by hand before a change to the window merges: `gh workflow run walk-branch.yml --ref <branch>`.
 - **On `main`:** every push that isn't docs-only, or by hand: `gh workflow run walk.yml`.
 - **On a Windows machine**, from a normal (not elevated) terminal. It opens real windows, so leave the mouse alone:
   ```sh
