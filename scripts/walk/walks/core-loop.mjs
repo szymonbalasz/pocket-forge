@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 
 import { readPng } from '../../lib/png.mjs';
 import { typicalMap } from '../lib/fixture.mjs';
-import { diffAround, differing, everyOther, locate } from '../lib/pixels.mjs';
+import { diffAround, differing, everyOther, imageOn, locate } from '../lib/pixels.mjs';
 import { step } from '../lib/steps.mjs';
 import { filesIn, readJson, sha256 } from '../lib/ui.mjs';
 
@@ -48,23 +48,6 @@ async function middle(w, guess) {
     Boolean,
     { every: 250 },
   );
-}
-
-/** The canvas around the map (`--pf-bg-0`). The darkest rock on the map is 40, 40, 40. */
-const SURROUND = [0x1b, 0x1b, 0x1b];
-
-/** Where the map is on a picture of the canvas: the box around every pixel that isn't surround. */
-function mapOn({ width, height, rgb }) {
-  let [left, top, right, bottom] = [width, height, 0, 0];
-  for (let y = 0, i = 0; y < height; y++)
-    for (let x = 0; x < width; x++, i += 3) {
-      if (SURROUND.every((v, c) => Math.abs(rgb[i + c] - v) <= 4)) continue;
-      left = Math.min(left, x);
-      right = Math.max(right, x + 1);
-      top = Math.min(top, y);
-      bottom = Math.max(bottom, y + 1);
-    }
-  return { left, top, right, bottom };
 }
 
 export default {
@@ -410,7 +393,7 @@ export default {
           const scale = Math.min(s.w / iw, s.h / ih);
           const [left, top] = [(s.w - iw * scale) / 2, (s.h - ih * scale) / 2];
           const fit = { left, top, right: left + iw * scale, bottom: top + ih * scale };
-          return { fit, map: mapOn(await ui.pixels(s)) };
+          return { fit, map: imageOn(await ui.pixels(s)) };
         },
         ({ fit, map }) => Object.keys(fit).every((side) => Math.abs(map[side] - fit[side]) <= 1),
         { every: 250 },
