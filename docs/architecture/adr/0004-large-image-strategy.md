@@ -1,6 +1,6 @@
 # ADR 0004: Large-image strategy (tile pyramid, regions, patch blend, flatten, export)
 
-> Status: **accepted** 2026-11-07 (#32, #33): all OQ-IMG picks as written. OQ-IMG-12 (upstream bug report) is still with the owner. Evidence: [research/rust-imaging.md](../../research/rust-imaging.md).
+> Status: **accepted** 2026-11-07 (#32, #33): all OQ-IMG picks as written. OQ-IMG-12 (upstream bug report) is still with the owner. The *pixel format* of exports is changed by [ADR 0008](0008-export-transparency.md) (#79). Evidence: [research/rust-imaging.md](../../research/rust-imaging.md).
 > Input: #11 and #30 (typically ~2100×2800 to 4200×5600 px, supported up to ~16k), #13, #19, #24 (export to the owner's own VTT), #25 and #27 (animated WebP, and possibly GIF; after milestone 1, tokens first), #26 (plain files at a user-chosen px per square), KQ-23, KQ-25, KQ-28, [ADR 0001](0001-provider-integration.md) (canonical mask: 8-bit, white = editable), and the [canvas proposal](0003-canvas-library.md) (512 px tile pyramid, layer model, soft-brush mask).
 
 ## Context

@@ -212,9 +212,10 @@ Terminal = `failed | canceled | lost | closed`, except the guarded `lost → sub
 | `grid` | `{mode: px\|cells, source_px_per_square?, cols?, rows?}` | |
 | `target_px_per_square` | number \| null | |
 | `format` | `png\|jpeg\|webp` | |
-| `last` | object \| null | `{at, revision_id, layers_hash, path, format, width, height, bytes, fallback, strip_h, compose_version}` |
+| `keep_alpha` | bool, optional | absent = on; keep the base image's transparency in PNG and WebP (FR-EXP-37) |
+| `last` | object \| null | `{at, revision_id, layers_hash, path, format, width, height, bytes, fallback, strip_h, compose_version, alpha?}`; `alpha` is `true` when transparency was kept (FR-EXP-36) |
 
-- `grid`, `target_px_per_square` and `format` are written by PRJ's debounced draft save (R30) and at `export_start` (R6); `last` only after a successful export. `last.path` is relative to the project folder (e.g. `exports/Crypt_70px.png`).
+- `grid`, `target_px_per_square`, `format` and `keep_alpha` are written by PRJ's debounced draft save (R30) and at `export_start` (R6); `last` only after a successful export. `last.path` is relative to the project folder (e.g. `exports/Crypt_70px.png`).
 - `layers_hash` = SHA-256 of the canonical JSON (declared field order, no whitespace) of `layers[]` at export time.
 
 ### 4.11 Revision file (`revisions/<id>.json`, write-once)

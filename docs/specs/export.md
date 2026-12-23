@@ -162,7 +162,7 @@ Release build on the owner's desktop. Typical = 4200×5600 (#30). Memory is extr
 | 5 | Tauri smoke + walkthrough | none | 4 |
 | 6 | (#63) `format_override`, `dest`, `export_file`, runner sharing; shared context menu, toast, save dialog seam (with PRJ slice 9) | `commands.rs` (append), capability `dialog:allow-save` (orchestrator) | 5 |
 | 7 | (#66) `project_id` (35) in [MCP](mcp-endpoint.md) slice 2; the agent line (34) in MCP slice 5 | `commands.rs` (append) | MCP slice 1 |
-| 8 | (#78) Transparent export (36–39): alpha rows, RGBA encoders and rescale, the setting, plan and warning, checkbox, MCP field | manifest schema (`export.keep_alpha`, `last.alpha`, add only) | 6, 7; an ADR that changes ADR 0004's export pixel format |
+| 8 | (#78) Transparent export (36–39): alpha rows, RGBA encoders and rescale, the setting, plan and warning, checkbox, MCP field | manifest schema (`export.keep_alpha`, `last.alpha`, add only) | 6, 7; [ADR 0008](../architecture/adr/0008-export-transparency.md) (#79) |
 
 ## 15. Open questions
 None open.

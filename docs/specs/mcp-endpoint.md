@@ -291,7 +291,7 @@ None open. Every question was resolved at the gate (#67): the bold pick as writt
 | `candidate_star` / `_discard{project_id, job_id, candidate_id}` | `rgn_candidate_star`, `rgn_candidate_discard` | |
 | `candidate_accept{project_id, job_id, candidate_id, blend?}` | `rgn_candidate_accept` | region edit |
 | `candidate_pick{project_id, job_id, candidate_id, drop_patches?}` | `gen_candidate_pick` | New image; FR-MCP-27 |
-| `export_plan` / `export_run{project_id, settings}` | `export_plan`, `export_start` (`format_override`, no `dest`) | writes `exports/` (OQ-MCP-28) |
+| `export_plan` / `export_run{project_id, settings}` | `export_plan`, `export_start` (`format_override`, no `dest`) | writes `exports/` (OQ-MCP-28). `settings` takes an optional `keep_alpha`; the plan returns `transparent` (FR-EXP-37, 39) |
 | `export_file{project_id, source, format}` | `export_file` (`dest: exports`) | OQ-MCP-33 |
 
 **Never exposed**

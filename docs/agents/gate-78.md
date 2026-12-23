@@ -1,23 +1,23 @@
 # Gate: improvement batch (#78)
 
-> Status: **open** since 2026-12-22. D1, D2 and D3 can all be answered now. Answer the numbered decisions, then "accept the rest" or name the exceptions.
+> Status: **D1, D2 and D3 answered** 2026-12-23, all with the pick (#79). **Still open:** the [remaining picks and the rulings](#accept-the-remaining-picks-as-written) (say "accept the rest" or name the exceptions) and the [checks only the owner can do](#checks-only-the-owner-can-do).
 
 ## Decisions
 
-### D1. Transparent project Export needs a change to ADR 0004
+### D1. Transparent project Export needs a change to ADR 0004 — ✅ A and A1
 [ADR 0004](../architecture/adr/0004-large-image-strategy.md) says exports are RGB8, because battlemaps are opaque. So a token exported from its project gets a grey background, and only a single file keeps its transparency (FR-EXP-32).
 
 - **A. Let a project export keep transparency (pick).** PNG and WebP keep it when the base image has it, and a checkbox turns it off. Maps don't change. Those exports need about a third more memory, and one more copy of the image when the base is a WebP or an interlaced PNG.
 - B. Keep the ADR. Tokens keep their transparency only through Export as on a single file, which leaves out accepted edits and the target size.
 
-**Built** on `build/alpha-export`, CI green, and tried in the real Windows app by a walkthrough: the exported token equals the generated one pixel for pixel, and an edit across its outline is cut there after a warning. It merges when you accept; the ADR text is `proposed-alpha-export.md` on that branch. Two pictures are in the working area (#69): `briefs/78-alpha-export-before-after.png`, and the warning in the app, `briefs/78-alpha-export-warning.png`.
+**Built** on `build/alpha-export`, CI green, and tried in the real Windows app by a walkthrough: the exported token equals the generated one pixel for pixel, and an edit across its outline is cut there after a warning. Merged on 2026-12-23, with [ADR 0008](../architecture/adr/0008-export-transparency.md). Two pictures are in the working area (#69): `briefs/78-alpha-export-before-after.png`, and the warning in the app, `briefs/78-alpha-export-warning.png`.
 
 **One more choice, only with A.** An edit that draws over the token's outline is cut off there, and the app says so.
 
 - **A1. Say it before the export (pick).** The export plan reads the edits, and sometimes the base image, once each time the layers change.
 - A2. Check only when the export starts. It needs no extra memory while you edit, but you hear of it too late to act.
 
-### D2. Token and item presets
+### D2. Token and item presets — ✅ A
 The spec is [token-item-presets](../specs/token-item-presets.md), with 15 questions and a pick for each (§15). A preset fills in the New image tab and the export settings in one step: helper ticks, shape, background, reference packs, format and px per square. Tokens also get a *creature size* of ½ to 4 squares, which sets the size of the exported file.
 
 - **A. Accept the picks (pick).** These shape the build most:
@@ -34,10 +34,10 @@ The spec is [token-item-presets](../specs/token-item-presets.md), with 15 questi
 
 **It needs D1 = A.** Without transparent Export, a token at its creature size comes out over grey.
 
-### D3. Which version your installed app offers
+### D3. Which version your installed app offers — ✅ A
 Every build is held until it is promoted ([ADR 0007](../architecture/adr/0007-release-promotion.md)). The app offers v0.1.568 today.
 
-- **A. Promote v0.1.621 now (pick).** It has everything merged so far: saves keep the latest prompt and mask, saved model settings survive a failed load, the New image fixes, a reopened project is centred, search on Home, the log file with Copy diagnostics, Mac wording. CI, the walkthroughs and a dry run of the promote check passed on it. Project files keep their format.
+- **A. Promote v0.1.621 now (pick).** Done on 2026-12-23. It has everything merged so far: saves keep the latest prompt and mask, saved model settings survive a failed load, the New image fixes, a reopened project is centred, search on Home, the log file with Copy diagnostics, Mac wording. CI, the walkthroughs and a dry run of the promote check passed on it. Project files keep their format.
 - B. Wait until transparent Export and the presets are in.
 
 The walkthroughs run on Windows. On macOS nobody has tried the update itself, the Keychain prompt, a start from Finder or a real drag from Finder; they are in the list at the end. A version can be withdrawn: the app stops offering it, but an app that already updated keeps it.
@@ -75,4 +75,4 @@ Open since 2026-11-10. I found no answer in the decisions log, the specs or the 
 - One real drag from Finder onto the left panel (#61).
 
 ## After your answers
-The orchestrator logs them, applies the spec and glossary changes, and starts the presets build.
+The orchestrator logs them and applies the spec and glossary changes. The presets build started with D2; its state is on the [board](status.md).
