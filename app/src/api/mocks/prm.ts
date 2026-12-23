@@ -80,8 +80,20 @@ export function installPrmMock(seed: PrmMockSeed = {}): void {
         'Single creature',
         'A single creature, centred and fully in frame, seen from above.',
       ],
+      [
+        'token-portrait',
+        ['token'],
+        'Portrait',
+        'A head-and-shoulders portrait of a single character, centred, facing the viewer.',
+      ],
       ['token-plain-bg', ['token'], 'Plain background', 'Plain, uncluttered background.'],
       ['item-single', ['item'], 'Single item', 'A single item, centred and fully in frame.'],
+      [
+        'item-icon',
+        ['item'],
+        'Icon',
+        'A clear silhouette and simple shapes that read well at a small size.',
+      ],
       [
         'item-plain-bg',
         ['item'],

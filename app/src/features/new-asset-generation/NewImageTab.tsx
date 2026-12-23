@@ -1,4 +1,5 @@
-// The New image tab (new-asset-generation §7), top to bottom: Model (picker, capability controls,
+// The New image tab (new-asset-generation §7), top to bottom: Preset (PRE's row, Tokens and Items) ·
+// Model (picker, capability controls,
 // warnings) · Size · Structural sketch (hidden when the model takes none) · References (REF's
 // block) · Prompt (PRM's block, FR-GEN-16) · Seed · Cost · Generate. Rendered by RGN's Generate
 // section as the "New image" tab (OQ-GEN-09); only mounted while it is the visible tab, so it is
@@ -12,6 +13,7 @@ import { isValueControl, stateOf } from '../../shared/spend/controls';
 import { errorText } from '../../shared/spend/errors';
 import { useProjectState } from '../../store/project';
 import { PromptBlock } from '../prompt-helper';
+import { PresetRow, presetKind, summaryText } from '../presets';
 import { openProviderSettings } from '../provider';
 import { ReferencesBlock } from '../references';
 import {
@@ -22,6 +24,7 @@ import {
   SpendConfirm,
   useActiveJobId,
 } from '../region-edit';
+import { presetBlocker, presetSetup } from './presetFlow';
 import {
   CELLS,
   confirmSize,
@@ -109,6 +112,26 @@ function IntField(props: {
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => e.key === 'Enter' && commit()}
+    />
+  );
+}
+
+/** FR-PRE-05..18: PRE's preset row; Maps have none. */
+function PresetSection({ s }: { s: GenState }) {
+  const kind = presetKind(s.kind);
+  if (!kind) return null;
+  return (
+    <PresetRow
+      kind={kind}
+      label={s.preset}
+      summary={s.presetValues && summaryText(s.presetValues, s.presetModel)}
+      notices={s.presetNotices}
+      error={s.presetError}
+      pending={s.presetPending}
+      blocked={presetBlocker(s)}
+      setup={() => presetSetup(gen.get())}
+      onPick={(p) => void gen.pickPreset(p)}
+      onSaved={gen.presetSaved}
     />
   );
 }
@@ -703,6 +726,7 @@ export function NewImageTab() {
           {s.info}
         </p>
       )}
+      <PresetSection s={s} />
       <ModelSection s={s} />
       <SizeSection s={s} />
       <SketchSection s={s} />

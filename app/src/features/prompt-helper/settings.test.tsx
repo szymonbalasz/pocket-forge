@@ -48,7 +48,12 @@ describe('Prompt helper settings', () => {
       'builtin:no-grid-text',
     ]);
     fireEvent.click(tab('item'));
-    expect(rowIds()).toEqual(['builtin:item-single', 'builtin:item-plain-bg', 'builtin:no-text']);
+    expect(rowIds()).toEqual([
+      'builtin:item-single',
+      'builtin:item-icon',
+      'builtin:item-plain-bg',
+      'builtin:no-text',
+    ]);
     expect(save().disabled).toBe(true);
   });
 
@@ -68,7 +73,7 @@ describe('Prompt helper settings', () => {
       expect(screen.getByTestId('prm-settings-result').textContent).toBe('Saved.'),
     );
     const sent = lastSave();
-    expect(sent).toHaveLength(9);
+    expect(sent).toHaveLength(11);
     expect(sent[2]).toEqual({
       id: 'builtin:no-people',
       label: 'Empty rooms',
@@ -185,7 +190,12 @@ describe('Prompt helper settings', () => {
     // Items: no-text moves above item-plain-bg, past no token helper in between.
     fireEvent.click(tab('item'));
     fireEvent.click(field('builtin:no-text', 'up'));
-    expect(rowIds()).toEqual(['builtin:item-single', 'builtin:no-text', 'builtin:item-plain-bg']);
+    expect(rowIds()).toEqual([
+      'builtin:item-single',
+      'builtin:item-icon',
+      'builtin:no-text',
+      'builtin:item-plain-bg',
+    ]);
     await act(async () => fireEvent.click(save()));
     await waitFor(() => expect(fake.callsOf('prm_helpers_save')).toHaveLength(1));
     expect(lastSave().map((h) => h.id)).toEqual([
@@ -194,8 +204,10 @@ describe('Prompt helper settings', () => {
       'builtin:match-style',
       'builtin:no-grid-text',
       'builtin:token-single',
+      'builtin:token-portrait',
       'builtin:token-plain-bg',
       'builtin:item-single',
+      'builtin:item-icon',
       'builtin:no-text',
       'builtin:item-plain-bg',
     ]);
@@ -219,7 +231,7 @@ describe('Prompt helper settings', () => {
   });
 
   test('FR-PRM-01 at 60 helpers + Helper is off with the too_many message; a too_many save shows it', async () => {
-    const many = Array.from({ length: 51 }, (_, i) =>
+    const many = Array.from({ length: 49 }, (_, i) =>
       userHelper(`01JPRMUSER0000000000000${String(i).padStart(3, '0')}`, { label: `H${i}` }),
     );
     fake = mockPrm();

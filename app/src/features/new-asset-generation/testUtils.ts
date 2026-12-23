@@ -5,11 +5,13 @@ import generateCaps from '../../../../fixtures/gen/capabilities-generate.json';
 import allTypes from '../../../../fixtures/rgn/capabilities-all-types.json';
 import type { Capabilities, FolderFile, ProjectKind } from '../../api';
 import { installGenMock, type GenMockSeed } from '../../api/mocks/gen';
+import { installPreMock, type PreMockSeed } from '../../api/mocks/pre';
 import { installPrmMock, type PrmMockSeed } from '../../api/mocks/prm';
 import { refMock, sampleRefSeed } from '../../api/mocks/ref';
 import { installRgnMock } from '../../api/mocks/rgn';
 import { baseSnapshot, installFakeTauri, type FakeTauri } from '../../api/mocks/tauri';
 import { chatContext } from '../../shared/chatContext';
+import { presets } from '../presets';
 import { resetPromptHelpers } from '../prompt-helper';
 
 /** `fixtures/gen/capabilities-generate.json` (§13): PRV's fake generate models (R76) as
@@ -53,6 +55,8 @@ export interface GenSetup {
   draft?: Record<string, unknown> | null;
   /** The PRM mock's helper list (the prompt block, FR-GEN-16). */
   prm?: PrmMockSeed;
+  /** The user's presets and last choices (FR-PRE-01, 15). */
+  pre?: PreMockSeed;
 }
 
 export const PROJECT_DIR = 'C:/pf-test/library/Maps/map';
@@ -60,6 +64,7 @@ export const PROJECT_DIR = 'C:/pf-test/library/Maps/map';
 /** Installs the mocked core; `project_open` returns the snapshot of the asked project. */
 export function mockGenCore(opts: GenSetup = {}): FakeTauri & { structure: FolderFile[] } {
   resetPromptHelpers();
+  presets.reset();
   chatContext.reset();
   const snap = {
     ...baseSnapshot(),
@@ -80,6 +85,7 @@ export function mockGenCore(opts: GenSetup = {}): FakeTauri & { structure: Folde
     kind: opts.kind,
   });
   installPrmMock(opts.prm ?? {});
+  installPreMock(opts.pre ?? {});
   installGenMock({
     models: GEN_MODELS,
     capabilities: { 'fake-gen-wh': GEN_WH, 'fake-gen-aspect': GEN_ASPECT },

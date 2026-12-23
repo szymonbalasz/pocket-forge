@@ -20,6 +20,7 @@ import {
   type ProjectKind,
   type CandidateRecord,
   type ProjectSnapshot,
+  type Preset,
   type PromptRetryBadges,
   type ProviderMode,
 } from '../../api';
@@ -56,6 +57,7 @@ import {
   remember,
   type ModelState,
 } from '../../shared/spend/models';
+import { onExportSettings, type PresetStart } from '../presets';
 import { refreshProviderStatus } from '../provider';
 import {
   referencesBlocker,
@@ -67,9 +69,10 @@ import {
   settleReferences,
 } from '../references';
 import { refreshJobs } from '../region-edit';
+import { createPresetFlow, NO_PRESET_STATE, type PresetState } from './presetFlow';
 import { clampGrid, clampLongSide, longSideLimits, sizeFor, sizeKey, type GenResult } from './size';
 
-export interface GenState extends SpendState, ModelState {
+export interface GenState extends SpendState, ModelState, PresetState {
   kind: ProjectKind;
   readOnly: string | null;
   /** The New image tab is shown (FR-GEN-36); estimates run only then. */
@@ -143,6 +146,7 @@ const initial: GenState = {
   info: null,
   lastResult: null,
   folderMoved: false,
+  ...NO_PRESET_STATE,
 };
 
 let state: GenState = initial;
@@ -189,7 +193,13 @@ const flow: SpendFlow = createSpendFlow<GenState, GenJobDraft>({
   },
   submitFailed: () => void refreshJobs(),
 });
-const { schedule, loadSpend } = flow;
+const { loadSpend } = flow;
+
+/** After every change: a new cost signature estimates, a waiting preset goes ahead. */
+function schedule(): void {
+  flow.schedule();
+  presetFlow.ready();
+}
 
 const models = createModelFlow<GenState>({
   get: () => state,
@@ -210,18 +220,16 @@ const models = createModelFlow<GenState>({
   cleared: { fit: null },
   // Notices add up here; `pickModel` clears them.
   modelGone: () => set({ notices: [...state.notices, MODEL_GONE] }),
-  loaded: (caps, restored) => {
-    // A wh model keeps the long side within its limits (FR-GEN-10).
-    const lim = longSideLimits(caps);
-    const { size } = state;
-    return {
-      ...withKindDefaults(caps, state.kind, restored),
-      size:
-        size.mode === 'ratio' && lim
-          ? { ...size, long_side: clampLongSide(size.long_side, lim) }
-          : size,
-    };
-  },
+  loaded: (caps, restored) => onModel(caps, state, presetFlow.withoutQuiet(caps, restored)),
+});
+const presetFlow = createPresetFlow({
+  get: () => state,
+  set,
+  latest,
+  uiError,
+  onModel,
+  schedule,
+  saveDraftSoon,
 });
 const { loadModels, refreshProvider, selectModel } = models;
 let draftTimer: ReturnType<typeof setTimeout> | null = null;
@@ -263,6 +271,7 @@ export function submitBlocker(s: GenState, activeJob: string | null): string | n
   if (isOffline(s)) return 'Offline: estimates and Generate need the provider.';
   if (activeJob) return 'A job is running.';
   if (!s.caps) return s.capsLoading || s.modelsLoading ? 'Loading the model…' : 'Pick a model.';
+  if (s.presetPending) return 'Applying the preset…';
   if (!s.fit)
     return s.fitError ? errorText(s.fitError.code, s.fitError.message) : 'Fitting the size…';
   const refs = referencesBlocker('gen');
@@ -281,6 +290,7 @@ function storedDraft(s: GenState): GenDraft {
     references: referencesDraft('gen').references ?? null,
     typed_prompt: s.prompt,
     ...(s.promptHelpers ? { prompt_helpers: s.promptHelpers } : {}),
+    ...(s.preset ? { preset: s.preset } : {}),
   };
 }
 
@@ -409,6 +419,23 @@ function withKindDefaults(
   return { values: { ...r.values, [bg.name]: 'transparent' }, touched: [...r.touched, bg.name] };
 }
 
+/** What else changes as a model's controls arrive. */
+function onModel(
+  caps: Capabilities,
+  { kind, size }: Pick<GenState, 'kind' | 'size'>,
+  restored: { values: Values; touched: string[] },
+): Pick<GenState, 'values' | 'touched' | 'size'> {
+  // A wh model keeps the long side within its limits (FR-GEN-10).
+  const lim = longSideLimits(caps);
+  return {
+    ...withKindDefaults(caps, kind, restored),
+    size:
+      size.mode === 'ratio' && lim
+        ? { ...size, long_side: clampLongSide(size.long_side, lim) }
+        : size,
+  };
+}
+
 /** FR-GEN-08/09: the core fits the asked size to the model. */
 async function refit(): Promise<void> {
   const s = state;
@@ -490,6 +517,9 @@ function subscribe(): void {
   // (walk-p4r L6).
   let structureSeq = projectStore.get().folders.structure ?? 0;
   let head = projectStore.get().project?.head_revision ?? null;
+  const offExport = onExportSettings((pid, settings, by) =>
+    presetFlow.exportChanged(pid, settings, by),
+  );
   const offGuard = projectStore.addCloseGuard(flushOnClose);
   const offFlush = projectStore.addFlush(flushDraft);
   const offProject = projectStore.subscribe(() => {
@@ -511,6 +541,7 @@ function subscribe(): void {
     offGuard();
     offFlush();
     offProject();
+    offExport();
     subs.forEach((p) => void p.then((u) => u()).catch(() => undefined));
   };
 }
@@ -553,6 +584,8 @@ export const gen = {
     }
     gen.detach();
     const d = project.draft?.generate ?? null;
+    const preset = d?.preset ?? null;
+    const pending = presetFlow.opened(project.project_id, preset, d?.references?.packs ?? []);
     set({
       projectId: project.project_id,
       kind: project.kind,
@@ -566,6 +599,8 @@ export const gen = {
       seed: d?.seed ?? null,
       size: sizeFor(project.kind, d?.size),
       sketch: d?.structure?.file ?? null,
+      preset,
+      presetPending: pending,
     });
     subscribe();
     await Promise.all([
@@ -586,6 +621,7 @@ export const gen = {
     draftTimer = null;
     draftFailed = false;
     models.stopProbe();
+    presetFlow.closed();
     latest.dropAll();
     state = initial;
     reportJobRequested('gen', false);
@@ -602,23 +638,44 @@ export const gen = {
 
   /** The References block changed (FR-GEN-13): re-render submit; save a user edit. */
   referencesChanged(save: boolean): void {
+    presetFlow.referencesChanged(save);
     set({});
     schedule();
     if (save) saveDraftSoon();
   },
 
   pickModel(id: string): Promise<void> {
+    presetFlow.modelPicked();
     // Walk-gen L4: notices were about the previous model; this one's come with its evaluation.
     set({ notices: [] });
     saveDraftSoon();
     return selectModel(id);
   },
 
-  setValue: models.setValue,
+  setValue(name: string, value: unknown): void {
+    if (state.caps?.controls.find((c) => c.name === name)?.role === 'background')
+      presetFlow.edited('background');
+    models.setValue(name, value);
+  },
+
+  /** FR-PRE-05: applies a preset; null = No preset (FR-PRE-16). */
+  pickPreset(preset: { id: string; name: string } | null): Promise<void> {
+    if (preset) return presetFlow.apply(preset);
+    presetFlow.clear();
+    return Promise.resolve();
+  },
+
+  /** FR-PRE-15: what the project just made by Generate new… starts with. */
+  startWith: (projectId: string, start: PresetStart): void =>
+    presetFlow.startWith(projectId, start),
+
+  /** FR-PRE-18: the labelled preset was updated or renamed. */
+  presetSaved: (preset: Preset, how: 'update' | 'rename'): void => presetFlow.saved(preset, how),
 
   /** FR-PRM-05: a helper tick change (the explicit list): saved with the draft, never
    *  re-estimates (FR-PRM-08). */
   setPromptHelpers(ids: string[]): void {
+    presetFlow.edited('helpers');
     set({ promptHelpers: ids });
     saveDraftSoon();
   },
@@ -648,6 +705,7 @@ export const gen = {
     const lim = longSideLimits(state.caps);
     const next = { ...s, ...patch };
     if (lim) next.long_side = clampLongSide(next.long_side, lim);
+    presetFlow.edited('shape');
     set({ size: next });
     saveDraftSoon();
     void refit();
@@ -695,6 +753,7 @@ export const gen = {
       if (state.projectId !== pid) return; // another project opened meanwhile (FR-GEN-19)
       const flag = d.structure?.changed_since || d.structure?.missing ? d.structure : null;
       set({
+        ...presetFlow.retried(),
         notices: [],
         prompt: d.typed_prompt,
         promptHelpers: d.prompt_helpers ?? [],
