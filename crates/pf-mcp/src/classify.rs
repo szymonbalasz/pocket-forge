@@ -22,6 +22,8 @@ pub const EXPOSED: &[&str] = &[
     "provider_list_models",
     "provider_get_capabilities",
     "prm_helpers_list",
+    "pre_list",
+    "pre_resolve",
     "ref_list_packs",
     "ref_resolve",
     "gen_size_fit",
@@ -149,9 +151,6 @@ pub const NOT_IN_V1: &[&str] = &[
     "rgn_job_fetch_again",
     "project_base_from_file",
     "reveal_in_explorer",
-    // Read only; `presets_list` and `preset_resolve` will run them (FR-PRE-25).
-    "pre_list",
-    "pre_resolve",
 ];
 
 #[cfg(test)]

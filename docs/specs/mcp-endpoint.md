@@ -280,7 +280,7 @@ None open. Every question was resolved at the gate (#67): the bold pick as writt
 | `iterations_list{project_id}` | `rgn_iterations_list` | |
 | `models_list{operation}` / `model_capabilities{model_id}` | `provider_list_models`, `provider_get_capabilities` | |
 | `prompt_helpers_list{kind}` | `prm_helpers_list` | read only |
-| `presets_list{kind}` | `pre_list` | read only (FR-PRE-25, #79) |
+| `presets_list{kind}` | `pre_list` | that kind's presets, and the owner's last choice for it; read only (FR-PRE-25, #79) |
 | `preset_resolve{project_id, preset_id, model_id}` | `pre_resolve` | the preset's values for that model, for the agent's own inputs; writes nothing (FR-PRE-25, #79) |
 | `references_list{project_id, model_id, references?}` | `ref_list_packs`, `ref_resolve` | |
 | `generate_estimate{project_id, draft}` | `project_get`, `gen_size_fit`, `gen_controls_evaluate`, `gen_job_estimate` (its output carries `final_prompt`, R127, R128) | estimate id, cost, needs, final prompt, size notices |
