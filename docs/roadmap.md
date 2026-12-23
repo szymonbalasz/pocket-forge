@@ -21,8 +21,9 @@ graph LR
 | 5 MCP endpoint | An outside agent can use the running app (#66–#69) | ✅ done |
 | App updates | Published macOS builds, updated from inside the app (#70–#73) | ✅ done |
 | Project-aware prompt chat | Overview image, edit log, project brief, chat history (#77) | ✅ merged; an owner check is open (BL-67) |
-| **Improvement batch** | Walkthroughs in CI, held releases, transparent Export, library search, log file, fixes (#78) | ⏳ now, see the [board](agents/status.md) |
-| Next | Token and item presets (#78), then animated tokens (#27) | |
+| **Improvement batch** | Walkthroughs in CI, held releases, transparent Export, library search, log file, fixes (#78) | ✅ merged; the rest of its [gate](agents/gate-78.md) is with the owner |
+| **Token and item presets** | [Spec](specs/token-item-presets.md) accepted (#79) | ⏳ now, see the [board](agents/status.md) |
+| Next | Animated tokens (#27) | |
 | Later in tier A | Art recipes, layer move/scale/rotate, cropping, parts, tags, drawing tools ([tiers](feature-tiers.md)) | |
 
 ## Spec dependencies (phase 1b)

@@ -2,19 +2,19 @@
 feature: token-item-presets
 prefix: PRE
 owner: spec-token-item-presets
-status: in-review   # unclaimed → claimed → draft → in-review → complete (owner only)
+status: complete   # unclaimed → claimed → draft → in-review → complete (owner only)
 depends_on: [new-asset-generation, prompt-helper, reference-packs, export, asset-project, mcp-endpoint]
 ---
 
 # Token and item presets
 
-> Everything here follows the bold picks in [§15](#15-open-questions). None of them is decided yet. *Preset* and *creature size* are proposed terms (OQ-PRE-09).
+> Accepted 2026-12-23 with every bold pick in [§15](#15-open-questions) (#79).
 
 ## 1. Summary
 A **preset** is a named set of choices the app already has: prompt helper ticks, shape, background, reference packs and export settings. Picking one on a Tokens or Items project fills in the New image tab and the Export panel in one step. Everything it sets stays visible and can be changed. Tokens also get a **creature size**: how many squares a side the creature takes, which sets the export size. Presets add nothing hidden to the prompt.
 
 ## 2. Scope
-Tier A, next in line (#78): "Token workflow and presets" and "Item art workflow and presets" ([feature-tiers](../feature-tiers.md)). Maps have no presets.
+Tier A (#78, #79): "Token workflow and presets" and "Item art workflow and presets" ([feature-tiers](../feature-tiers.md)). Maps have no presets.
 
 ## 3. Goals
 - A new token or item starts with a good setup, with no more clicks than today.
@@ -111,7 +111,7 @@ All fields are new and optional. PRJ owns the schema.
 
 **Existing projects and drafts:** nothing is migrated. No label reads as "No preset". No creature size means today's export. Nothing is applied when a project opens. An older app version ignores the new fields. It keeps the creature size, but drops the label when it saves the New image draft. That does no harm, because the values themselves were copied.
 
-**Changes to accepted text** (proposed; each is made by that spec's owner after the gate)
+**Changes to accepted text** (made 2026-12-23, #79; the target texts count)
 
 | Where | Today | Change | OQ |
 |---|---|---|---|
@@ -154,7 +154,7 @@ No calls of its own beyond the model list and capabilities, which PRV caches. Ap
 | Two windows save presets | The last write wins, as for helpers. |
 | Undo | Applying isn't on the undo stack, like every New image draft change (R98). |
 
-**Transparent export (gate D1) is still open.** If the owner accepts it, a transparent preset gives a transparent PNG at the chosen size. If not, the picked image keeps its transparency, but project Export puts it over mid grey, so a token at its creature size isn't usable without another tool.
+**Transparent export** (FR-EXP-36–39, [ADR 0008](../architecture/adr/0008-export-transparency.md)): a token made with a transparent preset exports as a transparent PNG at its creature size. A preset never touches **Keep transparency**.
 
 **Animated tokens later (#27).** A single creature, whole in frame, on a transparent background is a natural starting still. Creature size and target px per square belong to the project's export, so they can apply to an animated export too. New preset groups can be added without changing saved presets. Nothing else is assumed here.
 
@@ -175,7 +175,7 @@ No calls of its own beyond the model list and capabilities, which PRV caches. Ap
 | 1 | Tokens → + New → Generate new…, name "Ogre", size 2, keep Token, top-down | The tab opens with the preset's name, 2 helpers ticked, 1:1, 1024 |
 | 2 | Pick `fake-gen-wh`, type "an ogre with a club" | Background transparent; the final prompt shows the typed text and both helper texts |
 | 3 | Generate, pick a candidate, open Export | Size 2, 140 px per square, PNG; plan 1024×1024 → 280×280, `exports/Ogre_140px.png` |
-| 4 | Export; `Ctrl+2` | The file is 280 × 280 (transparent if D1 = A); the canvas shows the token at that size |
+| 4 | Export; `Ctrl+2` | The file is 280 × 280 and transparent; the canvas shows the token at that size |
 | 5 | Set the size to ½, then Use the grid | Plan 70×70; then the grid inputs are shown empty, and the target is cleared: 1024×1024, full resolution |
 | 6 | Untick a helper | The label says "· changed" |
 | 7 | Pick a pack of swatches, Save as preset… "Ink tokens" with packs on | It is in the list; `settings.json` holds ids and names, no text and no images |
@@ -187,14 +187,16 @@ No calls of its own beyond the model list and capabilities, which PRV caches. Ap
 ## 14. Build split
 | # | Slice | Shared files (AGENTS §9) | Depends on |
 |---|---|---|---|
-| 1 | Presets core: settings section, built-ins, the two helpers, `pre_*` commands, their MCP classification | command registry (append), schema §5 (add) | gate D2 |
-| 2 | Creature size: source px per square, settings with no image, the Export panel select, the MCP export field | schema §4.10 (add) | gate D2; `build/alpha-export` settled, since it changes the same files |
-| 3 | UI: preset row, dialogs, apply, label, model change, Retry | schema §4.5 (add) | 1, 2; `build/spend-flow` merged, since it changes the same store |
+| 1 | Presets core: settings section, built-ins, the two helpers, `pre_*` commands, their MCP classification | command registry (append), schema §5 (add) | — |
+| 2 | Creature size: source px per square, settings with no image, the Export panel select, the MCP export field | schema §4.10 (add) | — |
+| 3 | UI: preset row, dialogs, apply, label, model change, Retry | schema §4.5 (add) | 1, 2 (it can start against §9 with mocked commands) |
 | 4 | MCP tools `presets_list` and `preset_resolve`; the walkthrough script | none | 1, 2; the walkthrough also needs 3 |
 
-Slices 1 and 2 can run in parallel.
+Slices 1 to 3 can run in parallel. FR-PRE-22 needs the field of slice 2 inside slice 1's command.
 
 ## 15. Open questions
+All picks below were accepted as written (#79).
+
 | ID | Question | Options (pick in **bold**) | Blocking? | Affects |
 |---|---|---|---|---|
 | OQ-PRE-01 | Does a project stay linked to its preset? | **A. No, applying copies the values**: an old project never changes by itself, but editing a preset doesn't update projects / B. A live link: one edit reaches every project, including finished ones | Yes | 1, 3 |

@@ -280,6 +280,8 @@ None open. Every question was resolved at the gate (#67): the bold pick as writt
 | `iterations_list{project_id}` | `rgn_iterations_list` | |
 | `models_list{operation}` / `model_capabilities{model_id}` | `provider_list_models`, `provider_get_capabilities` | |
 | `prompt_helpers_list{kind}` | `prm_helpers_list` | read only |
+| `presets_list{kind}` | `pre_list` | read only (FR-PRE-25, #79) |
+| `preset_resolve{project_id, preset_id, model_id}` | `pre_resolve` | the preset's values for that model, for the agent's own inputs; writes nothing (FR-PRE-25, #79) |
 | `references_list{project_id, model_id, references?}` | `ref_list_packs`, `ref_resolve` | |
 | `generate_estimate{project_id, draft}` | `project_get`, `gen_size_fit`, `gen_controls_evaluate`, `gen_job_estimate` (its output carries `final_prompt`, R127, R128) | estimate id, cost, needs, final prompt, size notices |
 | `generate_submit{project_id, draft, estimate_id}` | `gen_job_submit` (+ `rgn_confirm_request`) | FR-MCP-40, 41 |
@@ -291,7 +293,7 @@ None open. Every question was resolved at the gate (#67): the bold pick as writt
 | `candidate_star` / `_discard{project_id, job_id, candidate_id}` | `rgn_candidate_star`, `rgn_candidate_discard` | |
 | `candidate_accept{project_id, job_id, candidate_id, blend?}` | `rgn_candidate_accept` | region edit |
 | `candidate_pick{project_id, job_id, candidate_id, drop_patches?}` | `gen_candidate_pick` | New image; FR-MCP-27 |
-| `export_plan` / `export_run{project_id, settings}` | `export_plan`, `export_start` (`format_override`, no `dest`) | writes `exports/` (OQ-MCP-28). `settings` takes an optional `keep_alpha`; the plan returns `transparent` (FR-EXP-37, 39) |
+| `export_plan` / `export_run{project_id, settings}` | `export_plan`, `export_start` (`format_override`, no `dest`) | writes `exports/` (OQ-MCP-28). `settings` takes an optional `keep_alpha` and, on Tokens, `creature_size` (FR-EXP-06, R170); the plan returns `transparent` (FR-EXP-37, 39) |
 | `export_file{project_id, source, format}` | `export_file` (`dest: exports`) | OQ-MCP-33 |
 
 **Never exposed**
@@ -299,7 +301,7 @@ None open. Every question was resolved at the gate (#67): the bold pick as writt
 | Commands | Why |
 |---|---|
 | `provider_credentials_*`, `provider_settings_set`, `provider_test_connection` | Credentials and provider settings stay with the owner; the secret never leaves the core (#14, ADR 0001) |
-| `rgn_spend_set`, `rgn_blend_instruction_set`, `prm_helpers_save` / `_reset`, `export_set_settings`, `export_save_default`, `library_set_roots`, `mcp_settings_set` | Settings are the owner's (FR-MCP-13) |
+| `rgn_spend_set`, `rgn_blend_instruction_set`, `prm_helpers_save` / `_reset`, `pre_save`, `pre_delete`, `pre_set_last`, `export_set_settings`, `export_save_default`, `library_set_roots`, `mcp_settings_set` | Settings are the owner's (FR-MCP-13) |
 | `project_open`, `project_close`, `project_put_draft`, `project_save_revision`, `project_restore_revision`, `edt_mask_submit` | Window-owned state (OQ-MCP-10, 11, 16); a restore re-applies its draft over the owner's (FR-MCP-26) |
 | `rgn_confirm_answer`, `project_show_answer`, `mcp_settings_get` | The window's answers; an agent answering its own confirm would approve its own spend (FR-MCP-40) |
 | `project_delete`, `project_rename`, `library_trash_*`, `project_trash_*`, `ref_pack_*` writes, `ref_trash_*`, `rgn_iteration_discard_all*`, `rgn_job_discard_rest`, `project_resolve_conflict` | Destructive or bulk; the owner does these (§3.5) |

@@ -115,7 +115,7 @@
 `id`, `file` (`.pforge/masks/<id>.png`), `rect` (the region, inner), `created_at`.
 
 ### 4.5 Draft
-`final_prompt`, `model_id`, `controls{}` (keyed by capability control `name`, #37), `seed` (int \| null), `region` (`{inner, margin}` \| null), `mask_id` (latest mask, R7) \| null, `references` (#51, REF: `{packs: [{pack_id, name}], items: [{key, on, role \| null, retry_of?, changed?}]}` \| null; null = REF's defaults, FR-REF-17; an item's `role` is set only when the user chose one, null = the model's default, R53; `retry_of` = the iteration `NNN` a Retry restored the item from, `changed: true` when its bytes differ from what that job sent, FR-REF-26), `blend_instruction` (bool, optional; absent = on; whether submit appends the blend instruction, #55), `prompt_helpers` (`[id]` \| null, optional; absent or null = the defaults: every visible helper of the kind with `default_on`; the ticks of [prompt-helper](../specs/prompt-helper.md) FR-PRM-05; GEN's `draft.generate` carries the same field), `generate` (object, optional: the New image tab's draft `{model_id, controls, seed, size{mode, cols?, rows?, pps?, aspect?, long_side?}, structure{file} \| null, references, typed_prompt, prompt_helpers}`, GEN owns the meaning, FR-GEN-19; `project_put_draft` without `draft` or with a draft holding only `generate` changes nothing else, and a region-edit save that omits it keeps it), `updated_at`.
+`final_prompt`, `model_id`, `controls{}` (keyed by capability control `name`, #37), `seed` (int \| null), `region` (`{inner, margin}` \| null), `mask_id` (latest mask, R7) \| null, `references` (#51, REF: `{packs: [{pack_id, name}], items: [{key, on, role \| null, retry_of?, changed?}]}` \| null; null = REF's defaults, FR-REF-17; an item's `role` is set only when the user chose one, null = the model's default, R53; `retry_of` = the iteration `NNN` a Retry restored the item from, `changed: true` when its bytes differ from what that job sent, FR-REF-26), `blend_instruction` (bool, optional; absent = on; whether submit appends the blend instruction, #55), `prompt_helpers` (`[id]` \| null, optional; absent or null = the defaults: every visible helper of the kind with `default_on`; the ticks of [prompt-helper](../specs/prompt-helper.md) FR-PRM-05; GEN's `draft.generate` carries the same field), `generate` (object, optional: the New image tab's draft `{model_id, controls, seed, size{mode, cols?, rows?, pps?, aspect?, long_side?}, structure{file} \| null, references, typed_prompt, prompt_helpers, preset?{id, name, changed} \| null}`, GEN owns the meaning, FR-GEN-19; `preset` is the last applied preset, FR-PRE-12, #79; `project_put_draft` without `draft` or with a draft holding only `generate` changes nothing else, and a region-edit save that omits it keeps it), `updated_at`.
 
 ### 4.6 Job (`.pforge/jobs/<id>/job.json`)
 | Field | Type | Notes |
@@ -210,12 +210,13 @@ Terminal = `failed | canceled | lost | closed`, except the guarded `lost → sub
 | Field | Type | Notes |
 |---|---|---|
 | `grid` | `{mode: px\|cells, source_px_per_square?, cols?, rows?}` | |
+| `creature_size` | `0.5\|1\|2\|3\|4` \| null, optional | Tokens only, #79: squares a side. When set, source px per square = the image's long side ÷ this, and `grid` is ignored (FR-PRE-20). Absent or null = the grid |
 | `target_px_per_square` | number \| null | |
 | `format` | `png\|jpeg\|webp` | |
 | `keep_alpha` | bool, optional | absent = on; keep the base image's transparency in PNG and WebP (FR-EXP-37) |
 | `last` | object \| null | `{at, revision_id, layers_hash, path, format, width, height, bytes, fallback, strip_h, compose_version, alpha?}`; `alpha` is `true` when transparency was kept (FR-EXP-36) |
 
-- `grid`, `target_px_per_square`, `format` and `keep_alpha` are written by PRJ's debounced draft save (R30) and at `export_start` (R6); `last` only after a successful export. `last.path` is relative to the project folder (e.g. `exports/Crypt_70px.png`).
+- `grid`, `creature_size`, `target_px_per_square`, `format` and `keep_alpha` are written by PRJ's debounced draft save (R30) and at `export_start` (R6); `last` only after a successful export. `last.path` is relative to the project folder (e.g. `exports/Crypt_70px.png`).
 - `layers_hash` = SHA-256 of the canonical JSON (declared field order, no whitespace) of `layers[]` at export time.
 
 ### 4.11 Revision file (`revisions/<id>.json`, write-once)
@@ -269,6 +270,7 @@ Owner of the meaning: [asset-project](../specs/asset-project.md) (FR-PRJ-57, 58,
 | `provider` | `team_id?`, `project_id?` (never credentials; those are in the OS store) | PRV |
 | `region_edit` | `blend_instruction?` (string ≤ 2000 chars; absent = the built-in default text, #55) | RGN |
 | `prompt_helpers` | `helpers[]` in settings order: a built-in is `{id, label?, text?, kinds?, default_on?, hidden?}` (overrides only; `{id}` = unmodified), a user-made one `{id (ULID), label, text, kinds[], default_on, hidden?}`. Absent = the starter set. Invalid → the starter set + a warning; the section is kept until the next save ([prompt-helper](../specs/prompt-helper.md) FR-PRM-01/02, §11) | PRM |
+| `presets` | `items[]{id (ULID), kind, name, values}` (presets the user made), `last{token?, item?}` (the last choice for a new project: a preset id or `none`). Absent = built-ins only. Invalid → built-ins only + a warning; the next write starts a new section and keeps the unreadable one as `presets_unreadable` ([token-item-presets](../specs/token-item-presets.md) FR-PRE-04, #79) | PRE |
 | `export` | `last_save_dir?` (absolute folder of the last successful Save as, #63; absent or missing on disk = the project's `exports/`) | EXP |
 | `mcp` | `enabled` (bool; absent = off). #66, #67: the Agent connections toggle, written only by `mcp_settings_set` ([mcp-endpoint](../specs/mcp-endpoint.md) FR-MCP-02, FR-PRJ-64) | MCP |
 | `prompt_chat` | `enabled` (bool), `consent?{accepted_at, notice_version}` (set only by `prm_chat_consent`), `claude_path?`, `dock?{open, width, brief_open?}` (the chat panel, 320–720 px, #61; `brief_open` the brief section's state, #77; an old `window{x, y, w, h}` is kept as an unknown field and ignored). Absent = off, not consented ([prompt-helper](../specs/prompt-helper.md) FR-PRM-20/21, §8) | PRM |

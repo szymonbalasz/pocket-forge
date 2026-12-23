@@ -26,7 +26,7 @@ At most 5 worker sessions at once. Workers are interactive Claude Code sessions 
 | 2 | A walk for choosing and changing the library folder: BL-79 | `build/walk-library` | merged, after three green runs in a row |
 | 3 | Transparent project Export ([ADR 0008](../architecture/adr/0008-export-transparency.md)) | `build/alpha-export` | merged (#79) |
 | 2 | A reopened project shows its image whole and centred: BL-83, found by the walks | `fix/canvas-fit` | merged (R169) |
-| 3 | Token and item presets: spec | `spec/token-item-presets` | accepted (#79); its changes to other specs are being written, then the build starts |
+| 3 | Token and item presets: spec | `spec/token-item-presets` | accepted (#79), with its changes to the other specs |
 | — | Docs cleanup, gate doc with the 2026-11-10 owner questions | `main` | orchestrator |
 
 **Released:** v0.1.621 is what the installed app offers (promoted 2026-12-23, #79). Later versions are held.

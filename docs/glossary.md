@@ -52,6 +52,7 @@
 | **Blend instruction** | A fixed, editable instruction appended to a region edit's typed prompt (on by default) that tells the model to continue the surrounding map across the mask edge (#55). Not an alpha fade; see **feather**. |
 | **Base image** | Layer 0 of a working image: the original, or a generated candidate picked in the New image tab (#59, #60). Written once to `working/`; never modified. |
 | **Prompt helper** | A predefined, editable text snippet for an asset kind, ticked like a reference, that adds visible text to the final prompt (#58). |
+| **Preset** | A named set of helper ticks, shape, background, reference packs and export settings for tokens or items, copied into a project when applied (#79). |
 | **Prompt block** | The shared prompt area in Region edit and New image: typed prompt, prompt helper chips, the "Final prompt (as sent)" preview and the prompt chat button (#60). |
 | **Prompt chat** | An optional chat (Claude Code headless), docked in the main window, that sees the chat host's context and the project (overview, edits, brief) and proposes prompts; only the user's click puts a proposal into the prompt (#58, #60, #61, #77). |
 | **Chat thread** | One conversation of the prompt chat in an asset project. One is shown at a time; earlier ones stay in the **chat history** (#60, #61, #77). |
@@ -75,6 +76,7 @@
 | **Export** | A flattened image, written for use in a VTT. |
 | **Flatten** | Compositing an asset project's visible layers into one image. Rust is the authority (KQ-25). |
 | **Px per square** | Pixels per grid square of a map. Export scales from the source px per square to a target. |
+| **Creature size** | How many squares a side a token takes (½, 1, 2, 3 or 4). It sets the source px per square of its export (#79). |
 | **Display size** | Viewing an asset at the size it will appear in the VTT. |
 | **Colour match** | An automatic colour adjustment that makes a patch layer match its surroundings. |
 | **Section** | One asset type's folder in a library root (`Maps/`, `Tokens/`, `Items/`) and its rail entry (#44). Not the same as section-based editing, which means editing by region. |

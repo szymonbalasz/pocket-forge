@@ -14,4 +14,4 @@ Specs use [_template.md](_template.md) and are written just in time (see [proces
 | [prompt-helper](prompt-helper.md) | PRM | 4 (#58) | complete (#60) |
 | [mcp-endpoint](mcp-endpoint.md) | MCP | 5 (#36, #66) | complete (#68) |
 | [app-updates](app-updates.md) | UPD | post-MVP (#70, #72) | complete (#73) |
-| [token-item-presets](token-item-presets.md) | PRE | post-MVP (#78) | in-review (gate D2) |
+| [token-item-presets](token-item-presets.md) | PRE | post-MVP (#78) | complete (#79) |

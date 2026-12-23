@@ -36,15 +36,15 @@
 | Structural sketch: import or draw | A | A |
 | Basic brushes, sketches and shapes | A | A |
 | Tags and collections | A | A |
-| Token workflow and presets | A | A (next, #78) |
-| Item art workflow and presets | A | A (next, #78) |
+| Token workflow and presets | A | A (now, #79) |
+| Item art workflow and presets | A | A (now, #79) |
 | Text-to-image generation of a new asset | A | **next phase** (#52, #59) |
-| Prompt helpers (presets) and prompt chat (Claude Code headless) | — | **next phase** (#58) |
+| Prompt helpers and prompt chat (Claude Code headless) | — | **next phase** (#58) |
 | Joining / overlapping map sections (map extension) | B | B |
 | Comments / notes pinned to image locations | B | B |
 | Links to campaign subjects (locations, NPCs, items) | B | B |
 | Export at a chosen px per square, plain image files (#26) | S | S |
-| Transparent project Export: PNG and WebP keep a token's transparency (#78) | — | A (now) |
+| Transparent project Export: PNG and WebP keep a token's transparency (#78) | — | A (built, #79) |
 | Animated tokens, exported as animated WebP (#25, #27) | A | A (after token and item presets, #78) |
 | Animated map elements, whole maps, item art (#27) | A | A (after tokens) |
 | Animated GIF export (#25) | B | B |

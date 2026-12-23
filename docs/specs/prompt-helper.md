@@ -12,7 +12,7 @@ depends_on: [region-edit, asset-project, provider, reference-packs, new-asset-ge
 Two prompt aids from the first real session (#58, BL-37). **Prompt helpers** (part A) are predefined, editable snippets per asset type. They are ticked like references, and each ticked helper adds visible text to the **final prompt**. **Prompt chat** (part B) is an optional, opt-in chat panel docked in the main window (#61). It sees what the next job would send (Region edit: the sent crop with the mask overlaid; New image: the structural sketch and the references), plus the prompt, the model and its controls. It proposes prompts that the user inserts with one click. The chat backend is **Claude Code headless**, run with its own isolated config folder, behind an adapter with a fake backend for CI. The chat never sends anything to the provider (#58, #60).
 
 ## 2. Scope
-Tier "next phase" (#58) in [feature-tiers](../feature-tiers.md): "Prompt helpers (presets) and prompt chat (Claude Code headless)". #58 **supersedes #9**: the app may now contain AI, but only through the opt-in prompt chat, and nothing reaches the provider without the user's click. Helpers are plain text, not AI. The **prompt block** (typed prompt, helpers, final prompt preview, chat button) is defined here and hosted by RGN (Region edit tab) and GEN (New image tab) ([seams](../agents/seams-phase4.md)). Part B is the **v1 chat** approved in #60: one thread per asset project, Replace + Copy, and a fresh session after a restart. **#77** adds project awareness (part C): an overview image of the whole map, the list of edits on it, a **project brief** the chat can propose updates to, the **chat history** with Continue, and a text replay of earlier messages when a session starts fresh.
+Tier "next phase" (#58) in [feature-tiers](../feature-tiers.md): "Prompt helpers and prompt chat (Claude Code headless)". #58 **supersedes #9**: the app may now contain AI, but only through the opt-in prompt chat, and nothing reaches the provider without the user's click. Helpers are plain text, not AI. The **prompt block** (typed prompt, helpers, final prompt preview, chat button) is defined here and hosted by RGN (Region edit tab) and GEN (New image tab) ([seams](../agents/seams-phase4.md)). Part B is the **v1 chat** approved in #60: one thread per asset project, Replace + Copy, and a fresh session after a restart. **#77** adds project awareness (part C): an overview image of the whole map, the list of edits on it, a **project brief** the chat can propose updates to, the **chat history** with Continue, and a text replay of earlier messages when a session starts fresh.
 
 ## 3. Goals
 - What is sent is always visible: the final prompt preview shows every helper's text, and the job records it.
@@ -43,7 +43,7 @@ Tier "next phase" (#58) in [feature-tiers](../feature-tiers.md): "Prompt helpers
 ### Part A: prompt helpers
 | ID | Requirement (testable) |
 |---|---|
-| FR-PRM-01 | A **prompt helper** is `{id, label (1–40 chars), text (1–500 chars), kinds[] ⊆ {map, token, item} (≥ 1), default_on, builtin}`. At most 60 helpers. Ids are `builtin:<slug>` or a ULID for user-made ones. Validation failures → `invalid_input(field)`. |
+| FR-PRM-01 | A **prompt helper** is `{id, label (1–40 chars), text (1–500 chars), kinds[] ⊆ {map, token, item} (≥ 1), default_on, builtin}`. At most 60 helpers, checked when a list is saved; built-ins added by a newer version never make a saved list invalid (R171). Ids are `builtin:<slug>` or a ULID for user-made ones. Validation failures → `invalid_input(field)`. |
 | FR-PRM-02 | Helper definitions live in `<data-dir>/settings.json`, section `prompt_helpers`, per machine (#60). An absent section means the built-in starter set ([Appendix A](#appendix-a-starter-helpers)). Saving writes the whole list. Built-ins are stored as overrides only: `{id, label?, text?, default_on?, hidden?}`. |
 | FR-PRM-03 | **Edit and reset:** label, text, kinds and `default_on` are editable for every helper. A built-in can be hidden but not deleted. **Reset** on a built-in restores its starter label, text, kinds and `default_on` and unhides it. **Reset all** restores the starter set and keeps user-made helpers. A user-made helper can be deleted (no trash; Settings asks for confirmation inline). While the `prompt_helpers` section is invalid (FR-PRJ-39), Reset and Reset all refuse with `corrupt` (field `prompt_helpers`) and a readable message, so user helpers are never overwritten (R97). |
 | FR-PRM-04 | The **helpers row** in the prompt block lists the visible helpers whose `kinds` contain the project's asset type, in settings order, as toggle chips (label, with the text as the tooltip). The order is changed in Settings with up/down buttons. |
@@ -333,7 +333,7 @@ All resolved by the owner in #60. One non-blocking owner question is open since 
 | OQ-PRM-15 | Keeping the user's Claude Code setup out of the chat | Resolved (#60): an isolated `CLAUDE_CONFIG_DIR` with a one-time login, and the chat stays disabled if isolation fails (FR-PRM-45) |
 
 ## Appendix A: starter helpers
-Starter wording for the owner to tune. All are `default_on: false` (#60).
+Starter wording for the owner to tune. All are `default_on: false` (#60). *Portrait* and *Icon* came with the token and item presets (#79). A helper list saved earlier gets them at its end.
 
 | id | Kinds | Label | Text |
 |---|---|---|---|
@@ -342,8 +342,10 @@ Starter wording for the owner to tune. All are `default_on: false` (#60).
 | `builtin:no-people` | map | No people or tokens | No people, creatures or tokens. |
 | `builtin:no-grid-text` | map | No grid or text | No grid lines, labels or text. |
 | `builtin:token-single` | token | Single creature | A single creature, centred and fully in frame, seen from above. |
+| `builtin:token-portrait` | token | Portrait | A head-and-shoulders portrait of a single character, centred, facing the viewer. |
 | `builtin:token-plain-bg` | token | Plain background | Plain, uncluttered background. |
 | `builtin:item-single` | item | Single item | A single item, centred and fully in frame. |
+| `builtin:item-icon` | item | Icon | A clear silhouette and simple shapes that read well at a small size. |
 | `builtin:item-plain-bg` | item | Plain background | Plain neutral background, soft even lighting. |
 | `builtin:no-text` | token, item | No text | No text, frame, border or watermark. |
 
