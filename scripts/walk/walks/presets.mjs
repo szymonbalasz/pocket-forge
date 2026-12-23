@@ -58,6 +58,9 @@ function written(m) {
   return { draft, packs: references?.packs ?? [], export: { ...ex, grid: set(ex.grid) } };
 }
 
+/** The two records of `project.json` that a preset writes to, as they are. */
+const kept = ({ draft, export: e }) => ({ generate: draft.generate, export: e });
+
 /** The ids of the ticked prompt helpers; null while the chips are loading. */
 const ticked = (w) =>
   w.ui
@@ -436,6 +439,10 @@ export default {
           export: { grid: { mode: 'px' }, creature_size: 3, format: 'png' },
         },
       );
+    }),
+
+    step('An item on a model with fewer choices', async (w) => {
+      const { check, ui } = w;
       await close(w);
       await openNew(w, 'Tokens', 'Next');
       await check.until(
@@ -443,10 +450,6 @@ export default {
         () => ui.text('pre-new-select'),
         labelled(MINE),
       );
-    }),
-
-    step('An item on a model with fewer choices', async (w) => {
-      const { check, ui } = w;
       await ui.id('gen-new-cancel').click();
       await openNew(w, 'Items', 'Sword');
       await check.until('items have no size', () => ui.id('pre-new-size').count(), 0);
@@ -558,10 +561,6 @@ export default {
 
     step('Restart; the projects are as they were', async (w) => {
       const { app, check, ui, state } = w;
-      const kept = ({ draft, export: e }) => ({
-        generate: draft.generate,
-        export: e,
-      });
       await ui.quit(); // which saves what is still pending
       const [ogre, wraith] = ['Ogre', 'Wraith'].map((n) => kept(project(w, 'Tokens', n)));
       await app.start();
@@ -579,17 +578,18 @@ export default {
         () => plan(w),
         (t) => t.startsWith('1024×1024 · Full resolution'),
       );
+      await close(w); // which saves too, so the file is read after it
       check.eq('the same on disk', kept(project(w, 'Tokens', 'Ogre')), ogre);
-      await close(w);
       await open(w, 'Wraith');
       await check.until('Wraith has its preset', () => label(w), labelled(MINE));
-      check.eq('and its size on disk', kept(project(w, 'Tokens', 'Wraith')), wraith);
-      check.eq('3 squares', wraith.export.creature_size, 3);
+      check.eq('and its size on disk', wraith.export.creature_size, 3);
+      state.wraith = wraith;
     }),
 
     step('A token from before presets', async (w) => {
       const { check, ui, state } = w;
       await close(w);
+      check.eq('Wraith is the same on disk', kept(project(w, 'Tokens', 'Wraith')), state.wraith);
       await open(w, OLD.name);
       await check.until(
         'its prompt is back',
@@ -613,9 +613,14 @@ export default {
         (t) => t.startsWith('256×256 → 128×128 '),
       );
       check.ok('and its file name', line.endsWith(`exports/${OLD.name}_64px.webp`));
-      const m = readJson(join(state.old, 'project.json'));
-      check.eq('nothing was applied to its draft', m.draft.generate, OLD.generate);
-      check.eq('nor to its export settings', m.export, OLD.settings);
+    }),
+
+    step('Close it: nothing was written into it', async (w) => {
+      const { check, state } = w;
+      await close(w);
+      const m = kept(readJson(join(state.old, 'project.json')));
+      check.eq('not into its draft', m.generate, OLD.generate);
+      check.eq('nor into its export settings', m.export, OLD.settings);
     }),
   ],
 };
