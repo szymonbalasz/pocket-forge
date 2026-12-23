@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 
 import { prjMock, type PrjMockProject, type PrjMockSeed } from '../src/api/mocks/prj';
+import { installPreMock } from '../src/api/mocks/pre';
 import { installPrmMock } from '../src/api/mocks/prm';
 
 export const FIXTURE = fileURLToPath(
@@ -78,6 +79,8 @@ export async function mockCore(page: Page, seed: MockSeed = defaultSeed): Promis
   });
   // PRM helper commands (the Settings section and the prompt block, prompt-helper §9).
   await page.addInitScript({ content: `(${installPrmMock.toString()})({});` });
+  // Preset commands (the new-project dialog and the preset row, token-item-presets §9).
+  await page.addInitScript({ content: `(${installPreMock.toString()})({});` });
   await page.addInitScript((image: { w: number; h: number }) => {
     type Rec = Record<string, unknown>;
     const calls: { cmd: string; args: unknown }[] = [];

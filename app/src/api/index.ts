@@ -22,6 +22,8 @@ import type {
   ExportSettingsInput,
   MaskBytes,
   ProjectFolder,
+  PresetKind,
+  PresetValues,
   PromptHelperInput,
   UpdateCheck,
   RectPx,
@@ -507,6 +509,23 @@ export const api = {
     resetAllHelpers: () => call('prm_helpers_reset', { all: true }),
     composePreview: (input: Commands['prm_compose_preview'][0]) =>
       call('prm_compose_preview', input),
+  },
+  /** token-item-presets §9 (PRE, #79). */
+  presets: {
+    list: (kind?: ProjectKind) => call('pre_list', kind === undefined ? {} : { kind }),
+    /** With an `id`: update or rename. */
+    save: (input: { id?: string; kind: PresetKind; name: string; values: PresetValues }) =>
+      call('pre_save', input),
+    delete: (id: string) => call('pre_delete', { id }),
+    /** `null` = No preset. */
+    setLast: (kind: PresetKind, presetId: string | null) =>
+      call('pre_set_last', { kind, preset_id: presetId }),
+    resolve: (presetId: string, modelId: string, projectId?: string) =>
+      call('pre_resolve', {
+        preset_id: presetId,
+        model_id: modelId,
+        ...(projectId === undefined ? {} : { project_id: projectId }),
+      }),
   },
   /** prompt-helper §9 (PRM part B): the prompt chat core; the chat is a docked panel (#61). */
   chat: {
