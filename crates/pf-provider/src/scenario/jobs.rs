@@ -972,15 +972,10 @@ impl ScenarioProvider {
         if plan.is_none() && one_shot.is_none() {
             return Ok(Balance::Unknown);
         }
-        let period_end = [
-            "/periodEnd",
-            "/currentPeriodEnd",
-            "/limits/periodEnd",
-            "/values/periodEnd",
-        ]
-        .iter()
-        .find_map(|p| out.pointer(p).and_then(Value::as_str))
-        .map(str::to_owned);
+        let period_end = out
+            .pointer("/period/end")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         Ok(Balance::Known {
             remaining: plan.unwrap_or(0.0) + one_shot.unwrap_or(0.0),
             unit: UNIT.into(),

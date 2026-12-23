@@ -74,6 +74,16 @@ impl Api {
         let Some(cell) = &self.connectivity else {
             return;
         };
+        // FR-PRV-41: the balance is read in the background, so its failures stay its own. A 403
+        // says the key may not read the account, not that the key is wrong; and one lost read
+        // doesn't take a working provider offline (that would close an open spend confirm).
+        if self.is_account_url(url) {
+            match out {
+                Ok(r) if r.status == 403 => return,
+                Err(_) if cell.get() == Connectivity::Ok => return,
+                _ => {}
+            }
+        }
         cell.set(match out {
             Err(_) => Connectivity::Offline,
             Ok(r) if matches!(r.status, 401 | 403) && self.is_api_url(url) => {
@@ -86,6 +96,14 @@ impl Api {
     /// True if `url` is on the API host: the only place the auth header goes (FR-PRV-09).
     pub fn is_api_url(&self, url: &str) -> bool {
         self.host.is_some() && host_of(url) == self.host && url.starts_with(&self.base)
+    }
+
+    /// True for `/teams/…`: account data, which a project key may not be allowed to read.
+    fn is_account_url(&self, url: &str) -> bool {
+        self.is_api_url(url)
+            && url
+                .strip_prefix(&self.base)
+                .is_some_and(|p| p.starts_with("/teams/"))
     }
 
     /// Sends one request with the retry policy and returns the raw response (any status).

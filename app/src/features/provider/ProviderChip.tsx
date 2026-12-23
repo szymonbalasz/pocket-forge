@@ -8,14 +8,14 @@ import { providerStore, useProviderState } from './store';
 import './provider.css';
 
 export function ProviderChip() {
-  const { status, balance, spend } = useProviderState();
+  const { status, spend } = useProviderState();
 
   useEffect(() => {
     void providerStore.refresh();
     void providerStore.listen();
   }, []);
 
-  const chip = status ? chipOf(status, balance) : null;
+  const chip = status ? chipOf(status) : null;
   const real = status ? realBadgeOf(status, spend) : null;
   return (
     <>
