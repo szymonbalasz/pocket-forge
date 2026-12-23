@@ -74,10 +74,15 @@ impl Api {
         let Some(cell) = &self.connectivity else {
             return;
         };
-        // FR-PRV-41: a 403 on an account route says the key may not read the account, not that
-        // the key is wrong. It proves nothing either way, so the state stays as it was.
-        if matches!(out, Ok(r) if r.status == 403) && self.is_account_url(url) {
-            return;
+        // FR-PRV-41: the balance is read in the background, so its failures stay its own. A 403
+        // says the key may not read the account, not that the key is wrong; and one lost read
+        // doesn't take a working provider offline (that would close an open spend confirm).
+        if self.is_account_url(url) {
+            match out {
+                Ok(r) if r.status == 403 => return,
+                Err(_) if cell.get() == Connectivity::Ok => return,
+                _ => {}
+            }
         }
         cell.set(match out {
             Err(_) => Connectivity::Offline,

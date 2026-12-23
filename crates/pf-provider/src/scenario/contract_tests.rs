@@ -213,6 +213,30 @@ fn fr_prv_41_a_403_on_the_balance_keeps_the_connectivity() {
     }
 }
 
+/// Going offline drops the estimate and closes an open spend confirm, so a background read that
+/// got lost must not do it. Before anything worked, it is still the first sign of being offline.
+#[test]
+fn fr_prv_41_a_lost_balance_read_never_takes_a_working_provider_offline() {
+    let lost = || (0..3).map(|_| ex(Method::Get, "/teams/t/limits", 0, json!("offline")));
+    let team = || ProviderAccount {
+        team_id: Some("t".into()),
+        project_id: None,
+    };
+    let r = rig_with(
+        std::iter::once(get_model(V3)).chain(lost()).collect(),
+        &[V3],
+    );
+    r.p.set_account(team());
+    block_on(r.p.get_capabilities(V3, Operation::EditMasked)).unwrap();
+    assert_eq!(block_on(r.p.balance()).unwrap_err(), ProviderError::Offline);
+    assert_eq!(r.p.connectivity(), Connectivity::Ok);
+
+    let r = rig_with(lost().collect(), &[]);
+    r.p.set_account(team());
+    assert_eq!(block_on(r.p.balance()).unwrap_err(), ProviderError::Offline);
+    assert_eq!(r.p.connectivity(), Connectivity::Offline);
+}
+
 #[test]
 fn fr_prv_14_large_files_use_multipart_and_upload_once_per_hash() {
     let r = scenario("upload-multipart");
