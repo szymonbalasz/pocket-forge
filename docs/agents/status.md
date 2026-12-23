@@ -29,7 +29,7 @@ At most 5 worker sessions at once. Workers are interactive Claude Code sessions 
 | 3 | Token and item presets: spec | `spec/token-item-presets` | accepted (#79), with its changes to the other specs |
 | 4 | Presets 1: core commands, built-ins, two helpers (R171) | `build/presets-core` | merged (#79) |
 | 4 | Presets 2: creature size in the export settings (R170) | `build/creature-size` | merged (#79) |
-| 4 | Presets 3: the window, against mocked commands | `build/presets-ui` | building |
+| 4 | Presets 3: the window | `build/presets-ui` | merged (#79) |
 | 4 | Presets 4: two MCP tools and the presets walk, and BL-85 | `build/presets-mcp` | building; its walk needs 3 |
 | — | Docs cleanup, gate doc with the 2026-11-10 owner questions | `main` | orchestrator |
 
