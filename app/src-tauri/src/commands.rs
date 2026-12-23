@@ -168,6 +168,11 @@ tauri_commands! {
     diag_ui_error => c::DiagUiError,
     diag_report => c::DiagReport,
     diag_open_logs => c::DiagOpenLogs,
+    pre_list => c::PreList,
+    pre_save => c::PreSave,
+    pre_delete => c::PreDelete,
+    pre_set_last => c::PreSetLast,
+    pre_resolve => c::PreResolve,
 }
 
 #[cfg(test)]

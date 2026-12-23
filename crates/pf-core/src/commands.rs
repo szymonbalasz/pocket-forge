@@ -1668,6 +1668,10 @@ pub use crate::mcp::{McpSettingsGet, McpSettingsSet};
 // Diagnostics (FR-UPD-29–31).
 pub use crate::diag::{DiagOpenLogs, DiagReport, DiagUiError};
 
+/// Token and item presets (token-item-presets §9, #79).
+pub use crate::presets::commands::{PreDelete, PreList, PreSave, PreSetLast};
+pub use crate::presets::resolve::PreResolve;
+
 // ---------------------------------------------------------------- registry (append-only)
 
 /// A registry row: command name → JSON adapter.
@@ -1808,6 +1812,11 @@ registry![
     DiagUiError,
     DiagReport,
     DiagOpenLogs,
+    PreList,
+    PreSave,
+    PreDelete,
+    PreSetLast,
+    PreResolve,
 ];
 
 #[cfg(test)]

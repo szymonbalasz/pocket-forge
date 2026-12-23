@@ -141,6 +141,11 @@
     "allow-diag-ui-error",
     "allow-diag-report",
     "allow-diag-open-logs",
+    "allow-pre-list",
+    "allow-pre-save",
+    "allow-pre-delete",
+    "allow-pre-set-last",
+    "allow-pre-resolve",
     "allow-app-update-check",
     "allow-app-update-install",
     "core:window:allow-request-user-attention"
