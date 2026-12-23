@@ -197,6 +197,95 @@ fn fr_mcp_07_origin_and_foreign_host_are_refused_and_get_is_405() {
     a.server.stop();
 }
 
+/// BL-85: a refusal reaches the client even when its body arrives after the head. Answering and
+/// closing with the body unread resets the connection, and the answer is lost with it.
+#[test]
+fn fr_mcp_04_07_a_refusal_waits_for_the_body_and_reaches_the_client() {
+    let (_d, a) = app();
+    let f = file(&a);
+    let host = format!("Host: 127.0.0.1:{}", f.port);
+    let auth = format!("{host}\r\nAuthorization: Bearer {}", f.token);
+    let msg = call_msg("app_status", json!({})).to_string();
+    // One MiB over the limit, so a good part of it is unread when the limit is reached.
+    let huge = " ".repeat(pf_mcp::http::MAX_BODY + (1 << 20));
+    for (want, line, headers, body) in [
+        (
+            403,
+            "POST /mcp",
+            format!("{auth}\r\nOrigin: http://evil.example"),
+            &msg,
+        ),
+        (401, "POST /mcp", host.clone(), &msg),
+        (404, "POST /other", auth.clone(), &msg),
+        (405, "PUT /mcp", auth.clone(), &msg),
+        (413, "POST /mcp", auth.clone(), &huge),
+    ] {
+        let mut s = TcpStream::connect(("127.0.0.1", f.port)).unwrap();
+        write!(
+            s,
+            "{line} HTTP/1.1\r\n{headers}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        // The answer isn't sent (nor the connection closed) before the body is in.
+        s.set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        let early = s.peek(&mut [0; 1]);
+        assert!(early.is_err(), "{want}: answered before the body came");
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        s.write_all(body.as_bytes()).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out)
+            .unwrap_or_else(|e| panic!("{want}: the answer was lost: {e}"));
+        assert!(out.starts_with(&format!("HTTP/1.1 {want} ")), "{out}");
+    }
+    assert_eq!(activity(&a), 0, "nothing ran");
+    a.server.stop();
+}
+
+/// BL-85: reading a refused body is bounded in time and size, whatever the client does.
+#[test]
+fn fr_mcp_04_a_client_without_the_token_cant_hold_the_connection_with_its_body() {
+    let (_d, a) = app();
+    let f = file(&a);
+    let open = |framing: &str| {
+        let mut s = TcpStream::connect(("127.0.0.1", f.port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        write!(
+            s,
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n{framing}\r\n\r\n",
+            f.port
+        )
+        .unwrap();
+        s
+    };
+    // A body that never comes: the answer, then the end of the connection.
+    let t0 = Instant::now();
+    let mut s = open("Content-Length: 100");
+    let mut out = String::new();
+    s.read_to_string(&mut out).unwrap();
+    assert!(out.starts_with("HTTP/1.1 401 "), "{out}");
+    assert!(t0.elapsed() < Duration::from_secs(10), "{:?}", t0.elapsed());
+
+    // A body that never ends, a byte at a time (the limit is on the whole, not on each part) and
+    // as fast as it goes: a write fails, because the app closed the connection.
+    let trickle: (&[u8], u64) = (b"1\r\n \r\n", 50);
+    let mut flood = b"10000\r\n".to_vec();
+    flood.extend(vec![b' '; 0x10000]);
+    flood.extend(b"\r\n");
+    for (chunk, pause) in [trickle, (&flood, 0)] {
+        let t0 = Instant::now();
+        let mut s = open("Transfer-Encoding: chunked");
+        s.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+        while s.write_all(chunk).is_ok() {
+            assert!(t0.elapsed() < Duration::from_secs(10), "still open");
+            std::thread::sleep(Duration::from_millis(pause));
+        }
+        assert!(t0.elapsed() < Duration::from_secs(10), "{:?}", t0.elapsed());
+    }
+    a.server.stop();
+}
+
 #[test]
 fn fr_mcp_11_a_schema_failure_is_a_tool_error_result_with_the_field() {
     let (_d, a) = app();

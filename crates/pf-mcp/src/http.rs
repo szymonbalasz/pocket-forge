@@ -5,7 +5,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::pin::Pin;
 use std::time::Duration;
 
-use hyper::body::{Body, Incoming};
+use hyper::body::{Body, Bytes, Frame, Incoming};
 use hyper::client::conn::http1::SendRequest;
 use hyper::{Request, header};
 use hyper_util::rt::TokioIo;
@@ -13,16 +13,24 @@ use hyper_util::rt::TokioIo;
 /// The largest body either side reads (an `image_view` result is ≤ ~1.5 MB, §12).
 pub const MAX_BODY: usize = 16 << 20;
 
+/// How long the listener reads a refused request's body, in all ([`discard_body`]).
+pub const DISCARD_TIME: Duration = Duration::from_secs(2);
+
 #[derive(Debug)]
 pub enum BodyError {
     TooLarge,
     Read(hyper::Error),
 }
 
+/// The next part of a body; `None` at its end.
+async fn next_frame(body: &mut Incoming) -> Option<Result<Frame<Bytes>, hyper::Error>> {
+    std::future::poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)).await
+}
+
 /// Reads a whole body, up to `limit` bytes.
-pub async fn read_body(mut body: Incoming, limit: usize) -> Result<Vec<u8>, BodyError> {
+pub async fn read_body(body: &mut Incoming, limit: usize) -> Result<Vec<u8>, BodyError> {
     let mut out = Vec::new();
-    while let Some(frame) = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
+    while let Some(frame) = next_frame(body).await {
         let frame = frame.map_err(BodyError::Read)?;
         if let Ok(data) = frame.into_data() {
             if out.len() + data.len() > limit {
@@ -32,6 +40,25 @@ pub async fn read_body(mut body: Incoming, limit: usize) -> Result<Vec<u8>, Body
         }
     }
     Ok(out)
+}
+
+/// Reads the rest of a refused request's body and drops it, so the answer isn't lost: closing a
+/// connection with unread data resets it, and the client then sees the reset instead of the
+/// answer. Nothing is kept, and it ends after `limit` bytes or `time` in all, because the client
+/// may have no token (FR-MCP-04). True when the whole body was read; if not, a reset may remain.
+pub async fn discard_body(body: &mut Incoming, limit: usize, time: Duration) -> bool {
+    let read = async {
+        let mut left = limit;
+        while let Some(frame) = next_frame(body).await {
+            let Ok(frame) = frame else { return false };
+            match left.checked_sub(frame.data_ref().map_or(0, Bytes::len)) {
+                Some(n) => left = n,
+                None => return false,
+            }
+        }
+        true
+    };
+    tokio::time::timeout(time, read).await.unwrap_or(false)
 }
 
 /// Why a request to the app failed.
@@ -109,7 +136,7 @@ impl Client {
                 .await
                 .map_err(ClientError::Http)?;
             let status = res.status().as_u16();
-            let bytes = read_body(res.into_body(), MAX_BODY)
+            let bytes = read_body(&mut res.into_body(), MAX_BODY)
                 .await
                 .map_err(ClientError::Body)?;
             Ok((status, bytes))
