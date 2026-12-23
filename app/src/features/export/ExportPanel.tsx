@@ -1,7 +1,7 @@
 // The Export section of the right panel (EXP §7): grid input, target px per square, format,
 // the plan line, Start / Replace, progress with Cancel, errors with Retry, and the done toast.
 // `Ctrl+E` expands the section and focuses it.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Collapsible, RadioGroup, Select, Toast, ToggleGroup, Tooltip } from 'radix-ui';
 
 import type { CreatureSize, ExportFormat } from '../../api';
@@ -18,6 +18,7 @@ import {
   formatBytes,
   formHasSource,
   PHASE_TEXT,
+  planKnown,
   planLine,
   replaceNote,
   startState,
@@ -248,11 +249,22 @@ export function ExportPanel() {
   const { project } = useProjectState();
   const s = useExportState();
   const body = useRef<HTMLDivElement>(null);
+  /** Set from a focus until the plan is known or the person does something: the section is kept
+   *  in view down to the Export button, with this control winning when both don't fit (EXP §7). */
+  const follow = useRef<{ control: HTMLElement | null } | null>(null);
   // FR-GEN-03: Export is disabled with `no_image` until the first pick; nothing is prefetched.
   // The settings are followed all the same: they can be set before it (FR-EXP-04, #79).
   const noImage = !!project && !projectHasImage(project);
   const projectId = project?.project_id ?? null;
   useSlotIdle(!project);
+
+  function keepInView() {
+    if (!follow.current) return;
+    const { control } = follow.current;
+    body.current?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+    control?.scrollIntoView({ block: 'nearest' });
+    if (planKnown(exportStore.get())) follow.current = null;
+  }
 
   useEffect(() => {
     void exportStore.listen();
@@ -278,9 +290,24 @@ export function ExportPanel() {
       // A modifier chord doesn't count as keyboard modality in Chromium, so ask for the ring
       // (ui-guidelines: focus ring always visible).
       el?.focus({ focusVisible: true });
+      follow.current = { control: el ?? null };
+      keepInView();
     });
     return () => cancelAnimationFrame(id);
   }, [s.focusTick]);
+  // What comes in after the focus (Keep transparency, the plan line) pushes the button down.
+  useLayoutEffect(keepInView);
+  useEffect(() => {
+    const stop = () => {
+      follow.current = null;
+    };
+    // Captured, so the Ctrl+E that focuses the section again starts after it.
+    const events = ['wheel', 'pointerdown', 'keydown'] as const;
+    for (const e of events) window.addEventListener(e, stop, { capture: true, passive: true });
+    return () => {
+      for (const e of events) window.removeEventListener(e, stop, { capture: true });
+    };
+  }, []);
 
   // An accept, a pick, an undo or a hidden layer changes what an export writes, and so the plan
   // (FR-EXP-38).

@@ -255,6 +255,16 @@ export default {
         (t) => t.startsWith('1024×1024 → 280×280 '),
       );
       check.ok('and names the file', line.endsWith('exports/Ogre_140px.png'));
+      await check.until('the image is known to be transparent', () =>
+        ui.id('exp-panel-alpha').isVisible(),
+      );
+      await check.until('the Export button is fully in view', async () => {
+        const [button, panel] = await Promise.all([
+          ui.id('exp-panel-start').boundingBox(),
+          ui.id('app-slot-right').boundingBox(),
+        ]);
+        return button.y >= panel.y && button.y + button.height <= panel.y + panel.height;
+      });
     }),
 
     step('Export; Ctrl+2 shows that size', async (w) => {
