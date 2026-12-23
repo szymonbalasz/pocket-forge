@@ -177,7 +177,7 @@ No calls of its own beyond the model list and capabilities, which PRV caches. Ap
 - **Vitest:** the label and "changed" (12); a model change resolves again (13); Retry clears the label (14); No preset (16); save, update and delete (17, 18); display size (21); read-only (23).
 - **Thin e2e** (Playwright, mocked commands): + New → preset and size → the tab is filled → Save as preset… → a second project starts from it (15).
 - **Fixtures:** generated only (KQ-22): the fake models, REF's pattern swatches as a pack, and a `settings.json` with two user-made presets. No personal art.
-- **App walkthrough** (dev build, fake provider, `PF_DATA_DIR=.pf-dev/data`, `PF_LIBRARY_DIR=.pf-dev/library`, `PF_SHELL_LOG` set):
+- **App walkthrough** (scripted: [`presets`](../../scripts/walk/walks/presets.mjs); dev build, fake provider, `PF_DATA_DIR=.pf-dev/data`, `PF_LIBRARY_DIR=.pf-dev/library`, `PF_SHELL_LOG` set):
 
 | # | Step | Expected |
 |---|---|---|

@@ -347,7 +347,7 @@ export default {
       await ui.id('pre-row').scrollIntoViewIfNeeded();
     }),
 
-    step('Pick a pack and save it all as a preset', async (w) => {
+    step('Pick a pack, then Save as preset…', async (w) => {
       const { app, check, ui, state } = w;
       await ui.id('ref-block-pack-picker').click();
       await ui.id('ref-block-pack-option').filter({ hasText: PACK }).click();
@@ -366,6 +366,10 @@ export default {
       );
       await ui.page.keyboard.type(MINE);
       await check.until('the name has the focus', () => ui.id('pre-save-name').inputValue(), MINE);
+    }),
+
+    step('Save it: ids and names in settings.json, no text and no image', async (w) => {
+      const { check, ui, state } = w;
       await ui.id('pre-save-ok').click();
       await check.until('the dialog closed', async () => !(await ui.id('pre-save').isVisible()));
 
@@ -581,11 +585,11 @@ export default {
       await check.until('Wraith has its preset', () => label(w), labelled(MINE));
       check.eq('and its size on disk', kept(project(w, 'Tokens', 'Wraith')), wraith);
       check.eq('3 squares', wraith.export.creature_size, 3);
-      await close(w);
     }),
 
     step('A token from before presets', async (w) => {
       const { check, ui, state } = w;
+      await close(w);
       await open(w, OLD.name);
       await check.until(
         'its prompt is back',
