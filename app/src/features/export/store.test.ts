@@ -47,6 +47,7 @@ const plan = (p: Partial<ExportPlan> = {}): ExportPlan => ({
   path: 'exports/Crypt.png',
   exists: null,
   est_peak_mib: 60,
+  transparent: false,
   warnings: [],
   ...p,
 });
@@ -152,6 +153,36 @@ describe('export store', () => {
     exportStore.setExpanded(false);
     exportStore.setExpanded(true);
     expect(h.exp.prefetchOriginal).toHaveBeenCalledTimes(1);
+  });
+
+  test('FR-EXP-39 the plan is made again once the image is decoded and says transparent', async () => {
+    h.exp.plan.mockResolvedValue(plan({ transparent: null }));
+    await bound();
+    exportStore.setExpanded(true);
+    expect(exportStore.get().transparent).toBe(false);
+    h.exp.plan.mockResolvedValue(plan({ transparent: true }));
+    h.emit('project:original-ready', null);
+    await vi.waitFor(() => expect(exportStore.get().transparent).toBe(true));
+    // A base image that changed isn't decoded: it is asked for again, and the checkbox stays put
+    // until the new answer.
+    h.exp.plan.mockResolvedValue(plan({ transparent: null }));
+    await exportStore.refreshPlan();
+    expect(exportStore.get().transparent).toBe(true);
+    expect(exportStore.get().original.kind).toBe('loading');
+    expect(h.exp.prefetchOriginal).toHaveBeenCalledTimes(2);
+    h.exp.plan.mockResolvedValue(plan({ transparent: false }));
+    h.emit('project:original-ready', null);
+    await vi.waitFor(() => expect(exportStore.get().transparent).toBe(false));
+    expect(h.exp.prefetchOriginal).toHaveBeenCalledTimes(2);
+  });
+
+  test('FR-EXP-37 another project starts without the last one’s checkbox', async () => {
+    h.exp.plan.mockResolvedValue(plan({ transparent: true }));
+    await bound();
+    expect(exportStore.get().transparent).toBe(true);
+    h.exp.plan.mockResolvedValue(plan({ transparent: null }));
+    await exportStore.bind('p2');
+    expect(exportStore.get().transparent).toBe(false);
   });
 
   test('FR-EXP-28 a prefetch that says ready, or fails, is honoured', async () => {

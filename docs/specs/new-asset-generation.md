@@ -21,7 +21,7 @@ Generate a whole new image (a battlemap, token or item art) from a **final promp
 - One project holds everything about an asset: references, sketch, every iteration, every picked image.
 
 ## 4. Non-goals
-- Drawing a structural sketch, art recipes, token and item presets beyond the defaults in §6 (tier A). Upscaling, background removal or tiling jobs (other ADR 0001 operations). Alpha in the canvas and in exports (ADR 0004, EXP: tier A).
+- Drawing a structural sketch, art recipes, token and item presets beyond the defaults in §6 (tier A). Upscaling, background removal or tiling jobs (other ADR 0001 operations). Alpha on the canvas (ADR 0004). Exports keep it: [export](export.md) FR-EXP-36–39 (#78).
 - Several active jobs per project (#40). Batch generation into several projects at once.
 - Owned elsewhere: the job runner, spend guard and candidate commands (RGN) · the wire format, the overlay and the fake models (PRV) · the References block and `prepare_for_send` (REF) · the prompt block, helpers and prompt chat (PRM) · folders, commits, revisions and trash (PRJ) · the canvas, compare and picker (EDT).
 
@@ -44,7 +44,7 @@ Generate a whole new image (a battlemap, token or item art) from a **final promp
 | FR-GEN-09 | **Aspect models** (`output_size.mode = aspect`): GEN sends the allowed ratio nearest to cols : rows (smallest \|ln a − ln t\|; non-ratio values such as `auto` and `source` are never picked). Off by > 1 % → the warning "cells won't be square". The px per square is shown once the result is in (`w / cols`, `h / rows`). |
 | FR-GEN-10 | **Size block, Tokens and Items:** an aspect select (default 1:1, OQ-GEN-11). Aspect models offer their own ratio values (non-ratio values such as `auto` excluded). Wh models list no ratios, so the select offers 1:1, 4:5, 5:4, 3:4, 4:3, 2:3, 3:2, 9:16 and 16:9, plus a long side (default 1024, within the model's limits, snapped to `step`). Under the model's `min_pixels`, w × h is scaled up as in FR-GEN-08, with the notice "model minimum". |
 | FR-GEN-11 | The inputs behind `output_size` are never shown as raw controls. Other size-like inputs (e.g. Ideogram `resolution`) render per Appendix A. |
-| FR-GEN-12 | **Transparency** (OQ-GEN-07): when the capabilities have `background` with a transparent value, it renders as a control; on Tokens it defaults to transparent. Returned alpha is kept in the candidate file and the picked file. Every RGB8 use of an image with alpha (canvas tiles, preview, thumbnail, region crop, export) composites it over the **flatten colour**, mid grey `#808080` (`FLATTEN_BG` in `pf-imaging`, OQ-GEN-16), so the canvas, the region sent to the provider and the export agree pixel for pixel. |
+| FR-GEN-12 | **Transparency** (OQ-GEN-07): when the capabilities have `background` with a transparent value, it renders as a control; on Tokens it defaults to transparent. Returned alpha is kept in the candidate file and the picked file. Every RGB8 use of an image with alpha (canvas tiles, preview, thumbnail, region crop, JPEG export) composites it over the **flatten colour**, mid grey `#808080` (`FLATTEN_BG` in `pf-imaging`, OQ-GEN-16), so the canvas, the region sent to the provider and an export without transparency agree pixel for pixel. PNG and WebP exports keep the alpha unless the user turns it off (FR-EXP-36, 37). |
 | FR-GEN-13 | **References:** REF's References block, with its own draft `draft.generate.references`. FR-REF-15–27 apply unchanged. When a sketch is chosen (not **None**) and uses the same slot, that slot's `max` shown to REF is reduced by 1; with **None** it is not. |
 | FR-GEN-14 | **Structural sketch block** (OQ-GEN-05): shown when the capabilities have `structure`. It lists `structure/` images (FR-REF-01 rules, sorted by name) as one choice or **None**, defaulting to **None**; the draft remembers the last choice, so no sketch is sent (or charged) unless the user chose it. **Add…** copies files in through `project_folder_add` (#53). Badges: `cloud`, `corrupt`. When the model takes no sketch but the folder holds images: "This model takes no structural sketch". |
 | FR-GEN-15 | The sketch is prepared by REF's `prepare_for_send` as one more item (`source: structure`, path `structure/<file>`; OQ-GEN-12): hydrate, hash, the FR-REF-22 size rule, `reference_unavailable` with no provider call. It is sent **first** in its slot. |
@@ -167,7 +167,7 @@ PRJ owns storage and commits; fields go into [manifest-schema](../architecture/m
 | Provider error / timeout | Normalised error + hint + Retry. A submit timeout → `lost` with the possible-charge notice. |
 | Model limit vs grid | wh: pps lowered with a notice (FR-GEN-08); under the minimum area, scaled up with a notice (FR-GEN-08/10). Aspect: nearest ratio with a warning (FR-GEN-09). |
 | Very large or corrupt input | Sketch ≤ 16384 px, downscaled when sent (FR-REF-22); corrupt → badged, not selectable. A candidate that won't decode → `invalid` (FR-GEN-24). |
-| Transparent token | Alpha is kept in `results/` and `working/`. The canvas, preview, thumbnail, region crop and export show it over mid grey `#808080` (FR-GEN-12) until alpha export (tier A). |
+| Transparent token | Alpha is kept in `results/` and `working/`. The canvas, preview, thumbnail and region crop show it over mid grey `#808080` (FR-GEN-12). PNG and WebP exports keep it, JPEG goes over mid grey (FR-EXP-36). |
 | Sketch or pack changed after a job | The job keeps hashes; Retry flags `changed since NNN` (FR-GEN-32). |
 | Undo across the boundary | FR-GEN-29. A pick after region edits drops the patch layers from the stack but not from history (FR-GEN-28). Undo restores the region-edit draft but not the New image tab's draft (R98). |
 
@@ -195,7 +195,7 @@ PRJ owns storage and commits; fields go into [manifest-schema](../architecture/m
 | 5 | Set num samples to 4 before step 3's Generate (the fake models default to 1, R103); select #2 (preview), pick it | Canvas shows it; `working/001 <slug> 02.png`; revision `r1`; home card thumbnail updated |
 | 6 | Region edit a room, accept; then pick #3 of `001` (4 samples, step 5) | Patch accepted (`r2`); then `r3`: stack = #3 only, notice "1 patch layer kept in history" |
 | 7 | Undo twice | `r2`'s stack with the patch is back, then `r1` |
-| 8 | Tokens: + New → Generate new…, `fake-gen-wh` | `background` defaults to transparent; candidate PNGs have alpha; after a pick the canvas and thumbnail show the token over mid grey, and export pixels where alpha = 0 are `#808080` |
+| 8 | Tokens: + New → Generate new…, `fake-gen-wh` | `background` defaults to transparent; candidate PNGs have alpha; after a pick the canvas and thumbnail show the token over mid grey, a PNG export has the same alpha as the picked file, and with **Keep transparency** off its pixels where alpha = 0 are `#808080` |
 | 9 | Switch to `fake-gen-aspect`, grid 25 × 40 | Nearest ratio 2:3, "cells won't be square"; 1 result per job |
 | 10 | Retry `001` after editing the sketch file in Explorer | Pre-filled; sketch `changed since 001`; a new estimate is required |
 

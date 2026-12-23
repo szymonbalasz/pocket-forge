@@ -62,6 +62,9 @@ pub enum EncodeError {
     /// Writing the output failed (`disk_full`, `locked`, … by kind).
     #[error(transparent)]
     Io(#[from] io::Error),
+    /// The base image can't be read again, or isn't the one that was decoded (FR-EXP-39).
+    #[error("the base image can't be read: {0}")]
+    BaseUnreadable(String),
     /// Any other encoder failure (`encode_failed`).
     #[error("encode failed: {0}")]
     Failed(String),
@@ -178,6 +181,55 @@ fn png_stream<W: Write>(
     writer.finish().map_err(png_error)
 }
 
+/// One strip of straight RGBA8 rows.
+#[derive(Debug)]
+pub struct RgbaStrip<'a> {
+    /// First image row of this strip.
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    /// `width × height × 4` bytes.
+    pub rgba: &'a [u8],
+}
+
+/// [`RowSource`] with alpha (FR-EXP-36).
+pub trait RgbaRowSource {
+    /// Width and height in px.
+    fn dimensions(&self) -> (u32, u32);
+    /// The next band of rows, or `None` after the last row.
+    fn next_rows(&mut self) -> Result<Option<RgbaStrip<'_>>, EncodeError>;
+}
+
+/// A full RGBA8 buffer read in bands of [`STRIP_H`] rows.
+struct RgbaImageRows<'a> {
+    image: &'a RgbaImage,
+    y: u32,
+}
+
+impl RgbaRowSource for RgbaImageRows<'_> {
+    fn dimensions(&self) -> (u32, u32) {
+        self.image.dimensions()
+    }
+
+    fn next_rows(&mut self) -> Result<Option<RgbaStrip<'_>>, EncodeError> {
+        let (width, height) = self.image.dimensions();
+        if self.y >= height {
+            return Ok(None);
+        }
+        let y = self.y;
+        let h = STRIP_H.min(height - y);
+        let row = width as usize * 4;
+        let start = y as usize * row;
+        self.y += h;
+        Ok(Some(RgbaStrip {
+            y,
+            width,
+            height: h,
+            rgba: &self.image.as_raw()[start..start + h as usize * row],
+        }))
+    }
+}
+
 /// Encodes PNG RGBA8 from a full buffer, keeping its alpha (FR-EXP-32: a single file exported
 /// as PNG). Same settings as [`encode_png`] otherwise; progress is reported per band as `Encode`.
 pub fn encode_png_rgba<W: Write>(
@@ -185,33 +237,44 @@ pub fn encode_png_rgba<W: Write>(
     out: W,
     progress: Progress<'_>,
 ) -> Result<(), EncodeError> {
+    encode_png_rgba_rows(
+        &mut RgbaImageRows { image, y: 0 },
+        out,
+        Phase::Encode,
+        progress,
+    )
+}
+
+/// [`encode_png`] with alpha: streams RGBA8 bands to `out` as they arrive (FR-EXP-36).
+pub fn encode_png_rgba_rows<W: Write>(
+    rows: &mut dyn RgbaRowSource,
+    out: W,
+    phase: Phase,
+    progress: Progress<'_>,
+) -> Result<(), EncodeError> {
     let stop = Cell::new(false);
     let mut out = GuardedWriter::new(out, &stop);
-    let result = png_rgba_stream(image, &mut out, progress);
+    let result = png_rgba_stream(rows, &mut out, phase, progress);
     out.keep_io_error(result)
 }
 
 fn png_rgba_stream<W: Write>(
-    image: &RgbaImage,
+    rows: &mut dyn RgbaRowSource,
     out: W,
+    phase: Phase,
     progress: Progress<'_>,
 ) -> Result<(), EncodeError> {
-    let (width, height) = image.dimensions();
+    let (width, height) = rows.dimensions();
     let mut encoder = png::Encoder::new(out, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(PNG_COMPRESSION);
     let mut writer = encoder.write_header().map_err(png_error)?;
     let mut stream = writer.stream_writer().map_err(png_error)?;
-    let row = width as usize * 4;
-    let raw = image.as_raw();
-    let mut y = 0;
-    while y < height {
-        let h = STRIP_H.min(height - y);
-        let start = y as usize * row;
-        stream.write_all(&raw[start..start + h as usize * row])?;
-        y += h;
-        report(progress, Phase::Encode, y as f32 / height as f32)?;
+    while let Some(strip) = rows.next_rows()? {
+        stream.write_all(strip.rgba)?;
+        let done = strip.y + strip.height;
+        report(progress, phase, done as f32 / height as f32)?;
     }
     stream.finish().map_err(png_error)?;
     writer.finish().map_err(png_error)

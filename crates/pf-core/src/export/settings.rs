@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use pf_imaging::{
-    GridInput, ImageFormat, InvalidSetting, Limit, MAX_CELLS, STRIP_H, Sizing, format_unavailable,
-    plan_size,
+    AlphaInfo, GridInput, ImageFormat, InvalidSetting, Limit, MAX_CELLS, STRIP_H, Sizing,
+    format_unavailable, plan_size,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -85,6 +85,10 @@ pub struct ExportSettings {
     #[serde(default)]
     pub target_px_per_square: Option<i64>,
     pub format: ExportFormat,
+    /// Keep the base image's transparency (FR-EXP-37). `None`: never set, which means on; a
+    /// command input without it takes the project's current value ([`Self::or_current`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_alpha: Option<bool>,
 }
 
 /// The limit check for whole numbers given as `i64` (a `u32` parameter of `plan_size`).
@@ -111,13 +115,28 @@ impl ExportSettings {
             },
             target_px_per_square: None,
             format: ExportFormat::Png,
+            keep_alpha: None,
         }
+    }
+
+    /// The settings with what the caller left out taken from `current` (FR-EXP-37).
+    pub fn or_current(mut self, current: &ExportSettings) -> Self {
+        self.keep_alpha = self.keep_alpha.or(current.keep_alpha);
+        self
+    }
+
+    /// Whether an export as `format` keeps the transparency of a base image that has some
+    /// (FR-EXP-36, 37).
+    pub fn keeps_alpha(&self, format: ExportFormat, base: Option<AlphaInfo>) -> bool {
+        format != ExportFormat::Jpeg
+            && self.keep_alpha.unwrap_or(true)
+            && base.is_some_and(|a| a.transparent)
     }
 
     /// The settings stored in a manifest `export` record, if it has any.
     pub fn from_record(record: Option<&Value>) -> Option<Self> {
         let r = record?.as_object()?;
-        let fields: Map<String, Value> = ["grid", "target_px_per_square", "format"]
+        let fields: Map<String, Value> = ["grid", "target_px_per_square", "format", "keep_alpha"]
             .into_iter()
             .filter_map(|k| r.get(k).map(|v| (k.to_owned(), v.clone())))
             .collect();
@@ -261,6 +280,8 @@ pub struct Plan {
     pub path: String,
     pub exists: Option<Value>,
     pub est_peak_mib: u64,
+    /// Whether the base image has transparent pixels; `None` until it is decoded (FR-EXP-39).
+    pub transparent: Option<bool>,
     pub warnings: Vec<PlanWarning>,
 }
 
@@ -295,6 +316,46 @@ pub fn est_peak_mib(width: u32, height: u32, sizing: &Sizing, format: ExportForm
     ((original + extra) / MIB).ceil() as u64
 }
 
+/// [`est_peak_mib`] for an export that keeps transparency (FR-EXP-39): 4 bytes per px, the base
+/// file's rows besides the flatten (all of them when the file can't be `streamed`), and a rescale
+/// that frees its source after the first pass.
+pub fn est_peak_mib_alpha(
+    width: u32,
+    height: u32,
+    sizing: &Sizing,
+    format: ExportFormat,
+    streamed: bool,
+) -> u64 {
+    const MIB: f64 = 1024.0 * 1024.0;
+    let px = |w: u32, h: u32| f64::from(w) * f64::from(h);
+    let original = px(width, height) * 3.0;
+    let base = if streamed {
+        px(width, STRIP_H)
+    } else {
+        px(width, height)
+    } * 4.0;
+    let flatten = px(width, STRIP_H) * 6.0 + base;
+    let extra = if !sizing.rescales() && format != ExportFormat::Webp {
+        flatten
+    } else {
+        let full = px(width, height) * 4.0;
+        let out = px(sizing.width, sizing.height) * 4.0;
+        let resize = if sizing.rescales() {
+            let pass = px(width, sizing.height) * 4.0;
+            (full + pass).max(pass + out)
+        } else {
+            0.0
+        };
+        let webp = if format == ExportFormat::Webp {
+            out * 3.0
+        } else {
+            0.0
+        };
+        (full + flatten).max(resize).max(webp)
+    };
+    ((original + extra) / MIB).ceil() as u64
+}
+
 /// Why `format` can't be written at this size, or `None` (FR-EXP-11).
 pub fn unavailable(format: ExportFormat, sizing: &Sizing) -> Option<&'static str> {
     format_unavailable(format.image_format(), sizing.width, sizing.height)
@@ -308,6 +369,7 @@ pub fn plan(
     dir: &Path,
     width: u32,
     height: u32,
+    alpha: Option<AlphaInfo>,
 ) -> CoreResult<Plan> {
     let sizing = settings.sizing(width, height)?;
     let path = rel_path(name, settings.target_px_per_square, settings.format);
@@ -322,7 +384,12 @@ pub fn plan(
             message: w.message().to_owned(),
         })
         .collect();
-    let est = est_peak_mib(width, height, &sizing, settings.format);
+    let est = match alpha {
+        Some(a) if settings.keeps_alpha(settings.format, alpha) => {
+            est_peak_mib_alpha(width, height, &sizing, settings.format, a.streamed)
+        }
+        _ => est_peak_mib(width, height, &sizing, settings.format),
+    };
     if est > PEAK_WARN_MIB {
         warnings.push(PlanWarning {
             code: "memory",
@@ -347,6 +414,7 @@ pub fn plan(
         exists: existing(&abs_path(dir, &path)),
         path,
         est_peak_mib: est,
+        transparent: alpha.map(|a| a.transparent),
         warnings,
     })
 }

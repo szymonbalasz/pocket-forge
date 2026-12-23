@@ -66,6 +66,11 @@ fn setup_with(img: &RgbImage, faults: Faults) -> T {
 
 /// A project from `img`, opened and decoded; `edit` adjusts the context first (seams).
 fn setup_ctx(img: &RgbImage, edit: impl FnOnce(&mut Context)) -> T {
+    setup_file("maps", "Crypt.png", &png_of(img), edit)
+}
+
+/// [`setup_ctx`] from an image file's bytes, in a section.
+fn setup_file(section: &str, name: &str, bytes: &[u8], edit: impl FnOnce(&mut Context)) -> T {
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = Context::deterministic(dir.path().join("data"), Timestamp(T0));
     ctx.library_override = Some(dir.path().join("lib"));
@@ -76,12 +81,12 @@ fn setup_ctx(img: &RgbImage, edit: impl FnOnce(&mut Context)) -> T {
     ctx.events = events.clone();
     edit(&mut ctx);
     let core = Core::new(ctx).unwrap();
-    let src = dir.path().join("Crypt.png");
-    std::fs::write(&src, png_of(img)).unwrap();
+    let src = dir.path().join(name);
+    std::fs::write(&src, bytes).unwrap();
     let out = core
         .dispatch(
             "project_create",
-            json!({"section": "maps", "paths": [src.to_string_lossy()]}),
+            json!({"section": section, "paths": [src.to_string_lossy()]}),
         )
         .unwrap();
     let project = PathBuf::from(out["items"][0]["path"].as_str().unwrap());
@@ -905,6 +910,19 @@ impl WebpEncoder for FakeWebp {
             WebpMode::Lossless => LibWebp.encode(image, mode, progress),
         }
     }
+
+    fn encode_rgba(
+        &self,
+        image: &RgbaImage,
+        mode: WebpMode,
+        progress: &mut dyn FnMut(f32) -> ControlFlow<()>,
+    ) -> Result<Vec<u8>, EncodeError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        match mode {
+            WebpMode::Lossy { .. } => Err((self.lossy)()),
+            WebpMode::Lossless => LibWebp.encode_rgba(image, mode, progress),
+        }
+    }
 }
 
 #[test]
@@ -1216,6 +1234,9 @@ fn close_hook_cancels_a_running_export() {
 
 #[path = "menu_tests.rs"]
 mod menu;
+
+#[path = "alpha_tests.rs"]
+mod alpha;
 
 // ------------------------------------------------------------------ goldens through the core
 

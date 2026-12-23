@@ -1,4 +1,4 @@
-// Pixel checks on decoded images (`{width, height, rgb}` from scripts/lib/png.mjs). Pure.
+// Pixel checks on decoded images (`{width, height, rgb, alpha}` from scripts/lib/png.mjs). Pure.
 
 /** Pixels that differ by more than `tolerance` in a channel, inside and outside `rect`. */
 export function diffAround(a, b, rect, tolerance = 0) {
@@ -25,6 +25,20 @@ export function diffAround(a, b, rect, tolerance = 0) {
 /** Pixels that differ between two images of one size. */
 export const differing = (a, b, tolerance = 0) =>
   diffAround(a, b, { x: 0, y: 0, w: 0, h: 0 }, tolerance).outside;
+
+/** How many pixels `test(i, x, y)` accepts; `i` is the pixel's index. */
+export function countPixels({ width, height }, test) {
+  let n = 0;
+  for (let y = 0, i = 0; y < height; y++)
+    for (let x = 0; x < width; x++, i++) if (test(i, x, y)) n++;
+  return n;
+}
+
+/** Whether pixel `i` has the same colour in both images. */
+export const sameRgb = (a, b, i) =>
+  a.rgb[i * 3] === b.rgb[i * 3] &&
+  a.rgb[i * 3 + 1] === b.rgb[i * 3 + 1] &&
+  a.rgb[i * 3 + 2] === b.rgb[i * 3 + 2];
 
 /** Every second pixel of every second row: a 200 % view back at 100 %. */
 export function everyOther({ width, height, rgb }) {

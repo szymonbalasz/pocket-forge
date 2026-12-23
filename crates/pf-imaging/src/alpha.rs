@@ -44,21 +44,29 @@ pub fn flatten_rgba_in_place(img: &mut RgbaImage) {
 /// one is converted as is. RGBA8 is flattened inside its own buffer, so a 16k original never
 /// holds the RGBA and the RGB copy at once (ADR 0004, review #12).
 pub fn to_rgb8_flattened(img: DynamicImage) -> RgbImage {
+    to_rgb8_flattened_noting(img).0
+}
+
+/// [`to_rgb8_flattened`], and whether any pixel wasn't fully opaque (FR-EXP-39).
+pub(crate) fn to_rgb8_flattened_noting(img: DynamicImage) -> (RgbImage, bool) {
     if !img.color().has_alpha() {
-        return img.into_rgb8();
+        return (img.into_rgb8(), false);
     }
     let rgba = img.into_rgba8();
     let (w, h) = rgba.dimensions();
     let mut buf = rgba.into_raw();
     // Pixel i moves from 4i to 3i ≤ 4i: every read is ahead of (or at) the write position.
     let n = buf.len() / 4;
+    let mut transparent = false;
     for i in 0..n {
         let px = [buf[4 * i], buf[4 * i + 1], buf[4 * i + 2], buf[4 * i + 3]];
+        transparent |= px[3] < 255;
         buf[3 * i..3 * i + 3].copy_from_slice(&flatten_px(px));
     }
     buf.truncate(3 * n);
     buf.shrink_to_fit();
-    RgbImage::from_raw(w, h, buf).expect("w·h·3 bytes")
+    let rgb = RgbImage::from_raw(w, h, buf).expect("w·h·3 bytes");
+    (rgb, transparent)
 }
 
 #[cfg(test)]

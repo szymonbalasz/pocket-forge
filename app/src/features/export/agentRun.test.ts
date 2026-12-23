@@ -43,6 +43,7 @@ const plan = (p: Partial<ExportPlan> = {}): ExportPlan => ({
   formats: [{ format: 'png', available: true, reason: null }],
   path: 'exports/Crypt.png',
   exists: null,
+  transparent: false,
   est_peak_mib: 60,
   warnings: [],
   ...p,

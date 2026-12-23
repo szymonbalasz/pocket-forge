@@ -3,9 +3,9 @@
 // the api seam, and a menu export counting as the project's running export.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Tooltip } from 'radix-ui';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import type { ExportPlan } from '../../api';
+import { api, type ExportPlan } from '../../api';
 import { prjMock, samplePrjSeed, type PrjMockState } from '../../api/mocks/prj';
 import { installTestCore } from '../../api/mocks/testCore';
 import { projectStore } from '../../store/project';
@@ -45,6 +45,7 @@ const plan = (webp: string | null = null): ExportPlan => ({
   path: 'exports/Crypt.png',
   exists: null,
   est_peak_mib: 2,
+  transparent: false,
   warnings: [],
 });
 
@@ -492,6 +493,44 @@ test('FR-EXP-34 walk-mcp L5 an agent export scrolls the right panel to its line'
     expect(scrolled.length).toBe(n);
   } finally {
     proto.scrollIntoView = before;
+  }
+});
+
+test('FR-EXP-38 the plan, and its outline warning, follow the layers', async () => {
+  let outside = false;
+  let plans = 0;
+  await setup({
+    export_plan: () => {
+      plans++;
+      const warnings = outside ? [{ code: 'edit_outside', message: 'outside the outline' }] : [];
+      return { ...plan(), transparent: true, warnings };
+    },
+  });
+  render(
+    <Tooltip.Provider>
+      <ExportPanel />
+    </Tooltip.Provider>,
+  );
+  act(() => exportStore.setExpanded(true));
+  expect(((await screen.findByTestId('exp-panel-alpha')) as HTMLInputElement).checked).toBe(true);
+  const snap = projectStore.get().project!;
+  const get = vi.spyOn(api.project, 'get');
+  try {
+    // An accept commits a new head with one more layer; the window reads the project again.
+    outside = true;
+    const patch = { ...snap.layers[0]!, id: '01JPATCH000000000000000001', kind: 'patch' as const };
+    const head_revision = '01JHEAD0000000000000000001';
+    get.mockResolvedValue({ ...snap, head_revision, layers: [...snap.layers, patch] });
+    await act(async () => core.emit('project:committed', { seq: 9, head_revision }));
+    await waitFor(() =>
+      expect(screen.getByTestId('exp-panel-warnings').textContent).toContain('outside the outline'),
+    );
+    // Read again with the same layers: not planned again.
+    const n = plans;
+    await act(() => projectStore.reload());
+    expect(plans).toBe(n);
+  } finally {
+    get.mockRestore();
   }
 });
 

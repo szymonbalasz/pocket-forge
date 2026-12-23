@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import type { ExportPlan } from '../../api';
 import {
   ago,
+  alphaBox,
   closeQuestion,
   emptyForm,
   errorText,
@@ -30,6 +31,7 @@ const plan = (p: Partial<ExportPlan> = {}): ExportPlan => ({
   path: 'exports/Crypt.png',
   exists: null,
   est_peak_mib: 60,
+  transparent: false,
   warnings: [],
   ...p,
 });
@@ -97,9 +99,35 @@ describe('export panel view', () => {
       rows: '40',
       target: '70',
       format: 'webp',
+      keepAlpha: null,
     });
     // Older or partial results fall back to the defaults.
     expect(formOf({ source_px_per_square: null, target_px_per_square: null })).toEqual(emptyForm);
+  });
+
+  test('FR-EXP-37 Keep transparency: hidden when opaque, on by default, off for JPEG', () => {
+    const form = { ...emptyForm };
+    expect(alphaBox(form, false)).toBeNull();
+    expect(alphaBox(form, true)).toEqual({ checked: true, reason: null });
+    expect(alphaBox({ ...form, keepAlpha: false }, true)).toEqual({ checked: false, reason: null });
+    expect(alphaBox({ ...form, format: 'jpeg', keepAlpha: true }, true)).toEqual({
+      checked: false,
+      reason: "JPEG can't store transparency",
+    });
+  });
+
+  test('FR-EXP-37 a value never set is not sent; a set one is sent and restored', () => {
+    const sent = (keepAlpha: boolean | null) => {
+      const parsed = settingsOf({ ...emptyForm, mode: 'px', source: '140', keepAlpha });
+      if (!('settings' in parsed)) throw new Error('the form is valid');
+      return parsed.settings;
+    };
+    expect(sent(null)).not.toHaveProperty('keep_alpha');
+    expect(sent(false).keep_alpha).toBe(false);
+    expect(sent(true).keep_alpha).toBe(true);
+    const saved = { target_px_per_square: null, source_px_per_square: null };
+    expect(formOf({ ...saved, format: 'png', keep_alpha: false }).keepAlpha).toBe(false);
+    expect(formOf({ ...saved, format: 'png' }).keepAlpha).toBeNull();
   });
 
   test('FR-EXP-08 invalid_settings limits in words, on their field', () => {
