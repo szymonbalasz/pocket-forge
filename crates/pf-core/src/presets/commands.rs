@@ -104,6 +104,7 @@ pub struct PreSaveInput {
 }
 
 fn check_own_id(id: &str) -> CoreResult<()> {
+    check_id("id", id)?;
     if is_builtin_id(id) {
         return Err(CoreError::invalid(
             "id",
@@ -253,7 +254,10 @@ pub struct PreSetLastInput {
 
 impl Validate for PreSetLastInput {
     fn validate(&self) -> CoreResult<()> {
-        check_kind("kind", self.kind)
+        check_kind("kind", self.kind)?;
+        self.preset_id
+            .as_deref()
+            .map_or(Ok(()), |id| check_id("preset_id", id))
     }
 }
 

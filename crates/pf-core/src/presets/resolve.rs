@@ -239,6 +239,7 @@ pub struct PreResolveInput {
 
 impl Validate for PreResolveInput {
     fn validate(&self) -> CoreResult<()> {
+        check_id("preset_id", &self.preset_id)?;
         check_model_id("model_id", &self.model_id)
     }
 }

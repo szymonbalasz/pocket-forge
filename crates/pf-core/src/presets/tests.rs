@@ -1007,3 +1007,30 @@ fn fr_pre_24_a_failed_settings_write_changes_nothing() {
         .any(|f| f.to_string_lossy().contains(crate::fsx::TEMP_MARKER));
     assert!(!temp, "{files:?}");
 }
+
+#[test]
+fn fr_pre_24_an_id_that_cannot_be_one_is_refused() {
+    let e = env();
+    for id in [String::new(), "x".repeat(101)] {
+        for (command, field, input) in [
+            (
+                "pre_save",
+                "id",
+                json!({"id": id, "kind": "token", "name": "A", "values": {}}),
+            ),
+            ("pre_delete", "id", json!({"id": id})),
+            (
+                "pre_set_last",
+                "preset_id",
+                json!({"kind": "token", "preset_id": id}),
+            ),
+            (
+                "pre_resolve",
+                "preset_id",
+                json!({"preset_id": id, "model_id": WH}),
+            ),
+        ] {
+            fails(e.run(command, input), ErrorCode::InvalidInput, Some(field));
+        }
+    }
+}

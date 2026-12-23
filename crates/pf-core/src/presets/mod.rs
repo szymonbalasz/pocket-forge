@@ -555,6 +555,14 @@ fn too_many() -> CoreError {
     .with_detail(json!({ "max": MAX_PRESETS }))
 }
 
+/// A preset id in a command's input: longer than any id is refused before it is looked up.
+fn check_id(field: &str, id: &str) -> CoreResult<()> {
+    if id.is_empty() || id.len() > MAX_ID_CHARS {
+        return Err(CoreError::invalid(field, "not a preset id"));
+    }
+    Ok(())
+}
+
 /// True for the id of a built-in, also one this version doesn't know.
 fn is_builtin_id(id: &str) -> bool {
     id.starts_with(BUILTIN_PREFIX)
