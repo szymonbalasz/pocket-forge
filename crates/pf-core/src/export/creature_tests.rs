@@ -185,6 +185,29 @@ fn fr_exp_06_r170_left_out_is_the_projects_own_and_null_is_none() {
 }
 
 #[test]
+fn fr_exp_30_31_export_as_and_save_as_take_the_projects_size() {
+    let t = token(256, 256);
+    t.cmd("export_set_settings", sized(json!(2), Some(140)))
+        .unwrap();
+    let dest = t.dir.path().join("Mine.png");
+    // The size left out: the project's own, here too.
+    for extra in [json!({"format_override": "webp"}), json!({"dest": dest})] {
+        let mut input = json!({"settings": settings(None, Some(140), "png")});
+        for (k, v) in extra.as_object().unwrap() {
+            input[k] = v.clone();
+        }
+        t.core.dispatch("export_start", input).unwrap();
+        let done = t.last_event("export:done");
+        assert_eq!(
+            (&done["width"], &done["height"]),
+            (&json!(280), &json!(280))
+        );
+    }
+    assert_eq!(t.exports(), ["Ogre_140px.webp"]);
+    assert!(dest.is_file());
+}
+
+#[test]
 fn fr_pre_20_use_the_grid_with_and_without_a_grid() {
     let t = token(256, 256);
     let mut with_grid = sized(json!(1), Some(128));
