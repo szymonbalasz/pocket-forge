@@ -34,10 +34,12 @@ pub static TOOLS: &[Tool] = &[
             add your other controls to it); `values.packs` goes into `draft.references.packs`. \
             Into the `settings` of export_plan and export_run: every field of `values.export`, \
             plus `grid`, which is required there and never part of a preset. `{\"mode\": \"px\"}` \
-            is enough when a creature size gives the source px per square: the `creature_size` \
-            in `values.export`, or, when that is left out, the project's own. A project that has \
-            only a grid has no creature size, and its saved grid can't be read here: with a \
-            target_px_per_square, send your own `grid` with its numbers. A value that is absent \
+            is enough in two cases. One: `values.export` has no target_px_per_square (items, and \
+            tokens at full resolution), so no source px per square is needed. Two: a creature \
+            size gives the source: the `creature_size` in `values.export`, or, when that is left \
+            out, the project's own. Otherwise there is a target and only a grid, and the \
+            project's saved grid can't be read here: send your own `grid` with its numbers. A \
+            value that is absent \
             is one the preset leaves to you. `notices` say what came out differently than the \
             preset asks (code, message, name): a missing helper, pack or model, another ratio, \
             no transparent background. Tell the user about them.",

@@ -228,6 +228,12 @@ fn fr_pre_25_the_projects_own_size_counts_and_a_grid_only_project_needs_the_agen
     assert_eq!(e.code, "invalid_settings", "{e:?}");
     let sent = plan(json!({"mode": "px", "source_px_per_square": 256})).unwrap();
     assert_eq!(sent["width"], 560);
+
+    // Without a target no source is needed, whatever the project has: full resolution.
+    let id = h.save_preset("token", "Full size", json!({"export": {"format": "png"}}));
+    let full = settings_of(&h.resolve(&id, "fake-gen-wh"), json!({"mode": "px"}));
+    let full = h.ok("export_plan", json!({"project_id": h.id, "settings": full}));
+    assert_eq!(full["width"], 1024);
 }
 
 #[test]
