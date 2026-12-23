@@ -305,7 +305,7 @@ export function ExportPanel() {
     plan,
     format: form.format,
     running: !!run,
-    blocked: !!s.fieldError || !!s.planError,
+    blocked: !!s.fieldError || !!s.planError || s.planFor !== s.settings,
     menuBusy: s.menuBusy,
     agentBusy: !!s.agentRun && s.agentRun.outcome === null,
   });

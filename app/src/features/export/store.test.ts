@@ -530,6 +530,24 @@ describe('export store', () => {
     expect(exportStore.get().original.kind).toBe('loading');
   });
 
+  test('FR-EXP-15 Start waits for the new settings’ own plan, never replacing by the old one', async () => {
+    h.exp.plan.mockResolvedValue(plan({ exists: { bytes: 5, mtime: '2026-11-08T00:00:00Z' } }));
+    await bound();
+    let planned!: (p: ExportPlan) => void;
+    h.exp.plan.mockReturnValueOnce(new Promise<ExportPlan>((r) => (planned = r)));
+    const edited = exportStore.edit({ target: '70' });
+    await vi.waitFor(() => expect(exportStore.get().settings?.target_px_per_square).toBe(70));
+    await exportStore.start();
+    expect(h.exp.start).not.toHaveBeenCalled();
+    planned(plan({ path: 'exports/Crypt_70px.png' }));
+    await edited;
+    await exportStore.start();
+    expect(h.exp.start).toHaveBeenCalledWith(
+      expect.objectContaining({ target_px_per_square: 70 }),
+      false,
+    );
+  });
+
   test('a stale response never overwrites a newer one', async () => {
     await bound();
     let slow!: () => void;

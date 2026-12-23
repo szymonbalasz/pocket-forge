@@ -79,6 +79,9 @@ export interface ExportState {
   settings: ExportSettingsInput | null;
   fieldError: FieldError | null;
   plan: ExportPlan | null;
+  /** The settings `plan` was made for: Start waits until they are the accepted ones, or it would
+   *  replace a file the button never named (FR-EXP-15). */
+  planFor: ExportSettingsInput | null;
   planError: string | null;
   /** The project's base image has transparent pixels, by the last plan that knew (FR-EXP-37). */
   transparent: boolean;
@@ -108,6 +111,7 @@ const initial: ExportState = {
   settings: null,
   fieldError: null,
   plan: null,
+  planFor: null,
   planError: null,
   transparent: false,
   original: { kind: 'loading' },
@@ -223,8 +227,8 @@ function agentEvent(exportId: string, patch: Partial<AgentExport>): boolean {
 
 /** Keeps a plan. FR-EXP-39: it knows whether the image is transparent only once that is decoded,
  *  so a base image that changed since the last decode is asked for again. */
-function setPlan(plan: ExportPlan): void {
-  set({ plan, ...(plan.transparent === null ? {} : { transparent: plan.transparent }) });
+function setPlan(plan: ExportPlan, planFor: ExportSettingsInput): void {
+  set({ plan, planFor, ...(plan.transparent === null ? {} : { transparent: plan.transparent }) });
   const { original, projectId, expanded } = state;
   if (!projectId || plan.transparent !== null || original.kind !== 'ready') return;
   prefetched = null;
@@ -281,8 +285,8 @@ function formAccepted(): boolean {
 function accepted(settings: ExportSettingsInput, by: 'user' | 'apply'): void {
   const changed = !same(state.settings, settings);
   known = true;
-  set({ settings });
   if (!changed || !state.projectId) return;
+  set({ settings });
   for (const l of [...settingsListeners]) l(state.projectId, settings, by);
 }
 
@@ -320,7 +324,7 @@ async function planNow(projectId: string, seq: number): Promise<void> {
     const plan = await api.export.plan(settings);
     if (stale()) return;
     set({ planError: null, fieldError: null });
-    setPlan(plan);
+    setPlan(plan, settings);
   } catch (e) {
     if (!stale()) showRefusal(e);
   }
@@ -603,7 +607,7 @@ export const exportStore = {
       const plan = await api.export.plan(settings);
       if (stale() || !formAccepted()) return;
       set({ fieldError: null, planError: null });
-      setPlan(plan);
+      setPlan(plan, settings);
     } catch (e) {
       // A new image the size doesn't fit (FR-EXP-08): the plan says so. Anything else: the next
       // edit re-plans.
@@ -613,8 +617,8 @@ export const exportStore = {
 
   /** Start or Replace (FR-EXP-15, FR-EXP-21). */
   async start(): Promise<void> {
-    const { settings, plan, run } = state;
-    if (!settings || !plan || run || exportStore.agentBusy()) return;
+    const { settings, plan, planFor, run } = state;
+    if (!settings || !plan || planFor !== settings || run || exportStore.agentBusy()) return;
     const mine = ++runSeq;
     set({
       run: {
