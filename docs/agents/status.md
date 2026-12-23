@@ -31,6 +31,7 @@ At most 5 worker sessions at once. Workers are interactive Claude Code sessions 
 | 4 | Presets 2: creature size in the export settings (R170) | `build/creature-size` | merged (#79) |
 | 4 | Presets 3: the window | `build/presets-ui` | merged (#79) |
 | 4 | Presets 4: two MCP tools and the presets walk, and BL-85 | `build/presets-mcp` | building; its walk needs 3 |
+| 4 | The Export button is in view after `Ctrl+E` (BL-88) | `fix/export-in-view` | building |
 | — | Docs cleanup, gate doc with the 2026-11-10 owner questions | `main` | orchestrator |
 
 **Released:** v0.1.621 is what the installed app offers (promoted 2026-12-23, #79). Later versions are held.
