@@ -132,10 +132,19 @@ All fields are new and optional. PRJ owns the schema.
 | `pre_save` | `{id?, kind, name, values}` → preset; no `id` = new, an `id` = update or rename | `invalid_input(field)` (also for a built-in id), `name_taken`, `too_many`, `not_found`, settings errors |
 | `pre_delete` | `{id}` → ok | `invalid_input` (a built-in), `not_found`, settings errors |
 | `pre_set_last` | `{kind, preset_id \| null}` → ok; written when a new project is made. `null` = "No preset" | `not_found`, settings errors |
-| `pre_resolve` | `{preset_id, model_id, project_id?}` → `{model_id, values{prompt_helpers?, size?, controls?, packs?, export?}, notices[]{code, name?}}`; writes nothing. With `project_id` (checked as FR-EXP-35), `export` may carry `creature_size` (FR-PRE-22) | `not_found`, `unknown_model`, `no_project`, `unknown_id(project_id)`, PRV errors when no capabilities are cached |
+| `pre_resolve` | `{preset_id, model_id, project_id?}` → `{model_id, values{prompt_helpers?, size?, controls?, packs?, export?}, notices[]{code, message, name?}}`; writes nothing. With `project_id` (checked as FR-EXP-35), `export` may carry `creature_size` (FR-PRE-22) | `not_found`, `invalid_input(preset_id)` (the project is of another kind), `unknown_model`, `no_project`, `unknown_id(project_id)`, PRV errors when no capabilities are cached |
 
+- **Order:** `pre_list` gives the built-ins in Appendix A's order, then yours by name.
+- **`last`:** a key is absent (never chosen, or that preset was deleted), `"none"` (No preset) or the id of a preset that exists. Absent means the first built-in. `pre_delete` clears it in the same write.
+- **Notices:** `message` is a plain sentence for the window and for agents. `name` is the helper's label, the pack's or the model's name, or for `ratio_changed` the ratio the preset asked for.
 - **Notice codes:** `helper_missing`, `pack_missing`, `model_missing`, `ratio_changed`, `background_unavailable`, `references_unavailable`, `creature_size_set`, plus `gen_size_fit`'s own.
-- **Event:** `pre:changed` after a save or a delete.
+- **`values.size`** is `{mode: "ratio", aspect, long_side}`: what the preset asks for, not the fitted px. Where the model lacks the ratio, `aspect` is the nearest one.
+- **`values.controls`** holds only the background control. Opaque is set when the model has that value.
+- **`values.packs`** is `{pack_id, name}` with the pack's name now. A pack is found by id only. `[]` = the preset's packs are all gone.
+- **`values.export.target_px_per_square`:** always there for a token preset with an export group, and `null` means full resolution. Never there for an item preset.
+- **Kinds:** `pre_list{kind: map}` is an empty list; elsewhere `map` is `invalid_input(kind)`, and so is another `kind` with an existing `id`. `pre_set_last` with a preset of the other kind is `not_found`.
+- **Event:** `pre:changed` after a save or a delete, with the full `pre_list` result. `pre_set_last` sends none.
+- **A deleted preset on a label:** `pre_resolve` answers `not_found`. On a model change (FR-PRE-13) the window then resolves nothing and shows no error; the project keeps its values and its label (FR-PRE-18).
 
 ## 10. Provider interaction
 No calls of its own beyond the model list and capabilities, which PRV caches. Applying a preset can change the estimate, which GEN asks for as usual. The spend rules don't change (FR-GEN-21).

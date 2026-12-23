@@ -57,6 +57,9 @@ pub const NEVER: &[&str] = &[
     "rgn_blend_instruction_set",
     "prm_helpers_save",
     "prm_helpers_reset",
+    "pre_save",
+    "pre_delete",
+    "pre_set_last",
     "export_set_settings",
     "export_save_default",
     "library_set_roots",
@@ -146,6 +149,9 @@ pub const NOT_IN_V1: &[&str] = &[
     "rgn_job_fetch_again",
     "project_base_from_file",
     "reveal_in_explorer",
+    // Read only; `presets_list` and `preset_resolve` will run them (FR-PRE-25).
+    "pre_list",
+    "pre_resolve",
 ];
 
 #[cfg(test)]

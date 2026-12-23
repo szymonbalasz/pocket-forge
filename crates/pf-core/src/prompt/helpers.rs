@@ -14,8 +14,10 @@ use crate::error::{CoreError, CoreResult, ErrorCode};
 use crate::manifest::Kind;
 use crate::settings::{Settings, SettingsWarning};
 
-/// At most this many helpers (FR-PRM-01).
+/// At most this many helpers in a list that is saved (FR-PRM-01, R171).
 pub const MAX_HELPERS: usize = 60;
+/// At most this many ticks: a full list, plus the built-ins a newer version added to it (R171).
+pub const MAX_TICKS: usize = MAX_HELPERS + STARTER.len();
 /// Label length, characters (FR-PRM-01).
 pub const MAX_LABEL_CHARS: usize = 40;
 /// Text length, characters (FR-PRM-01).
@@ -37,7 +39,7 @@ pub struct StarterHelper {
 }
 
 /// The starter set (spec Appendix A), in its settings order.
-pub const STARTER: [StarterHelper; 9] = [
+pub const STARTER: [StarterHelper; 11] = [
     StarterHelper {
         id: "builtin:top-down-map",
         kinds: &[Kind::Map],
@@ -69,6 +71,12 @@ pub const STARTER: [StarterHelper; 9] = [
         text: "A single creature, centred and fully in frame, seen from above.",
     },
     StarterHelper {
+        id: "builtin:token-portrait",
+        kinds: &[Kind::Token],
+        label: "Portrait",
+        text: "A head-and-shoulders portrait of a single character, centred, facing the viewer.",
+    },
+    StarterHelper {
         id: "builtin:token-plain-bg",
         kinds: &[Kind::Token],
         label: "Plain background",
@@ -79,6 +87,12 @@ pub const STARTER: [StarterHelper; 9] = [
         kinds: &[Kind::Item],
         label: "Single item",
         text: "A single item, centred and fully in frame.",
+    },
+    StarterHelper {
+        id: "builtin:item-icon",
+        kinds: &[Kind::Item],
+        label: "Icon",
+        text: "A clear silhouette and simple shapes that read well at a small size.",
     },
     StarterHelper {
         id: "builtin:item-plain-bg",
@@ -226,7 +240,8 @@ pub fn too_many() -> CoreError {
 
 /// The helpers a stored section describes, in settings order. Built-ins missing from the list
 /// (added by a later version) follow at the end; a built-in this version doesn't know is
-/// ignored. Any rule broken → the error (the caller falls back to the starter set).
+/// ignored. Any rule broken → the error (the caller falls back to the starter set). The limit of
+/// [`MAX_HELPERS`] isn't one of them: it is checked when a list is saved ([`check_saved`], R171).
 pub fn resolve(section: &PromptHelperSettings) -> CoreResult<Vec<Helper>> {
     let mut out = Vec::with_capacity(section.helpers.len().max(STARTER.len()));
     let mut seen = HashSet::new();
@@ -277,9 +292,6 @@ pub fn resolve(section: &PromptHelperSettings) -> CoreResult<Vec<Helper>> {
             .filter(|st| !seen.contains(st.id))
             .map(StarterHelper::helper),
     );
-    if out.len() > MAX_HELPERS {
-        return Err(too_many());
-    }
     Ok(out)
 }
 
@@ -328,6 +340,16 @@ pub fn parse_section(value: &Value) -> CoreResult<(Vec<Helper>, PromptHelperSett
     Ok((resolve(&section)?, section))
 }
 
+/// The rules for a section that is about to be saved: [`parse_section`]'s, and the limit on the
+/// entries it lists. Built-ins added on load don't count (R171).
+pub fn check_saved(value: &Value) -> CoreResult<()> {
+    let (_, section) = parse_section(value)?;
+    if section.helpers.len() > MAX_HELPERS {
+        return Err(too_many());
+    }
+    Ok(())
+}
+
 /// The helpers in use: the stored section, or the starter set when it is absent or invalid.
 pub fn effective(settings: &Settings) -> Vec<Helper> {
     match &settings.prompt_helpers {
@@ -352,11 +374,11 @@ pub fn load_warning(settings: &Settings) -> Option<SettingsWarning> {
     })
 }
 
-/// A draft's ticks (FR-PRM-05) at a command boundary: at most [`MAX_HELPERS`] ids, each 1–100
+/// A draft's ticks (FR-PRM-05) at a command boundary: at most [`MAX_TICKS`] ids, each 1–100
 /// bytes. Unknown ids are allowed (a deleted helper is simply not sent, FR-PRM-06).
 pub fn check_ticks(field: &str, ticks: Option<&[String]>) -> CoreResult<()> {
     if let Some(t) = ticks
-        && (t.len() > MAX_HELPERS || t.iter().any(|id| id.is_empty() || id.len() > 100))
+        && (t.len() > MAX_TICKS || t.iter().any(|id| id.is_empty() || id.len() > 100))
     {
         return Err(CoreError::invalid(field, "not a list of prompt helper ids"));
     }

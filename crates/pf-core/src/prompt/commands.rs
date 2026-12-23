@@ -279,7 +279,7 @@ impl Validate for ComposePreviewInput {
             return Err(CoreError::invalid("typed_prompt", "the prompt is too long"));
         }
         if let Some(ids) = &self.helper_ids {
-            if ids.len() > MAX_HELPERS {
+            if ids.len() > helpers::MAX_TICKS {
                 return Err(CoreError::invalid("helper_ids", "too many helper ids"));
             }
             if ids.iter().any(|i| i.chars().count() > MAX_ID_CHARS) {

@@ -25,6 +25,7 @@ pub mod masks;
 pub mod mcp;
 pub mod mcp_image;
 pub mod naming;
+pub mod presets;
 pub mod project;
 pub mod prompt;
 mod provider_commands;

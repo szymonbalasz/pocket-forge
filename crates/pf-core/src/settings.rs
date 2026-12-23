@@ -165,6 +165,10 @@ pub struct Settings {
     /// falls back to the starter set with a warning instead of resetting the file (PRM §11).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_helpers: Option<Value>,
+    /// `presets` section (PRE, FR-PRE-04), raw: absent = built-ins only; an invalid one means
+    /// the same with a warning, and never resets the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presets: Option<Value>,
     /// `prompt_chat` section (PRM §8, FR-PRM-20).
     #[serde(default, skip_serializing_if = "is_default_chat")]
     pub prompt_chat: PromptChatSettings,
@@ -192,6 +196,7 @@ impl Settings {
             provider: ProviderSettings::default(),
             region_edit: RegionEditSettings::default(),
             prompt_helpers: None,
+            presets: None,
             prompt_chat: PromptChatSettings::default(),
             export: ExportAppSettings::default(),
             mcp: McpSettings::default(),
@@ -245,6 +250,7 @@ pub fn load_or_init(ctx: &Context) -> CoreResult<(Settings, Vec<SettingsWarning>
         Ok(s) => {
             let warnings = crate::prompt::helpers::load_warning(&s)
                 .into_iter()
+                .chain(crate::presets::load_warning(&s))
                 .collect();
             Ok((s, warnings))
         }
@@ -327,7 +333,7 @@ pub fn section_put(
         // Validated by PRM's rules (FR-PRM-01); `null` = back to the starter set.
         "prompt_helpers" => {
             if !value.is_null() {
-                crate::prompt::helpers::parse_section(&value)?;
+                crate::prompt::helpers::check_saved(&value)?;
             }
             next.prompt_helpers = (!value.is_null()).then_some(value);
         }

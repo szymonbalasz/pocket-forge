@@ -189,10 +189,12 @@ fn fr_prm_02_absent_section_is_the_starter_set_all_off() {
         t,
         [
             "builtin:token-single",
+            "builtin:token-portrait",
             "builtin:token-plain-bg",
             "builtin:no-text"
         ]
     );
+    assert_eq!(*got.last().unwrap(), "builtin:no-text");
 }
 
 #[test]
@@ -219,7 +221,7 @@ fn fr_prm_02_built_ins_are_stored_as_overrides_only_and_order_is_kept() {
         stored[3],
         json!({"id": "builtin:no-grid-text", "hidden": true})
     );
-    let mine = &stored[9];
+    let mine = &stored[STARTER.len()];
     assert_eq!(mine["label"], "Mine");
     assert_eq!(mine["kinds"], json!(["map"]));
     assert_eq!(mine["default_on"], false);
@@ -325,6 +327,69 @@ fn fr_prm_02_settings_put_section_uses_the_same_rules() {
     assert_eq!(helpers::effective(&state.settings), helpers::starter_set());
 }
 
+/// R171: a full list saved before *Portrait* and *Icon* existed (nine built-ins and 51 of the
+/// user's own) loads whole, with the new built-ins at its end. Before, it counted as too long
+/// and the app fell back to the starter set.
+#[test]
+fn fr_prm_01_r171_a_full_list_from_an_older_version_keeps_every_helper() {
+    const NEW: [&str; 2] = ["builtin:token-portrait", "builtin:item-icon"];
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let c = Context::deterministic(data.clone(), Timestamp(1_800_000_000_000));
+    let mut rows: Vec<Value> = STARTER
+        .iter()
+        .filter(|s| !NEW.contains(&s.id))
+        .map(|s| json!({"id": s.id}))
+        .collect();
+    assert_eq!(rows.len(), 9);
+    while rows.len() < helpers::MAX_HELPERS {
+        let id = c.new_id().to_string();
+        rows.push(json!({"id": id, "label": "Mine", "text": "Mine.", "kinds": ["token"]}));
+    }
+    let id = c.new_id();
+    let text = serde_json::to_string(&json!({
+        "schema_version": 1, "install_id": id, "prompt_helpers": {"helpers": rows}
+    }))
+    .unwrap();
+    std::fs::write(settings_path(&data), text).unwrap();
+    let core = Core::new(c).unwrap();
+    assert!(core.state().settings_warnings.is_empty());
+    let list = core.dispatch("prm_helpers_list", json!({})).unwrap();
+    let list = list.as_array().unwrap().clone();
+    assert_eq!(list.len(), 62);
+    assert_eq!(list.iter().filter(|h| h["label"] == "Mine").count(), 51);
+    assert_eq!(list[60]["id"], NEW[0]);
+    assert_eq!(list[61]["id"], NEW[1]);
+
+    // All of them can be ticked: the draft and the preview take the whole list.
+    let every: Vec<&str> = list.iter().map(|h| h["id"].as_str().unwrap()).collect();
+    core.dispatch(
+        "prm_compose_preview",
+        json!({"kind": "token", "typed_prompt": "x", "helper_ids": every}),
+    )
+    .unwrap();
+
+    // A reset adds nothing, so it works on the long list, and what it stores loads again.
+    let reset = core
+        .dispatch("prm_helpers_reset", json!({"id": NEW[0]}))
+        .unwrap();
+    assert_eq!(reset.as_array().unwrap().len(), 62);
+    let list = core.dispatch("prm_helpers_list", json!({})).unwrap();
+    assert_eq!(list, reset);
+
+    // The limit still holds for a list that is saved.
+    let e = core
+        .dispatch("prm_helpers_save", json!({"helpers": list}))
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::TooMany);
+    let mut state = core.state();
+    let stored = state.settings.prompt_helpers.clone().unwrap();
+    let e = crate::settings::section_put(&core.ctx, &mut state.settings, "prompt_helpers", stored)
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::TooMany);
+}
+
 // ---------------------------------------------------------------- FR-PRM-03
 
 #[test]
@@ -372,10 +437,11 @@ fn fr_prm_03_reset_all_restores_the_starter_set_and_keeps_user_helpers() {
     let out = out.as_array().unwrap();
     let got: Vec<&str> = out.iter().map(|r| r["id"].as_str().unwrap()).collect();
     let mut want: Vec<&str> = STARTER.iter().map(|s| s.id).collect();
-    want.push(got[9]);
+    let n = STARTER.len();
+    want.push(got[n]);
     assert_eq!(got, want);
-    assert_eq!(out[9]["label"], "Mine");
-    assert!(out[..9].iter().all(|r| r["modified"] == false));
+    assert_eq!(out[n]["label"], "Mine");
+    assert!(out[..n].iter().all(|r| r["modified"] == false));
 }
 
 #[test]
@@ -407,7 +473,7 @@ fn fr_prm_03_reset_errors_and_user_helpers_can_be_deleted() {
 fn fr_prm_05_null_ticks_are_the_defaults_for_the_kind() {
     let mut list = helpers::starter_set();
     list[2].default_on = true; // no-people (map)
-    list[8].default_on = true; // no-text (token, item)
+    list[STARTER.len() - 1].default_on = true; // no-text (token, item)
     list[3].default_on = true; // no-grid-text (map), hidden below
     list[3].hidden = true;
     assert_eq!(

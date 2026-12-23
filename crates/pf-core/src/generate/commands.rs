@@ -45,7 +45,7 @@ pub fn capabilities(core: &Core, model_id: &str) -> CoreResult<Capabilities> {
     Ok(caps)
 }
 
-fn output_size(caps: &Capabilities) -> CoreResult<&pf_provider::OutputSize> {
+pub(crate) fn output_size(caps: &Capabilities) -> CoreResult<&pf_provider::OutputSize> {
     caps.output_size.as_ref().ok_or_else(|| {
         CoreError::new(
             ErrorCode::UnknownModel,
