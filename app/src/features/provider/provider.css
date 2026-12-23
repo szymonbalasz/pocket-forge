@@ -14,6 +14,21 @@
   color: var(--pf-warn);
 }
 
+/* Balance (FR-PRV-42): plain text at the left end of the bar; dimmed when it isn't current. */
+.prv-balance {
+  border: 0;
+  padding: 1px 0;
+  background: transparent;
+  color: var(--pf-text);
+  font-size: var(--pf-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.prv-balance-stale,
+.prv-balance-unknown {
+  color: var(--pf-text-dim);
+}
+
 /* Real provider (FR-PRV-28): always visible in scenario mode. */
 .prv-real {
   font-size: var(--pf-font-size-meta);
