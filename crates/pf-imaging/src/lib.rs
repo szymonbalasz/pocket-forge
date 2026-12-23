@@ -53,8 +53,9 @@ pub use resize::{resize_lanczos3, resize_lanczos3_rgba};
 pub use rgb_source::{AlphaInfo, decode_rgb8, decode_rgb8_with_alpha};
 pub use rgba_rows::RgbaRows;
 pub use sizing::{
-    GridInput, InvalidSetting, Limit, MAX_CELLS, MAX_OUTPUT_SIDE, MAX_PX_PER_SQUARE, MAX_SCALE,
-    MIN_PX_PER_SQUARE, SizeWarning, Sizing, format_unavailable, plan_size, source_px_per_square,
+    CREATURE_SIZES, GridInput, InvalidSetting, Limit, MAX_CELLS, MAX_OUTPUT_SIDE,
+    MAX_PX_PER_SQUARE, MAX_SCALE, MIN_PX_PER_SQUARE, SizeWarning, Sizing, check_ranges,
+    format_unavailable, plan_size, source_px_per_square,
 };
 pub use webp::{
     LibWebp, WEBP_MAX_SIDE, WEBP_QUALITY, WebpEncoder, WebpMode, WebpOutput, encode_webp,

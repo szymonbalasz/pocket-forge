@@ -211,7 +211,7 @@ fn settings_prop() -> Value {
         "type": "object",
         "additionalProperties": false,
         "required": ["grid", "format"],
-        "description": "Export settings: the map's grid, the output px per square (null = full resolution) and the format",
+        "description": "Export settings: the map's grid (a token may have a creature size instead), the output px per square (null = full resolution) and the format",
         "properties": {
             "grid": {
                 "type": "object",
@@ -225,6 +225,7 @@ fn settings_prop() -> Value {
                     "rows": {"type": "integer", "description": "Grid rows (mode cells)"},
                 },
             },
+            "creature_size": {"type": ["number", "null"], "description": "Tokens only: squares a side the creature takes, one of 0.5, 1, 2, 3 or 4. Source px per square = the image's long side / this, and `grid` is ignored. Left out = the project's own creature size, if it has one. To use your own `grid` on a token that has a creature size, send null. Applies to this call only"},
             "target_px_per_square": {"type": ["integer", "null"], "description": "Output px per square; null keeps full resolution"},
             "format": {"type": "string", "enum": ["png", "jpeg", "webp"]},
             "keep_alpha": {"type": "boolean", "description": "Keep the base image's transparency in png and webp (a token); left out = the project's own setting, on unless the owner turned it off. Off, or jpeg: over mid grey"},

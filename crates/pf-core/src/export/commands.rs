@@ -95,7 +95,7 @@ impl Command for ExportPlan {
         p.require_image()?;
         settings::check_destination(&p.dir)?;
         let (w, h) = p.manifest.image_size().unwrap_or((0, 0));
-        let s = input.settings.or_current(&super::current_settings(exp, p));
+        let s = super::input_settings(exp, p, input.settings)?;
         let alpha = p.decoded.alpha();
         let mut plan = settings::plan(&s, &folder_name(&p.dir), &p.dir, w, h, alpha)?;
         if !s.keeps_alpha(s.format, alpha) {
@@ -251,7 +251,7 @@ impl Command for ExportStart {
         p.require_image()?;
         let original = p.decoded.get(ctx)?;
         let (w, h) = p.manifest.image_size().unwrap_or((0, 0));
-        let s = input.settings.or_current(&super::current_settings(exp, p));
+        let s = super::input_settings(exp, p, input.settings)?;
         let sizing = s.sizing(w, h)?;
         let format = save_as
             .as_ref()
@@ -297,7 +297,7 @@ impl Command for ExportStart {
         };
         if !one_off {
             // R6, FR-EXP-25: the settings commit; PRJ's read_only / locked / conflict stop here.
-            if ExportSettings::from_record(p.manifest.export.as_ref()).as_ref() != Some(&s) {
+            if super::saved_settings(p).as_ref() != Some(&s) {
                 store::put_export(ctx, install_id, p, s.record_fields())?;
             }
             exp.session = Some(s.clone());

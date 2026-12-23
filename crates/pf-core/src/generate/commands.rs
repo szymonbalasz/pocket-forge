@@ -828,6 +828,7 @@ impl Command for GenCandidatePick {
         }
         let project_id = p.manifest.project_id;
         let seq = crate::project::revision_seq(p, out.revision_id);
+        crate::export::on_base_changed(&core.ctx, &mut state);
         drop(state);
         // #61: the chat starts a fresh thread after a pick (PRM FR-PRM-47).
         crate::prompt::chat::start_after_commit(

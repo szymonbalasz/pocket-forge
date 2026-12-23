@@ -4,14 +4,14 @@
 use std::path::Path;
 
 use pf_imaging::{
-    AlphaInfo, GridInput, ImageFormat, InvalidSetting, Limit, MAX_CELLS, STRIP_H, Sizing,
-    format_unavailable, plan_size,
+    AlphaInfo, CREATURE_SIZES, GridInput, ImageFormat, InvalidSetting, Limit, MAX_CELLS, STRIP_H,
+    Sizing, check_ranges, format_unavailable, plan_size,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::error::{CoreError, CoreResult, ErrorCode};
-use crate::manifest::EXPORTS_DIR;
+use crate::manifest::{EXPORTS_DIR, Kind};
 use crate::time::Timestamp;
 
 /// How the grid is entered (FR-EXP-06).
@@ -82,6 +82,15 @@ impl ExportFormat {
 #[serde(deny_unknown_fields)]
 pub struct ExportSettings {
     pub grid: Grid,
+    /// Squares a side a token takes (FR-PRE-19); while set, it counts instead of `grid`. `None`:
+    /// never set, and in a command input "the project's own" ([`Self::or_current`], R170).
+    /// `Some(None)` (`null`): none, so the grid counts.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::project::present_field"
+    )]
+    pub creature_size: Option<Option<f64>>,
     #[serde(default)]
     pub target_px_per_square: Option<i64>,
     pub format: ExportFormat,
@@ -113,14 +122,21 @@ impl ExportSettings {
                 cols: None,
                 rows: None,
             },
+            creature_size: None,
             target_px_per_square: None,
             format: ExportFormat::Png,
             keep_alpha: None,
         }
     }
 
-    /// The settings with what the caller left out taken from `current` (FR-EXP-37).
+    /// The settings with what the caller left out taken from `current` (FR-EXP-06, 37, R170).
+    /// "No creature size" for a project that never had one stays unwritten.
     pub fn or_current(mut self, current: &ExportSettings) -> Self {
+        self.creature_size = match (self.creature_size, current.creature_size) {
+            (None, own) => own,
+            (Some(None), None) => None,
+            (given, _) => given,
+        };
         self.keep_alpha = self.keep_alpha.or(current.keep_alpha);
         self
     }
@@ -133,13 +149,52 @@ impl ExportSettings {
             && base.is_some_and(|a| a.transparent)
     }
 
-    /// The settings stored in a manifest `export` record, if it has any.
-    pub fn from_record(record: Option<&Value>) -> Option<Self> {
+    /// The creature size, if one is set.
+    pub fn size(&self) -> Option<f64> {
+        self.creature_size.flatten()
+    }
+
+    /// Whether a creature size or a grid gives a source px per square (once there is an image), so
+    /// a target can be set (FR-EXP-07, FR-PRE-22).
+    pub fn has_source(&self) -> bool {
+        self.grid_input().is_ok_and(|g| g.is_some())
+    }
+
+    /// Only a token has a creature size: `invalid_settings{field: creature_size}` for a value on
+    /// a map or an item (FR-EXP-06).
+    pub fn check_kind(&self, kind: Kind) -> CoreResult<()> {
+        if kind != Kind::Token && self.size().is_some() {
+            return Err(CoreError::new(
+                ErrorCode::InvalidSettings,
+                "only tokens have a creature size",
+            )
+            .with_field("creature_size"));
+        }
+        Ok(())
+    }
+
+    /// The settings stored in the manifest `export` record of a `kind` project, if it has any. A
+    /// creature size that means nothing here (the folder was moved out of Tokens, or a value this
+    /// version doesn't know) counts as never set, so the project still exports.
+    pub fn from_record(record: Option<&Value>, kind: Kind) -> Option<Self> {
         let r = record?.as_object()?;
-        let fields: Map<String, Value> = ["grid", "target_px_per_square", "format", "keep_alpha"]
-            .into_iter()
-            .filter_map(|k| r.get(k).map(|v| (k.to_owned(), v.clone())))
-            .collect();
+        let usable = |k: &str, v: &Value| {
+            k != "creature_size"
+                || (kind == Kind::Token
+                    && (v.is_null() || v.as_f64().is_some_and(|n| CREATURE_SIZES.contains(&n))))
+        };
+        let fields: Map<String, Value> = [
+            "grid",
+            "creature_size",
+            "target_px_per_square",
+            "format",
+            "keep_alpha",
+        ]
+        .into_iter()
+        .filter_map(|k| r.get(k).map(|v| (k, v)))
+        .filter(|(k, v)| usable(k, v))
+        .map(|(k, v)| (k.to_owned(), v.clone()))
+        .collect();
         if !fields.contains_key("grid") || !fields.contains_key("format") {
             return None;
         }
@@ -154,7 +209,11 @@ impl ExportSettings {
         }
     }
 
+    /// What gives the source px per square: the creature size, else the grid's active mode.
     fn grid_input(&self) -> Result<Option<GridInput>, InvalidSetting> {
+        if let Some(squares) = self.size() {
+            return Ok(Some(GridInput::CreatureSize(squares)));
+        }
         let max = i64::from(MAX_CELLS);
         Ok(match self.grid.mode {
             GridMode::Px => self.grid.source_px_per_square.map(GridInput::PxPerSquare),
@@ -172,13 +231,14 @@ impl ExportSettings {
         })
     }
 
-    fn sizing_raw(&self, width: u32, height: u32) -> Result<Sizing, InvalidSetting> {
+    /// The grid and target as `pf-imaging` takes them.
+    fn inputs(&self) -> Result<(Option<GridInput>, Option<u32>), InvalidSetting> {
         let grid = self.grid_input()?;
         let target = self
             .target_px_per_square
             .map(|t| {
                 if grid.is_none() {
-                    // plan_size reports `requires` before the range.
+                    // `check_ranges` reports `requires` before the range.
                     return Ok(1);
                 }
                 let (min, max) = (
@@ -188,7 +248,22 @@ impl ExportSettings {
                 whole("target_px_per_square", t, min, max)
             })
             .transpose()?;
+        Ok((grid, target))
+    }
+
+    fn sizing_raw(&self, width: u32, height: u32) -> Result<Sizing, InvalidSetting> {
+        let (grid, target) = self.inputs()?;
         plan_size(width, height, grid, target)
+    }
+
+    /// The checks of `export_set_settings`: with an image all of [`Self::sizing`]'s, without one
+    /// the ranges only (FR-EXP-04).
+    pub fn check(&self, image: Option<(u32, u32)>) -> CoreResult<()> {
+        match image {
+            Some((w, h)) => self.sizing_raw(w, h).map(drop),
+            None => self.inputs().and_then(|(g, t)| check_ranges(g, t)),
+        }
+        .map_err(invalid_settings)
     }
 
     /// Output size and scale for a `width × height` original (FR-EXP-06..08), or
@@ -197,29 +272,28 @@ impl ExportSettings {
         self.sizing_raw(width, height).map_err(invalid_settings)
     }
 
-    /// `(source, target)` px per square for EDT's display size (FR-EXP-26): both only when the
-    /// settings are valid for this image; the source alone when only it is.
-    pub fn px_per_square(&self, width: u32, height: u32) -> (Option<f64>, Option<i64>) {
-        match self.sizing_raw(width, height) {
-            Ok(s) => (s.source_px_per_square, self.target_px_per_square),
-            Err(_) => {
-                let source = self.grid_input().ok().flatten().and_then(|g| {
-                    pf_imaging::source_px_per_square(g, width, height)
-                        .ok()
-                        .map(|(s, _)| s)
-                });
-                (source, None)
-            }
-        }
+    /// `(source, target)` px per square for EDT's display size (FR-EXP-26). The source follows
+    /// the current image: null with none. The target is the saved one also where it doesn't fit
+    /// that image, so the panel shows it and the plan says why.
+    pub fn px_per_square(&self, image: Option<(u32, u32)>) -> (Option<f64>, Option<i64>) {
+        let grid = self.grid_input().ok().flatten();
+        let target = self.inputs().ok().and_then(|(_, target)| target);
+        let source = grid.zip(image).and_then(|(g, (w, h))| {
+            pf_imaging::source_px_per_square(g, w, h)
+                .ok()
+                .map(|(s, _)| s)
+        });
+        (source, grid.and(target).map(i64::from))
     }
 }
 
-/// `invalid_settings` with `field` and `detail.limit{min|max|requires}` (R43).
+/// `invalid_settings` with `field` and `detail.limit{min|max|requires|one_of}` (R43).
 pub fn invalid_settings(e: InvalidSetting) -> CoreError {
     let limit = match e.limit {
         Limit::Min(v) => json!({ "min": v }),
         Limit::Max(v) => json!({ "max": v }),
         Limit::Requires(f) => json!({ "requires": f }),
+        Limit::OneOf(values) => json!({ "one_of": values }),
     };
     CoreError::new(ErrorCode::InvalidSettings, e.to_string())
         .with_field(e.field)
