@@ -275,6 +275,18 @@ export function startState(input: {
   return { enabled: true, label, reason: null };
 }
 
+/** The plan, or why there is none, is in for good. A plan made before the image was decoded
+ *  doesn't know its transparency yet (FR-EXP-39): Keep transparency can still come. */
+export function planKnown(s: {
+  plan: ExportPlan | null;
+  planError: string | null;
+  fieldError: FieldError | null;
+  original: OriginalState;
+}): boolean {
+  if (s.planError || s.fieldError) return true;
+  return !!s.plan && (s.plan.transparent !== null || s.original.kind === 'failed');
+}
+
 const ERROR_TEXT: Record<string, string> = {
   locked: 'The file is in use (VTT or sync?)',
   busy: 'An export is already running for this project',
