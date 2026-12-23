@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Tooltip } from 'radix-ui';
 
 import { api, type Capabilities } from '../../api';
@@ -76,6 +76,7 @@ afterEach(() => {
   cleanup();
   rgn.detach();
   fake.uninstall();
+  vi.restoreAllMocks();
 });
 
 describe('Generate panel (RGN slice 6)', { timeout: 20_000 }, () => {
@@ -1110,6 +1111,108 @@ describe('job strip, iteration tracker and picker (FR-RGN-18..21, 40)', { timeou
     expect(screen.getByTestId('rgn-tracker-notice').textContent).toMatch(
       /^Patch accepted\. The other candidate wasn’t accepted/,
     );
+  });
+
+  /** BL-89: two candidates, and every answer of `rgn_candidate_preview` held until `release`,
+   *  which resolves when the window has dealt with them. `accept` lets the held accept go. */
+  async function heldPreviews() {
+    await submitted();
+    act(() => mockControls().finish(2));
+    await waitFor(() => expect(screen.getAllByTestId('edt-picker-item')).toHaveLength(2));
+    const handlers = (
+      window as unknown as { __pfMockHandlers: Record<string, (i: unknown) => unknown> }
+    ).__pfMockHandlers;
+    const real = { preview: api.region.preview, accept: handlers.rgn_candidate_accept! };
+    let open!: () => void;
+    let accept!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const acceptGate = new Promise<void>((r) => (accept = r));
+    handlers.rgn_candidate_accept = async (i) => {
+      await acceptGate;
+      return real.accept(i);
+    };
+    const answers: Promise<unknown>[] = [];
+    const spy = vi.spyOn(api.region, 'preview').mockImplementation((input) => {
+      const made = real.preview(input);
+      const answer = gate.then(() => made);
+      answers.push(answer);
+      return answer;
+    });
+    const select = (n: number) =>
+      act(async () => void fireEvent.click(screen.getAllByTestId('edt-picker-item')[n]!));
+    return {
+      handlers,
+      select,
+      accept: () => act(async () => accept()),
+      release: () =>
+        act(async () => {
+          spy.mockRestore();
+          open();
+          await Promise.all(answers);
+        }),
+      ids: rgn.get().candidates.map((c) => c.id),
+      previewed: () => fake.callsOf('rgn_candidate_preview').map((c) => c.candidate_id),
+      notice: () => screen.queryByTestId('rgn-tracker-notice')?.textContent ?? '',
+    };
+  }
+
+  test('FR-RGN-25 FR-RGN-27 BL-89 a preview that answers after the accept is not shown, nor asked for again', async () => {
+    const h = await heldPreviews();
+    await h.select(0);
+    await act(async () => void fireEvent.click(screen.getByTestId('edt-picker-accept')));
+    await h.accept();
+    await waitFor(() => expect(h.notice()).toBe('Patch accepted.×'));
+    await h.release();
+    expect(rgn.get().preview).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('rgn-blend-retune')).toBeTruthy());
+    expect(h.previewed()).toEqual([h.ids[0]]);
+  });
+
+  test('FR-RGN-25 FR-RGN-27 BL-89 a blend preview still waiting for its delay goes with the accept', async () => {
+    const h = await heldPreviews();
+    await h.release();
+    await h.accept();
+    await h.select(0);
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(screen.getByTestId('rgn-blend-feather'), { target: { value: '96' } });
+      await act(async () => void fireEvent.click(screen.getByTestId('edt-picker-accept')));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(h.notice()).toBe('Patch accepted.×');
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(h.previewed()).toEqual([h.ids[0]]);
+      expect(rgn.get().preview).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('FR-RGN-25 FR-RGN-27 FR-RGN-36 BL-89 another candidate selected during the accept is previewed again after it', async () => {
+    const h = await heldPreviews();
+    await h.select(0);
+    await act(async () => void fireEvent.click(screen.getByTestId('edt-picker-accept')));
+    await h.select(1);
+    expect(h.previewed()).toEqual(h.ids);
+    await h.accept();
+    await waitFor(() => expect(h.previewed()).toEqual([...h.ids, h.ids[1]]));
+    const calls = fake.calls.map((c) => c.cmd);
+    expect(calls.lastIndexOf('rgn_candidate_preview')).toBeGreaterThan(
+      calls.indexOf('rgn_candidate_accept'),
+    );
+    expect(rgn.get().preview).toBeNull();
+    await h.release();
+    expect(rgn.get().preview?.key).toContain(h.ids[1]);
+  });
+
+  test('FR-RGN-25 FR-RGN-27 BL-89 a refused accept leaves the preview, also one that answers after it', async () => {
+    const h = await heldPreviews();
+    h.handlers.rgn_candidate_accept = () =>
+      Promise.reject({ code: 'invalid_candidate', message: 'made on a different base image' });
+    await h.select(0);
+    await act(async () => void fireEvent.click(screen.getByTestId('edt-picker-accept')));
+    await waitFor(() => expect(h.notice()).not.toBe(''));
+    await h.release();
+    expect(rgn.get().preview?.key).toContain(h.ids[0]);
   });
 
   test('FR-RGN-26 a preview without enough context says colour match was skipped', async () => {

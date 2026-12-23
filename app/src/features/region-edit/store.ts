@@ -788,6 +788,30 @@ async function previewGenerate(jobId: string, candId: string): Promise<void> {
   }
 }
 
+/** What the preview is about: the selected candidate and, for a region edit, its blend. */
+const previewSubject = (s: RgnState): string | null =>
+  s.selectedCandidateId &&
+  (isGenerateJob(s, s.selectedJobId)
+    ? s.selectedCandidateId
+    : `${s.selectedCandidateId} ${JSON.stringify(s.blend)}`);
+
+/** BL-89: a pick, an accept or a drop changed the image. The preview goes, and an answer asked
+ *  for before now never shows. `before` is the `previewSubject` when the user asked for the
+ *  change. Call the result once the new image is read: if the user has moved on to another
+ *  subject since, its preview is asked for again, to compare with the new image. */
+function endPreview(before: string | null): () => void {
+  const t = nextToken('preview');
+  if (previewTimer) clearTimeout(previewTimer);
+  previewTimer = null;
+  set({ preview: null });
+  editorBridge.setCompare(null);
+  return () => {
+    // A newer request (or another project) has its own answer coming.
+    if (!isCurrent('preview', t) || previewSubject(state) === before) return;
+    void previewSelected().then(syncPicker);
+  };
+}
+
 /** FR-GEN-29: undo = restore the parent revision, redo = the pick's; then PRJ's snapshot is read
  *  again so the canvas follows the bottom image (or goes back to "No image yet"). */
 function pickUndoEntry(parent: string, later: string, label = 'Pick new image'): UndoEntry {
@@ -819,17 +843,24 @@ let picking: Promise<void> = Promise.resolve();
  *  from any generate iteration (no spend). */
 function pickNewImage(jobId: string, candidateId: string): Promise<void> {
   const pid = state.projectId;
-  const run = picking.then(() => pickNow(pid, jobId, candidateId));
+  const before = previewSubject(state);
+  const run = picking.then(() => pickNow(pid, jobId, candidateId, before));
   picking = run.catch(() => undefined);
   return run;
 }
 
-async function pickNow(pid: string | null, jobId: string, candidateId: string): Promise<void> {
+async function pickNow(
+  pid: string | null,
+  jobId: string,
+  candidateId: string,
+  before: string | null,
+): Promise<void> {
   if (!pid || state.projectId !== pid) return;
   // Enter twice on one candidate: it is the base image already (no second revision).
   const layers = state.layers as (Layer & { candidate_id?: string })[];
   if (layers.length === 1 && layers[0]?.kind === 'base' && layers[0].candidate_id === candidateId)
     return;
+  let previewAgain: (() => void) | undefined;
   try {
     if (!(await projectStore.flush())) return; // FR-PRJ-19: the revision holds the draft
     const parent = state.headRevision;
@@ -841,9 +872,8 @@ async function pickNow(pid: string | null, jobId: string, candidateId: string): 
         kind: 'info',
         text: kept ? `New image picked. ${PATCHES_KEPT(kept)}` : 'New image picked.',
       },
-      preview: null,
     });
-    editorBridge.setCompare(null);
+    previewAgain = endPreview(before);
   } catch (e) {
     const err = uiError(e);
     set({ trackerNotice: { kind: 'error', text: errorText(err.code, err.message) } });
@@ -851,6 +881,7 @@ async function pickNow(pid: string | null, jobId: string, candidateId: string): 
   // The snapshot isn't refetched on commit: the canvas and the tab strip follow PRJ's.
   await projectStore.reload();
   await Promise.all([refreshProject(), refreshIterations()]);
+  previewAgain?.();
 }
 
 /** What a drop on Working did (FR-PRJ-55): the panel words the notice. */
@@ -862,7 +893,8 @@ export type DropResult =
  *  refused while a job runs (R97) or the project is read-only, undo = restore the parent. */
 export function dropNewImage(path: string): Promise<DropResult> {
   const pid = projectStore.get().project?.project_id ?? null;
-  const run = picking.then(() => dropNow(pid, path));
+  const before = previewSubject(state);
+  const run = picking.then(() => dropNow(pid, path, before));
   picking = run.then(
     () => undefined,
     () => undefined,
@@ -877,9 +909,14 @@ const DROP_LEFT: DropResult = {
   message: 'The project was closing, so nothing was dropped.',
 };
 
-async function dropNow(pid: string | null, path: string): Promise<DropResult> {
+async function dropNow(
+  pid: string | null,
+  path: string,
+  before: string | null,
+): Promise<DropResult> {
   if ((projectStore.get().project?.project_id ?? null) !== pid) return DROP_LEFT;
   let out: DropResult;
+  let previewAgain: (() => void) | undefined;
   try {
     // FR-PRJ-19: the revision holds the draft. Its failure isn't the file's.
     const flushed = await projectStore.flush().catch((e: unknown) => {
@@ -892,8 +929,7 @@ async function dropNow(pid: string | null, path: string): Promise<DropResult> {
     // The core names the parent: something else may have been committed during the copy.
     pushUndo(pickUndoEntry(r.parent_revision, r.revision_id, 'Drop new image'));
     out = { ok: true, file: r.file, patchesDropped: r.patches_dropped ?? 0 };
-    if (state.preview) set({ preview: null });
-    editorBridge.setCompare(null);
+    previewAgain = endPreview(before);
   } catch (e) {
     const err = uiError(e);
     out = {
@@ -905,6 +941,7 @@ async function dropNow(pid: string | null, path: string): Promise<DropResult> {
   // The canvas and the tab strip follow PRJ's snapshot, as after a pick.
   await projectStore.reload();
   await Promise.all([refreshProject(), refreshIterations()]);
+  previewAgain?.();
   return out;
 }
 
@@ -923,6 +960,8 @@ let retuning: Promise<void> = Promise.resolve();
 async function acceptNow(jobId: string, candidateId: string): Promise<void> {
   const s = state;
   const parent = s.headRevision;
+  const before = previewSubject(s);
+  let previewAgain: (() => void) | undefined;
   try {
     if (!(await projectStore.flush())) return; // FR-PRJ-19: the revision holds the draft
     const r = await api.region.accept({
@@ -932,14 +971,15 @@ async function acceptNow(jobId: string, candidateId: string): Promise<void> {
     });
     if (parent) pushUndo(revisionUndoEntry('Accept patch', parent, r.revision_id));
     const text = acceptRefused ? ACCEPTED_REFUSED_TEXT : 'Patch accepted.';
-    set({ prompt: '', trackerNotice: { kind: 'info', text }, preview: null });
-    editorBridge.setCompare(null);
+    set({ prompt: '', trackerNotice: { kind: 'info', text } });
+    previewAgain = endPreview(before);
     saveDraftSoon();
   } catch (e) {
     const err = uiError(e);
     set({ trackerNotice: { kind: 'error', text: errorText(err.code, err.message) } });
   }
   await Promise.all([refreshProject(), refreshIterations()]);
+  previewAgain?.();
 }
 
 async function retuneNow(): Promise<void> {

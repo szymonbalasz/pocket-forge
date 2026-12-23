@@ -6,10 +6,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { Tooltip } from 'radix-ui';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { api } from '../../api';
 import type { FakeTauri } from '../../api/mocks/tauri';
 import { generateTab } from '../../shared/generateTabs';
 import { projectStore } from '../../store/project';
 import { editorFeature } from '../editor';
+import { projectFeature } from '../project';
 import { regionEditFeature } from '../region-edit';
 import { newAssetGenerationFeature } from '.';
 import { gen } from './store';
@@ -21,6 +23,7 @@ const GeneratePanel = regionEditFeature.slots.right!;
 const Tracker = regionEditFeature.slots.bottom!;
 const Canvas = editorFeature.slots.canvas!;
 const Picker = editorFeature.slots.bottom!;
+const ProjectPanel = projectFeature.slots.left!;
 let fake: FakeTauri;
 
 async function setup(fromHome = false) {
@@ -63,6 +66,7 @@ beforeEach(() => projectStore.reset());
 afterEach(() => {
   act(() => projectStore.reset());
   cleanup();
+  vi.restoreAllMocks();
 });
 
 test('FR-GEN-26 FR-GEN-27 FR-GEN-29 preview alone with no image, Enter picks, undo returns to "No image yet", redo brings it back', async () => {
@@ -261,4 +265,196 @@ test('FR-PRJ-23 FR-PRJ-19 a pick writes a waiting draft first; if that fails not
   expect(fake.callsOf('project_put_draft').at(-1)).toMatchObject({
     draft: { generate: { typed_prompt: 'crypt, moss' } },
   });
+});
+
+// ── BL-89: a preview's answer that comes after the pick or the drop ──────────────────────────
+
+type Handlers = Record<string, (i: Record<string, unknown>) => unknown>;
+const handlers = () => (window as unknown as { __pfMockHandlers: Handlers }).__pfMockHandlers;
+
+/** From now on the core answers `gen_candidate_preview` at once, but the answer reaches the window
+ *  only on `release`, which resolves when the window has dealt with every held answer. */
+function holdPreviews() {
+  const real = api.gen.preview;
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  const answers: Promise<unknown>[] = [];
+  const spy = vi.spyOn(api.gen, 'preview').mockImplementation((job, candidate) => {
+    const made = real(job, candidate);
+    const answer = gate.then(() => made);
+    answers.push(answer);
+    return answer;
+  });
+  return {
+    release: () =>
+      act(async () => {
+        spy.mockRestore(); // later previews answer at once
+        open();
+        await Promise.all(answers);
+      }),
+  };
+}
+
+/** Holds the command `cmd` until the returned function is called. */
+function holdCommand(cmd: string): () => Promise<void> {
+  const real = handlers()[cmd]!;
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  handlers()[cmd] = async (i) => {
+    await gate;
+    return real(i);
+  };
+  return () => act(async () => open());
+}
+
+const previewed = () => fake.callsOf('gen_candidate_preview').map((c) => c.candidate_id);
+const candidateIds = () => screen.getAllByTestId('edt-picker-item').map((e) => e.dataset.recordId);
+/** The commands `cmds` in the order they were called. */
+const order = (...cmds: string[]) => fake.calls.map((c) => c.cmd).filter((c) => cmds.includes(c));
+
+test('FR-GEN-26 FR-GEN-27 BL-89 a preview that answers after the pick never covers the new image', async () => {
+  await setup();
+  await generate('crypt');
+  const held = holdPreviews();
+  await key('1');
+  expect(previewed()).toHaveLength(1);
+  await key('Enter');
+  await screen.findByText('New image picked.');
+  await waitFor(() => expect(screen.queryByTestId('edt-canvas-no-image')).toBeNull());
+
+  await held.release();
+  expect(screen.queryByTestId('edt-preview-alone')).toBeNull();
+  expect(screen.queryByTestId('edt-compare-divider')).toBeNull();
+  expect(screen.getByTestId('edt-compare-mode')).toBeTruthy();
+  expect(previewed(), 'the picked one is not previewed again').toHaveLength(1);
+});
+
+test('FR-GEN-26 FR-GEN-27 BL-89 another candidate selected during the pick is previewed again, compared with the new image', async () => {
+  await setup();
+  await generate('crypt');
+  const [first, second] = candidateIds();
+  const held = holdPreviews();
+  const pick = holdCommand('gen_candidate_pick');
+  await key('1');
+  await key('Enter');
+  await waitFor(() => expect(fake.callsOf('gen_candidate_pick')).toHaveLength(1));
+  await key('2');
+  expect(previewed()).toEqual([first, second]);
+
+  await held.release();
+  // Asked for before the pick was done: "alone" is right until the new image is there.
+  expect(screen.getByTestId('edt-preview-alone')).toBeTruthy();
+  await pick();
+  await waitFor(() => expect(previewed()).toEqual([first, second, second]));
+  expect(order('gen_candidate_preview', 'gen_candidate_pick').at(-1)).toBe('gen_candidate_preview');
+  await screen.findByTestId('edt-compare-divider');
+  expect(screen.queryByTestId('edt-preview-alone')).toBeNull();
+});
+
+test('FR-GEN-26 FR-GEN-27 BL-89 the answer for a candidate selected during the pick is dropped too when it comes after it', async () => {
+  await setup();
+  await generate('crypt');
+  const [first, second] = candidateIds();
+  const held = holdPreviews();
+  const pick = holdCommand('gen_candidate_pick');
+  await key('1');
+  await key('Enter');
+  await key('2');
+  await pick();
+  await waitFor(() => expect(previewed()).toEqual([first, second, second]));
+  // The core made the first two before the pick ("alone"), the last one after it.
+  await held.release();
+  await screen.findByTestId('edt-compare-divider');
+  expect(screen.queryByTestId('edt-preview-alone')).toBeNull();
+});
+
+test('FR-GEN-26 FR-GEN-27 BL-89 a refused pick leaves the preview, also one that answers after it', async () => {
+  await setup();
+  await generate('crypt');
+  const held = holdPreviews();
+  handlers().gen_candidate_pick = () =>
+    Promise.reject({ code: 'job_active', message: 'a job is already running' });
+  await key('1');
+  await key('Enter');
+  await waitFor(() =>
+    expect(screen.getByTestId('rgn-tracker-notice').textContent).toContain(
+      'A job is already running in this project.',
+    ),
+  );
+  await held.release();
+  expect(screen.getByTestId('edt-preview-alone')).toBeTruthy();
+
+  // Shown already: a second refusal doesn't take it away.
+  await key('Enter');
+  await waitFor(() => expect(fake.callsOf('gen_candidate_pick')).toHaveLength(2));
+  expect(screen.getByTestId('edt-preview-alone')).toBeTruthy();
+});
+
+/** Drops one image on the project panel's Working section (jsdom has no layout, so the test says
+ *  what is under the pointer). The mocked core makes it the bottom image. */
+async function dropOnWorking() {
+  render(<ProjectPanel />);
+  const working = await screen.findByTestId('prj-panel-working');
+  document.elementFromPoint = () => working;
+  await act(async () =>
+    fake.emit('tauri://drag-drop', { paths: ['D:/art/cellar.png'], position: { x: 1, y: 1 } }),
+  );
+}
+function mockDrop() {
+  handlers().project_base_from_file = () => {
+    const { candidates } = projectStore.get().project as unknown as {
+      candidates: { width: number; height: number }[];
+    };
+    const { width, height } = candidates[0]!;
+    Object.assign((window as unknown as { __pfMockSnapshot: object }).__pfMockSnapshot, {
+      image_path: 'working/cellar.png',
+      original_image_id: 'dropped',
+      has_image: true,
+      width,
+      height,
+    });
+    return {
+      layer_id: 'dropped',
+      revision_id: 'r-drop',
+      parent_revision: 'r0',
+      file: 'working/cellar.png',
+      patches_dropped: 0,
+    };
+  };
+}
+
+test('FR-PRJ-55 FR-GEN-26 BL-89 a preview that answers after a drop on Working never covers the dropped image', async () => {
+  await setup();
+  await generate('crypt');
+  await act(() => projectStore.reload());
+  mockDrop();
+  const held = holdPreviews();
+  await key('1');
+  await dropOnWorking();
+  await screen.findByText('New image dropped: cellar.png.');
+  await waitFor(() => expect(screen.queryByTestId('edt-canvas-no-image')).toBeNull());
+
+  await held.release();
+  expect(screen.queryByTestId('edt-preview-alone')).toBeNull();
+  expect(screen.queryByTestId('edt-compare-divider')).toBeNull();
+  expect(previewed(), 'selected before the drop: not previewed again').toHaveLength(1);
+});
+
+test('FR-PRJ-55 FR-GEN-26 BL-89 a candidate selected during the drop is previewed again, compared with the dropped image', async () => {
+  await setup();
+  await generate('crypt');
+  await act(() => projectStore.reload());
+  const [first, second] = candidateIds();
+  mockDrop();
+  const drop = holdCommand('project_base_from_file');
+  const held = holdPreviews();
+  await key('1');
+  await dropOnWorking();
+  await waitFor(() => expect(fake.callsOf('project_base_from_file')).toHaveLength(1));
+  await key('2');
+  await drop();
+  await waitFor(() => expect(previewed()).toEqual([first, second, second]));
+  await held.release();
+  await screen.findByTestId('edt-compare-divider');
+  expect(screen.queryByTestId('edt-preview-alone')).toBeNull();
 });
