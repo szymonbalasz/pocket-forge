@@ -195,7 +195,7 @@ PRJ owns storage and commits; fields go into [manifest-schema](../architecture/m
 | 5 | Set num samples to 4 before step 3's Generate (the fake models default to 1, R103); select #2 (preview), pick it | Canvas shows it; `working/001 <slug> 02.png`; revision `r1`; home card thumbnail updated |
 | 6 | Region edit a room, accept; then pick #3 of `001` (4 samples, step 5) | Patch accepted (`r2`); then `r3`: stack = #3 only, notice "1 patch layer kept in history" |
 | 7 | Undo twice | `r2`'s stack with the patch is back, then `r1` |
-| 8 | Tokens: + New → Generate new…, `fake-gen-wh` | `background` defaults to transparent; candidate PNGs have alpha; after a pick the canvas and thumbnail show the token over mid grey, a PNG export has the same alpha as the picked file, and with **Keep transparency** off its pixels where alpha = 0 are `#808080` |
+| 8 | Tokens: + New → Generate new… with **No preset**, `fake-gen-wh` | `background` defaults to transparent; candidate PNGs have alpha; after a pick the canvas and thumbnail show the token over mid grey, a PNG export has the same alpha as the picked file, and with **Keep transparency** off its pixels where alpha = 0 are `#808080` |
 | 9 | Switch to `fake-gen-aspect`, grid 25 × 40 | Nearest ratio 2:3, "cells won't be square"; 1 result per job |
 | 10 | Retry `001` after editing the sketch file in Explorer | Pre-filled; sketch `changed since 001`; a new estimate is required |
 

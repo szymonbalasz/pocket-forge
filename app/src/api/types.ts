@@ -849,6 +849,16 @@ export interface Commands {
   prm_helpers_save: [{ helpers: PromptHelperInput[] }, PromptHelper[]];
   prm_helpers_reset: [{ id: string } | { all: true }, PromptHelper[]];
   prm_compose_preview: [ComposePreviewInput, ComposePreview];
+  // token-item-presets §9 (PRE, #79)
+  /** Built-ins first (Appendix A's order), then the user's by name. */
+  pre_list: [{ kind?: ProjectKind }, PresetList];
+  /** No `id` = a new preset; an `id` = update or rename. */
+  pre_save: [{ id?: string; kind: PresetKind; name: string; values: PresetValues }, Preset];
+  pre_delete: [{ id: string }, Record<string, never>];
+  /** `null` = "No preset". Emits nothing. */
+  pre_set_last: [{ kind: PresetKind; preset_id: string | null }, Record<string, never>];
+  /** Writes nothing (FR-PRE-06). */
+  pre_resolve: [{ preset_id: string; model_id: string; project_id?: string }, PresetResolved];
   /** PRM slice 5 (§9): the prompt chat core. `refresh` re-detects (panel open, focus, Recheck);
    *  `cached` starts nothing (the dock's state at startup, #61). */
   prm_chat_status: [{ refresh?: boolean; cached?: boolean }, ChatStatus];
@@ -1027,6 +1037,8 @@ export interface Events {
   'ref:trash-purged': { count: number; bytes: number };
   /** The helper definitions changed (save or reset): the full list (PRM §9). */
   'prm:helpers-changed': PromptHelper[];
+  /** A preset was saved or deleted: the full list (PRE §9). */
+  'pre:changed': PresetList;
   /** More reply text for a running chat turn (the reply = the deltas joined). */
   'prm:chat-delta': { turn_id: string; text: string };
   /** A chat turn ended. */
@@ -1526,10 +1538,13 @@ export interface GenDraft {
   references: DraftReferences | null;
   typed_prompt: string;
   prompt_helpers?: string[];
+  /** The last applied preset (FR-PRE-12); absent or null = No preset. */
+  preset?: PresetLabel | null;
 }
 
-/** The draft estimate and submit act on (`gen_job_estimate` / `_submit`). */
-export interface GenJobDraft extends GenDraft {
+/** The draft estimate and submit act on (`gen_job_estimate` / `_submit`). They take no preset
+ *  label (FR-PRE-14). */
+export interface GenJobDraft extends Omit<GenDraft, 'preset'> {
   model_id: string;
   size: GenSize;
   /** PRM's composed final prompt (FR-GEN-16); the typed prompt until slice 6. */
@@ -1642,4 +1657,74 @@ export interface McpSettings {
   detail?: string;
   /** The one-time `claude mcp add` line (FR-MCP-08). */
   setup_command: string;
+}
+
+// ── Token and item presets (PRE §9, #79) ────────────────────────────────────────────────────
+
+/** Maps have no presets. */
+export type PresetKind = Exclude<ProjectKind, 'map'>;
+
+/** What a preset holds (FR-PRE-02): ids and settings, no text and no images. An absent group is
+ *  left alone when the preset is applied. */
+export interface PresetValues {
+  helpers?: { id: string; label: string }[];
+  shape?: { aspect: string; long_side: number };
+  background?: 'transparent' | 'opaque';
+  packs?: { pack_id: string; pack_name: string }[];
+  model_id?: string;
+  /** `target_px_per_square`: tokens only; null or absent = full resolution. */
+  export?: { target_px_per_square?: number | null; format: ExportFormat };
+}
+
+export interface Preset {
+  /** `builtin:<slug>` or a ULID. */
+  id: string;
+  kind: PresetKind;
+  /** 1–40 characters, unique per kind. */
+  name: string;
+  values: PresetValues;
+  builtin: boolean;
+}
+
+export interface PresetList {
+  presets: Preset[];
+  /** Per kind the last choice for a new project: a preset id, `none` = No preset; absent = never
+   *  chosen, or that preset was deleted. */
+  last: Partial<Record<PresetKind, string>>;
+}
+
+/** `draft.generate.preset` (FR-PRE-12). */
+export interface PresetLabel {
+  id: string;
+  name: string;
+  /** The user edited something a group of the preset set. */
+  changed: boolean;
+}
+
+/** `helper_missing`, `pack_missing`, `model_missing`, `ratio_changed`, `background_unavailable`,
+ *  `references_unavailable`, `creature_size_set`, or one of `gen_size_fit`'s own. */
+export interface PresetNotice {
+  code: string;
+  message: string;
+  /** The helper's, pack's or model's name; for `ratio_changed` the ratio the preset asked for. */
+  name?: string;
+}
+
+/** `pre_resolve`: the values for `model_id` (the preset's own model when it is offered). */
+export interface PresetResolved {
+  model_id: string;
+  values: {
+    prompt_helpers?: string[];
+    /** What the preset asks for, not the fitted size. */
+    size?: Extract<GenSize, { mode: 'ratio' }>;
+    /** Keyed by the capability control's name. */
+    controls?: Record<string, unknown>;
+    packs?: DraftReferences['packs'];
+    export?: {
+      creature_size?: CreatureSize | null;
+      target_px_per_square?: number | null;
+      format?: ExportFormat;
+    };
+  };
+  notices: PresetNotice[];
 }

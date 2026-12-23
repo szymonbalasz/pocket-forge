@@ -47,8 +47,13 @@ describe('Prompt block', () => {
     unmount();
 
     render(<TestHost kind="token" />);
-    await waitFor(() => expect(chips()).toHaveLength(3));
-    expect(ids()).toEqual(['builtin:token-single', 'builtin:token-plain-bg', 'builtin:no-text']);
+    await waitFor(() => expect(chips()).toHaveLength(4));
+    expect(ids()).toEqual([
+      'builtin:token-single',
+      'builtin:token-portrait',
+      'builtin:token-plain-bg',
+      'builtin:no-text',
+    ]);
   });
 
   test('FR-PRM-04 hidden helpers are not chips; the row follows prm:helpers-changed', async () => {

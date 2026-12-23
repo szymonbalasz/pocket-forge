@@ -7,6 +7,8 @@ import { Dialog } from 'radix-ui';
 
 import { api, ApiError, type Section } from '../../api';
 import { generateTab, NEW_IMAGE_TAB } from '../../shared/generateTabs';
+import { projectStore } from '../../store/project';
+import { INITIAL_START, presetKind, presets, PresetStartFields, startOf } from '../presets';
 import { gen } from './store';
 import './gen.css';
 
@@ -54,6 +56,8 @@ export function NewProjectDialog(props: NewProjectDialogProps) {
 
 function Body({ section, taken, onOpenChange, onCreated }: NewProjectDialogProps) {
   const [name, setName] = useState(() => freeName(section, taken));
+  const kind = presetKind(section);
+  const [start, setStart] = useState(INITIAL_START);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setError(null), [name]);
@@ -65,7 +69,9 @@ function Body({ section, taken, onOpenChange, onCreated }: NewProjectDialogProps
     if (!wanted) return setError(ERROR_TEXT.invalid_name!);
     setBusy(true);
     try {
+      const startWith = kind && (await startOf(kind, start));
       const { path } = await api.gen.projectCreate(section, wanted);
+      if (kind && startWith?.chosen) void presets.setLast(kind, startWith.preset?.id ?? null); // FR-PRE-15: the next one's
       // FR-GEN-01: the project opens with the New image tab active.
       generateTab.openNextWith(NEW_IMAGE_TAB);
       // BL-40: ≤ 4 clicks to a confirmed job (GEN §12): the tab opens focused on the next step.
@@ -76,7 +82,10 @@ function Body({ section, taken, onOpenChange, onCreated }: NewProjectDialogProps
       if (!(await onCreated(path))) {
         generateTab.openNextWith(null);
         gen.takeFocusRequest();
+        return;
       }
+      const opened = projectStore.get().project;
+      if (startWith && opened) gen.startWith(opened.project_id, startWith);
     } catch (err) {
       const code = err instanceof ApiError ? err.code : 'io';
       setError(ERROR_TEXT[code] ?? (err instanceof Error ? err.message : String(err)));
@@ -104,6 +113,7 @@ function Body({ section, taken, onOpenChange, onCreated }: NewProjectDialogProps
               onChange={(e) => setName(e.target.value)}
             />
           </label>
+          {kind && <PresetStartFields kind={kind} value={start} onChange={setStart} />}
           {error && (
             <p className="error small" data-testid="gen-new-error" role="alert">
               {error}

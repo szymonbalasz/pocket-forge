@@ -1,0 +1,67 @@
+/* Token and item presets: the preset row, the new-project fields and the save dialog. */
+.pre-row-line {
+  display: flex;
+  gap: var(--pf-space-1);
+}
+
+.pre-row-line .rgn-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.pre-select-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pre-row-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-space-2);
+}
+
+.pre-row-ask span {
+  flex: 1 1 100%;
+}
+
+.pre-save-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pf-space-2);
+}
+
+.pre-save-list {
+  margin: 0;
+}
+
+.pre-save-list div {
+  display: flex;
+  gap: var(--pf-space-2);
+  padding: 2px 0;
+}
+
+.pre-save-list dt {
+  flex: 0 0 88px;
+  color: var(--pf-text-dim);
+}
+
+.pre-save-list dd {
+  margin: 0;
+}
+
+.pre-save-tick-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.pre-danger {
+  color: var(--pf-danger);
+}
+
+.pre-menu-item[data-disabled] {
+  color: var(--pf-text-dim);
+}

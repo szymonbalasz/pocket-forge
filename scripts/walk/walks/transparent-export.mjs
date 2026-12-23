@@ -72,6 +72,15 @@ export default {
       await ui.id('prj-home-new').click();
       await ui.id('prj-home-new-generate').click();
       await ui.id('gen-new-name').fill(NAME);
+      // A preset would set an export target (#79); this walk exports at full resolution.
+      await check.until('the dialog offers a preset', () => ui.id('pre-new-select').isEnabled());
+      await ui.id('pre-new-select').click();
+      await ui.page.locator('[data-testid="pre-new-select-option"][data-record-id="none"]').click();
+      await check.until(
+        'No preset is chosen',
+        () => ui.text('pre-new-select'),
+        (t) => t.includes('No preset'),
+      );
       await ui.id('gen-new-ok').click();
       await check.until(
         'the project opens on New image',
@@ -81,6 +90,11 @@ export default {
       await check.until('with its panel', () => ui.id('gen-panel').isVisible());
       state.dir = join(app.library, 'Tokens', NAME);
       check.eq('it has no image yet', manifest(w).layers, []);
+      await check.until(
+        'its Preset row says No preset',
+        () => ui.text('pre-row-select'),
+        (t) => t.includes('No preset'),
+      );
     }),
 
     step('Generate a token with a transparent background', async (w) => {

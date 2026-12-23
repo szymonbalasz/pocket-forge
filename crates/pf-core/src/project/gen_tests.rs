@@ -943,6 +943,32 @@ fn fr_gen_19_undo_and_redo_of_a_pick_keep_draft_generate() {
     assert_eq!(again.manifest.draft.and_then(|d| d.generate), Some(now));
 }
 
+/// #79: the window keeps the preset's label in `draft.generate`, which the core stores as it is.
+#[test]
+fn fr_pre_12_the_preset_label_survives_reopen_and_restore() {
+    let mut g = gen_env(Kind::Token, "Goblin");
+    let r0 = g.p.manifest.head_revision;
+    let label = json!({"id": "builtin:token-top-down", "name": "Token, top-down", "changed": true});
+    let draft = json!({"model_id": "fake-gen-wh", "preset": label});
+    put_draft(
+        &g.e.ctx,
+        g.e.install(),
+        &mut g.p,
+        DraftInput::generate_only(Some(draft)),
+        None,
+    )
+    .unwrap();
+    let saved = |p: &OpenProject| {
+        let draft = p.manifest.draft.as_ref().unwrap();
+        draft.generate.as_ref().unwrap()["preset"].clone()
+    };
+    assert_eq!(saved(&g.e.open(&g.dir)), label);
+    let (job, c) = g.generate("goblin", &[10]);
+    g.pick(job.id, c[0].id).unwrap();
+    restore_revision(&g.e.ctx, g.e.install(), &mut g.p, r0).unwrap();
+    assert_eq!(saved(&g.e.open(&g.dir)), label);
+}
+
 #[test]
 fn fr_prj_23_restore_still_brings_back_the_region_edit_draft() {
     let mut g = gen_env(Kind::Map, "Crypt");

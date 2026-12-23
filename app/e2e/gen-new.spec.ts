@@ -146,7 +146,11 @@ test('walk L1 FR-GEN-29 FR-EDT-23 keyboard undo and redo across pick â†’ patch â
   page,
 }) => {
   type Undo = { depth: number; redo: number; label: string | null };
-  const undo = () => hook<Undo>(page, 'undoDepth');
+  // BL-81: the canvas remounts after a pick, and its test hook is gone meanwhile.
+  const undo = async () => {
+    await page.waitForFunction(() => !!window.__pfTest?.undoDepth);
+    return hook<Undo>(page, 'undoDepth');
+  };
   const restores = async () => (await inputsOf(page, 'project_restore_revision')).length;
   await newProject(page, 'Crypt');
   await generate(page, 'flooded crypt');
