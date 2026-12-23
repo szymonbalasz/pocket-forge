@@ -58,11 +58,15 @@ function written(m) {
   return { draft, packs: references?.packs ?? [], export: { ...ex, grid: set(ex.grid) } };
 }
 
-/** The ids of the ticked prompt helpers. */
+/** The ids of the ticked prompt helpers; null while the chips are loading. */
 const ticked = (w) =>
-  w.ui.page
-    .locator('[data-testid="prm-block-helper"][aria-pressed="true"]')
-    .evaluateAll((all) => all.map((e) => e.dataset.recordId));
+  w.ui
+    .id('prm-block-helper')
+    .evaluateAll((all) =>
+      all.length
+        ? all.filter((e) => e.ariaPressed === 'true').map((e) => e.dataset.recordId)
+        : null,
+    );
 
 const helper = (w, id) =>
   w.ui.page.locator(`[data-testid="prm-block-helper"][data-record-id="${id}"]`);
@@ -80,7 +84,7 @@ async function openNew(w, section, name) {
   await ui.id('prj-home-new-generate').click();
   await check.until('the dialog offers a preset', () => ui.id('pre-new-select').isEnabled());
   await ui.page.keyboard.type(name);
-  check.eq('the name has the focus', await ui.id('gen-new-name').inputValue(), name);
+  await check.until('the name has the focus', () => ui.id('gen-new-name').inputValue(), name);
 }
 
 /** Create, then waits until the project is open with its preset applied. */
@@ -136,45 +140,49 @@ export default {
       state.old = oldToken(app.library, OLD.name, OLD);
       await app.start();
       await openNew(w, 'Tokens', 'Ogre');
-      check.eq(
+      await check.until(
         'the first built-in is chosen',
-        labelled('Token, top-down')(await ui.text('pre-new-select')),
-        true,
+        () => ui.text('pre-new-select'),
+        labelled('Token, top-down'),
       );
-      check.eq('and size 1', labelled('Small or Medium 1')(await ui.text('pre-new-size')), true);
+      await check.until('and size 1', () => ui.text('pre-new-size'), labelled('Small or Medium 1'));
       await ui.choose('pre-new-size', '2');
       await create(w, 'Ogre', 'Token, top-down');
-      check.eq('2 helpers are ticked', await ticked(w), [SINGLE, NO_TEXT]);
-      check.eq('1:1', labelled('1:1')(await ui.text('gen-size-aspect')), true);
-      check.eq('1024 px', await ui.id('gen-size-long-side').inputValue(), '1024');
-      check.eq(
+      await check.until('2 helpers are ticked', () => ticked(w), [SINGLE, NO_TEXT]);
+      await check.until('1:1', () => ui.text('gen-size-aspect'), labelled('1:1'));
+      await check.until('1024 px', () => ui.id('gen-size-long-side').inputValue(), '1024');
+      await check.until(
         'one line says what was set',
-        await ui.text('pre-row-summary'),
+        () => ui.text('pre-row-summary'),
         '2 helpers · 1:1 · transparent · 140 px per square PNG',
       );
-      check.eq('with no notice', await notices(w), []);
+      await check.until('with no notice', () => notices(w), []);
       const m = await check.until(
         'the label is on disk',
         () => project(w, 'Tokens', 'Ogre'),
         (x) => !!x.draft?.generate?.preset,
       );
-      check.eq('with every value, and nothing else', written(m), {
-        draft: {
-          model_id: 'fake-gen-wh',
-          controls: { background: 'transparent' },
-          size: { mode: 'ratio', aspect: '1:1', long_side: 1024 },
-          typed_prompt: '',
-          prompt_helpers: [SINGLE, NO_TEXT],
-          preset: { id: TOP_DOWN, name: 'Token, top-down', changed: false },
+      await check.until(
+        'with every value, and nothing else',
+        () => written(project(w, 'Tokens', 'Ogre')),
+        {
+          draft: {
+            model_id: 'fake-gen-wh',
+            controls: { background: 'transparent' },
+            size: { mode: 'ratio', aspect: '1:1', long_side: 1024 },
+            typed_prompt: '',
+            prompt_helpers: [SINGLE, NO_TEXT],
+            preset: { id: TOP_DOWN, name: 'Token, top-down', changed: false },
+          },
+          packs: [],
+          export: {
+            grid: { mode: 'px' },
+            creature_size: 2,
+            target_px_per_square: 140,
+            format: 'png',
+          },
         },
-        packs: [],
-        export: {
-          grid: { mode: 'px' },
-          creature_size: 2,
-          target_px_per_square: 140,
-          format: 'png',
-        },
-      });
+      );
       check.eq('nothing was submitted', m.jobs, []);
       const { presets } = settings(w);
       check.eq('it is the last choice for tokens', presets.last, { token: TOP_DOWN });
@@ -205,7 +213,7 @@ export default {
       check.eq('the preset’s', [parts[1][0], parts[2][0]], [SINGLE, NO_TEXT]);
       state.texts = parts.map((p) => p[1]);
       check.ok('seen from above', state.texts[1].includes('seen from above'));
-      check.eq('the preset is unchanged', labelled('Token, top-down')(await label(w)), true);
+      await check.until('the preset is unchanged', () => label(w), labelled('Token, top-down'));
       await ui.id('prm-block-final').scrollIntoViewIfNeeded();
     }),
 
@@ -219,11 +227,12 @@ export default {
       const m = await check.until(
         'it is the image',
         () => project(w, 'Tokens', 'Ogre'),
-        (x) => x.layers.length === 1,
+        (x) => x.layers.length === 1 && x.layers[0].kind === 'base',
       );
-      check.eq('1024 × 1024', [m.layers[0].width, m.layers[0].height], [1024, 1024]);
-      const dir = join(w.app.library, 'Tokens', 'Ogre', '.pforge', 'jobs', m.jobs[0].id);
-      const job = readJson(join(dir, 'job.json'));
+      const dir = join(w.app.library, 'Tokens', 'Ogre');
+      const image = readPng(join(dir, ...m.layers[0].file.split('/')));
+      check.eq('1024 × 1024', [image.width, image.height], [1024, 1024]);
+      const job = readJson(join(dir, '.pforge', 'jobs', m.layers[0].job_id, 'job.json'));
       const [typed, ...helpers] = state.texts;
       check.eq(
         'the prompt sent is the one shown',
@@ -233,12 +242,15 @@ export default {
       check.eq('with the background', job.controls.background, 'transparent');
       check.eq('the job names no preset', job.preset, undefined);
       await openExport(w);
-      check.eq('size 2', await ui.attr('exp-panel-creature-size', 'data-value'), '2');
-      check.eq('140 px per square', await target(w), '140');
-      check.eq('PNG', await ui.attr('exp-panel-format-png', 'data-state'), 'checked');
-      check.eq('no grid to fill in', await ui.id('exp-panel-grid-mode').count(), 0);
-      const line = await plan(w);
-      check.ok('the plan is 280 × 280', line.startsWith('1024×1024 → 280×280 '));
+      await check.until('size 2', () => ui.attr('exp-panel-creature-size', 'data-value'), '2');
+      await check.until('140 px per square', () => target(w), '140');
+      await check.until('PNG', () => ui.attr('exp-panel-format-png', 'data-state'), 'checked');
+      await check.until('no grid to fill in', () => ui.id('exp-panel-grid-mode').count(), 0);
+      const line = await check.until(
+        'the plan is 280 × 280',
+        () => plan(w),
+        (t) => t.startsWith('1024×1024 → 280×280 '),
+      );
       check.ok('and names the file', line.endsWith('exports/Ogre_140px.png'));
     }),
 
@@ -283,17 +295,30 @@ export default {
         () => plan(w),
         (t) => t.startsWith('1024×1024 → 70×70 '),
       );
+      await check.until(
+        'the size is on disk',
+        () => project(w, 'Tokens', 'Ogre').export.creature_size,
+        0.5,
+      );
       await newImageTab(w);
-      check.eq('a size isn’t the preset’s', labelled('Token, top-down')(await label(w)), true);
+      await check.until('a size isn’t the preset’s', () => label(w), labelled('Token, top-down'));
       await ui.choose('exp-panel-creature-size', 'grid');
       await check.until(
         'the plan is the full resolution',
         () => plan(w),
         (t) => t.startsWith('1024×1024 · Full resolution'),
       );
-      check.eq('the grid shows, empty', await ui.id('exp-panel-grid-source').inputValue(), '');
-      check.eq('the target is cleared', await target(w), '');
-      check.eq('and waits for a grid', await ui.id('exp-panel-target-ppsq').isDisabled(), true);
+      await check.until(
+        'the grid shows, empty',
+        () => ui.id('exp-panel-grid-source').inputValue(),
+        '',
+      );
+      await check.until('the target is cleared', () => target(w), '');
+      await check.until(
+        'and waits for a grid',
+        () => ui.id('exp-panel-target-ppsq').isDisabled(),
+        true,
+      );
       const { export: e } = await check.until(
         'it is on disk',
         () => project(w, 'Tokens', 'Ogre'),
@@ -312,7 +337,7 @@ export default {
       await helper(w, NO_TEXT).click();
       await check.until('one is left', () => ticked(w), [SINGLE]);
       // Use the grid changed the label already. "Delete the pack" sees a helper change it alone.
-      check.eq('it says changed', labelled('Token, top-down · changed')(await label(w)), true);
+      await check.until('it says changed', () => label(w), labelled('Token, top-down · changed'));
       const { draft } = await check.until(
         'the ticks are on disk',
         () => project(w, 'Tokens', 'Ogre'),
@@ -333,14 +358,14 @@ export default {
       await ui.id('pre-row-menu').click();
       await ui.id('pre-row-menu-save').click();
       await check.until('the packs are ticked', () => ui.id('pre-save-packs').isChecked());
-      check.eq('the model is not', await ui.id('pre-save-model').isChecked(), false);
-      check.eq(
+      await check.until('the model is not', () => ui.id('pre-save-model').isChecked(), false);
+      await check.until(
         'it lists what will be saved',
-        await ui.page.locator('[data-testid="pre-save-list"] dd').allInnerTexts(),
+        () => ui.page.locator('[data-testid="pre-save-list"] dd').allInnerTexts(),
         ['Single creature', '1:1, long side 1024 px', 'transparent', 'full resolution PNG'],
       );
       await ui.page.keyboard.type(MINE);
-      check.eq('the name has the focus', await ui.id('pre-save-name').inputValue(), MINE);
+      await check.until('the name has the focus', () => ui.id('pre-save-name').inputValue(), MINE);
       await ui.id('pre-save-ok').click();
       await check.until('the dialog closed', async () => !(await ui.id('pre-save').isVisible()));
 
@@ -367,9 +392,9 @@ export default {
         [],
       );
       await ui.id('pre-row-select').click();
-      check.eq(
+      await check.until(
         'it is in the list, after the built-ins',
-        await ui.id('pre-row-select-option').allInnerTexts(),
+        () => ui.id('pre-row-select-option').allInnerTexts(),
         ['No preset', 'Token, top-down', 'Token, portrait', MINE],
       );
     }),
@@ -379,41 +404,40 @@ export default {
       await ui.page.keyboard.press('Escape');
       await close(w);
       await openNew(w, 'Tokens', 'Wraith');
-      check.eq(
+      await check.until(
         'the last choice is preselected',
-        labelled('Token, top-down')(await ui.text('pre-new-select')),
-        true,
+        () => ui.text('pre-new-select'),
+        labelled('Token, top-down'),
       );
       await ui.choose('pre-new-select', state.mine);
       await ui.choose('pre-new-size', '3');
       await create(w, 'Wraith', MINE);
-      check.eq('No text is unticked', await ticked(w), [SINGLE]);
+      await check.until('No text is unticked', () => ticked(w), [SINGLE]);
       await check.until('the pack’s images are ticked', () => itemsOn(w), 2);
-      check.eq('under its name', await packs(w), [state.pack]);
-      check.eq('no notice', await notices(w), []);
-      const m = await check.until(
-        'it is on disk',
-        () => project(w, 'Tokens', 'Wraith'),
-        (x) => x.draft?.generate?.references?.packs?.length === 1,
-      );
-      check.eq('with every value, and nothing else', written(m), {
-        draft: {
-          model_id: 'fake-gen-wh',
-          controls: { background: 'transparent' },
-          size: { mode: 'ratio', aspect: '1:1', long_side: 1024 },
-          typed_prompt: '',
-          prompt_helpers: [SINGLE],
-          preset: { id: state.mine, name: MINE, changed: false },
+      await check.until('under its name', () => packs(w), [state.pack]);
+      await check.until('no notice', () => notices(w), []);
+      await check.until(
+        'with every value, and nothing else',
+        () => written(project(w, 'Tokens', 'Wraith')),
+        {
+          draft: {
+            model_id: 'fake-gen-wh',
+            controls: { background: 'transparent' },
+            size: { mode: 'ratio', aspect: '1:1', long_side: 1024 },
+            typed_prompt: '',
+            prompt_helpers: [SINGLE],
+            preset: { id: state.mine, name: MINE, changed: false },
+          },
+          packs: [{ pack_id: state.pack, name: PACK }],
+          export: { grid: { mode: 'px' }, creature_size: 3, format: 'png' },
         },
-        packs: [{ pack_id: state.pack, name: PACK }],
-        export: { grid: { mode: 'px' }, creature_size: 3, format: 'png' },
-      });
+      );
       await close(w);
       await openNew(w, 'Tokens', 'Next');
-      check.eq(
+      await check.until(
         'the next one would start with it',
-        labelled(MINE)(await ui.text('pre-new-select')),
-        true,
+        () => ui.text('pre-new-select'),
+        labelled(MINE),
       );
     }),
 
@@ -421,7 +445,7 @@ export default {
       const { check, ui } = w;
       await ui.id('gen-new-cancel').click();
       await openNew(w, 'Items', 'Sword');
-      check.eq('items have no size', await ui.id('pre-new-size').count(), 0);
+      await check.until('items have no size', () => ui.id('pre-new-size').count(), 0);
       await create(w, 'Sword', 'Item, icon');
       await ui.choose('gen-panel-model', 'fake-gen-aspect');
       const background = [
@@ -432,11 +456,11 @@ export default {
 
       await ui.choose('pre-row-select', ILLUSTRATION);
       await check.until('Item, illustration', () => label(w), labelled('Item, illustration'));
-      check.eq('3:4', labelled('3:4')(await ui.text('gen-size-aspect')), true);
-      check.eq('because there is no 4:5', await notices(w), [
+      await check.until('3:4', () => ui.text('gen-size-aspect'), labelled('3:4'));
+      await check.until('because there is no 4:5', () => notices(w), [
         ['ratio_changed', 'This model has no 4:5, so 3:4 is used.'],
       ]);
-      check.eq('its helpers', await ticked(w), [
+      await check.until('its helpers', () => ticked(w), [
         'builtin:item-single',
         'builtin:item-plain-bg',
         NO_TEXT,
@@ -444,26 +468,25 @@ export default {
 
       await ui.choose('pre-row-select', ICON);
       await check.until('Item, icon', () => label(w), labelled('Item, icon'));
-      check.eq('1:1', labelled('1:1')(await ui.text('gen-size-aspect')), true);
-      check.eq('and the notice about the background', await notices(w), [background]);
-      check.eq('its helpers', await ticked(w), ['builtin:item-single', ICON, NO_TEXT]);
-      const m = await check.until(
-        'it is on disk',
-        () => project(w, 'Items', 'Sword'),
-        (x) => x.draft?.generate?.preset?.id === ICON,
-      );
-      check.eq('with every value, and nothing else', written(m), {
-        draft: {
-          model_id: 'fake-gen-aspect',
-          controls: {},
-          size: { mode: 'ratio', aspect: '1:1', long_side: 1024 },
-          typed_prompt: '',
-          prompt_helpers: ['builtin:item-single', ICON, NO_TEXT],
-          preset: { id: ICON, name: 'Item, icon', changed: false },
+      await check.until('1:1', () => ui.text('gen-size-aspect'), labelled('1:1'));
+      await check.until('and the notice about the background', () => notices(w), [background]);
+      await check.until('its helpers', () => ticked(w), ['builtin:item-single', ICON, NO_TEXT]);
+      await check.until(
+        'with every value, and nothing else',
+        () => written(project(w, 'Items', 'Sword')),
+        {
+          draft: {
+            model_id: 'fake-gen-aspect',
+            controls: {},
+            size: { mode: 'ratio', aspect: '1:1', long_side: 1024 },
+            typed_prompt: '',
+            prompt_helpers: ['builtin:item-single', ICON, NO_TEXT],
+            preset: { id: ICON, name: 'Item, icon', changed: false },
+          },
+          packs: [],
+          export: { grid: { mode: 'px' }, format: 'png' },
         },
-        packs: [],
-        export: { grid: { mode: 'px' }, format: 'png' },
-      });
+      );
     }),
 
     step('Delete the pack, then apply the preset again', async (w) => {
@@ -484,14 +507,14 @@ export default {
       // Another setup first, so that every group has something to set back.
       await ui.choose('pre-row-select', PORTRAIT);
       await check.until('Token, portrait', () => label(w), labelled('Token, portrait'));
-      check.eq('two other helpers', await ticked(w), [PORTRAIT, NO_TEXT]);
+      await check.until('two other helpers', () => ticked(w), [PORTRAIT, NO_TEXT]);
       await helper(w, NO_TEXT).click();
       await check.until(
         'a helper alone is a change',
         () => label(w),
         labelled('Token, portrait · changed'),
       );
-      check.eq('one helper is left', await ticked(w), [PORTRAIT]);
+      await check.until('one helper is left', () => ticked(w), [PORTRAIT]);
       await ui.choose('gen-size-aspect', '3:4');
       await check.until('3:4 is set', () => ui.text('gen-size-aspect'), labelled('3:4'));
       await check.until(
@@ -502,15 +525,18 @@ export default {
 
       await ui.choose('pre-row-select', state.mine);
       await check.until('Ink tokens is applied', () => label(w), labelled(MINE));
-      check.eq('a notice names the missing pack', await notices(w), [
+      await check.until('a notice names the missing pack', () => notices(w), [
         ['pack_missing', `The reference pack "${PACK}" wasn't found.`],
       ]);
-      check.eq('the helpers are set', await ticked(w), [SINGLE]);
-      check.eq('the shape', labelled('1:1')(await ui.text('gen-size-aspect')), true);
+      await check.until('the helpers are set', () => ticked(w), [SINGLE]);
+      await check.until('the shape', () => ui.text('gen-size-aspect'), labelled('1:1'));
       const m = await check.until(
         'it is on disk, without the pack',
         () => written(project(w, 'Tokens', 'Wraith')),
-        (x) => x.draft.preset.id === state.mine && x.packs.length === 0,
+        (x) =>
+          x.draft.preset.id === state.mine &&
+          x.packs.length === 0 &&
+          x.export.target_px_per_square === undefined,
       );
       check.eq(
         'the shape and the helpers',
@@ -543,8 +569,12 @@ export default {
       );
       await check.until('one helper', () => ticked(w), [SINGLE]);
       await openExport(w);
-      check.eq('the grid', await ui.attr('exp-panel-creature-size', 'data-value'), 'grid');
-      check.ok('full resolution', (await plan(w)).startsWith('1024×1024 · Full resolution'));
+      await check.until('the grid', () => ui.attr('exp-panel-creature-size', 'data-value'), 'grid');
+      await check.until(
+        'full resolution',
+        () => plan(w),
+        (t) => t.startsWith('1024×1024 · Full resolution'),
+      );
       check.eq('the same on disk', kept(project(w, 'Tokens', 'Ogre')), ogre);
       await close(w);
       await open(w, 'Wraith');
@@ -563,14 +593,21 @@ export default {
         OLD.generate.typed_prompt,
       );
       await check.until('No preset', () => label(w), labelled('No preset'));
-      check.eq('no helper is ticked', await ticked(w), []);
+      await check.until('no helper is ticked', () => ticked(w), []);
       await openExport(w);
-      check.eq('the grid counts', await ui.attr('exp-panel-creature-size', 'data-value'), 'grid');
-      check.eq('its 128 px', await ui.id('exp-panel-grid-source').inputValue(), '128');
-      check.eq('its target', await target(w), '64');
-      check.eq('WebP', await ui.attr('exp-panel-format-webp', 'data-state'), 'checked');
-      const line = await plan(w);
-      check.ok('today’s export', line.startsWith('256×256 → 128×128 '));
+      await check.until(
+        'the grid counts',
+        () => ui.attr('exp-panel-creature-size', 'data-value'),
+        'grid',
+      );
+      await check.until('its 128 px', () => ui.id('exp-panel-grid-source').inputValue(), '128');
+      await check.until('its target', () => target(w), '64');
+      await check.until('WebP', () => ui.attr('exp-panel-format-webp', 'data-state'), 'checked');
+      const line = await check.until(
+        'today’s export',
+        () => plan(w),
+        (t) => t.startsWith('256×256 → 128×128 '),
+      );
       check.ok('and its file name', line.endsWith(`exports/${OLD.name}_64px.webp`));
       const m = readJson(join(state.old, 'project.json'));
       check.eq('nothing was applied to its draft', m.draft.generate, OLD.generate);
