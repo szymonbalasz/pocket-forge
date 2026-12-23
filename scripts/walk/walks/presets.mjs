@@ -48,6 +48,16 @@ const labelled = (text) => (t) => t.replace('▾', '').trim() === text;
 const target = (w) => w.ui.id('exp-panel-target-ppsq').inputValue();
 const plan = (w) => w.ui.text('exp-panel-plan');
 
+/** `o` without its nulls: null and absent mean the same in both records. */
+const set = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== null));
+
+/** All a preset may write: the New image draft (the references apart) and the export settings. */
+function written(m) {
+  const { references, ...draft } = set(m.draft?.generate);
+  const { last, ...ex } = set(m.export);
+  return { draft, packs: references?.packs ?? [], export: { ...ex, grid: set(ex.grid) } };
+}
+
 /** The ids of the ticked prompt helpers. */
 const ticked = (w) =>
   w.ui.page
@@ -148,14 +158,27 @@ export default {
         () => project(w, 'Tokens', 'Ogre'),
         (x) => !!x.draft?.generate?.preset,
       );
-      check.eq('unchanged', m.draft.generate.preset, {
-        id: TOP_DOWN,
-        name: 'Token, top-down',
-        changed: false,
+      check.eq('with every value, and nothing else', written(m), {
+        draft: {
+          model_id: 'fake-gen-wh',
+          controls: { background: 'transparent' },
+          size: { mode: 'ratio', aspect: '1:1', long_side: 1024 },
+          typed_prompt: '',
+          prompt_helpers: [SINGLE, NO_TEXT],
+          preset: { id: TOP_DOWN, name: 'Token, top-down', changed: false },
+        },
+        packs: [],
+        export: {
+          grid: { mode: 'px' },
+          creature_size: 2,
+          target_px_per_square: 140,
+          format: 'png',
+        },
       });
-      check.eq('with the size', m.export.creature_size, 2);
-      check.eq('and the target', m.export.target_px_per_square, 140);
       check.eq('nothing was submitted', m.jobs, []);
+      const { presets } = settings(w);
+      check.eq('it is the last choice for tokens', presets.last, { token: TOP_DOWN });
+      check.eq('and no preset is saved', presets.items ?? [], []);
     }),
 
     step('Pick the model and type the prompt', async (w) => {
@@ -187,7 +210,7 @@ export default {
     }),
 
     step('Generate, pick a candidate, open Export', async (w) => {
-      const { check, ui } = w;
+      const { check, ui, state } = w;
       await ui.generate({ panel: 'gen', limits: { cap: 50, threshold: 10 } });
       await check.until('the picker shows it', () => ui.id('edt-picker-item').count(), 1);
       await ui.page.keyboard.press('1');
@@ -199,6 +222,16 @@ export default {
         (x) => x.layers.length === 1,
       );
       check.eq('1024 × 1024', [m.layers[0].width, m.layers[0].height], [1024, 1024]);
+      const dir = join(w.app.library, 'Tokens', 'Ogre', '.pforge', 'jobs', m.jobs[0].id);
+      const job = readJson(join(dir, 'job.json'));
+      const [typed, ...helpers] = state.texts;
+      check.eq(
+        'the prompt sent is the one shown',
+        job.final_prompt,
+        `${typed}\n\n${helpers.join(' ')}`,
+      );
+      check.eq('with the background', job.controls.background, 'transparent');
+      check.eq('the job names no preset', job.preset, undefined);
       await openExport(w);
       check.eq('size 2', await ui.attr('exp-panel-creature-size', 'data-value'), '2');
       check.eq('140 px per square', await target(w), '140');
@@ -362,12 +395,18 @@ export default {
         () => project(w, 'Tokens', 'Wraith'),
         (x) => x.draft?.generate?.references?.packs?.length === 1,
       );
-      check.eq('with its label', m.draft.generate.preset, {
-        id: state.mine,
-        name: MINE,
-        changed: false,
+      check.eq('with every value, and nothing else', written(m), {
+        draft: {
+          model_id: 'fake-gen-wh',
+          controls: { background: 'transparent' },
+          size: { mode: 'ratio', aspect: '1:1', long_side: 1024 },
+          typed_prompt: '',
+          prompt_helpers: [SINGLE],
+          preset: { id: state.mine, name: MINE, changed: false },
+        },
+        packs: [{ pack_id: state.pack, name: PACK }],
+        export: { grid: { mode: 'px' }, creature_size: 3, format: 'png' },
       });
-      check.eq('and its size', m.export.creature_size, 3);
       await close(w);
       await openNew(w, 'Tokens', 'Next');
       check.eq(
@@ -407,11 +446,23 @@ export default {
       check.eq('1:1', labelled('1:1')(await ui.text('gen-size-aspect')), true);
       check.eq('and the notice about the background', await notices(w), [background]);
       check.eq('its helpers', await ticked(w), ['builtin:item-single', ICON, NO_TEXT]);
-      await check.until(
+      const m = await check.until(
         'it is on disk',
-        () => project(w, 'Items', 'Sword').draft?.generate?.preset?.id,
-        ICON,
+        () => project(w, 'Items', 'Sword'),
+        (x) => x.draft?.generate?.preset?.id === ICON,
       );
+      check.eq('with every value, and nothing else', written(m), {
+        draft: {
+          model_id: 'fake-gen-aspect',
+          controls: {},
+          size: { mode: 'ratio', aspect: '1:1', long_side: 1024 },
+          typed_prompt: '',
+          prompt_helpers: ['builtin:item-single', ICON, NO_TEXT],
+          preset: { id: ICON, name: 'Item, icon', changed: false },
+        },
+        packs: [],
+        export: { grid: { mode: 'px' }, format: 'png' },
+      });
     }),
 
     step('Delete the pack, then apply the preset again', async (w) => {
@@ -449,11 +500,20 @@ export default {
       check.eq('the helpers are set', await ticked(w), [SINGLE]);
       check.eq('the shape', labelled('1:1')(await ui.text('gen-size-aspect')), true);
       const m = await check.until(
-        'the export: full resolution',
-        () => project(w, 'Tokens', 'Wraith'),
-        (x) => x.export.target_px_per_square === null && x.draft.generate.preset.id === state.mine,
+        'it is on disk, without the pack',
+        () => written(project(w, 'Tokens', 'Wraith')),
+        (x) => x.draft.preset.id === state.mine && x.packs.length === 0,
       );
-      check.eq('the size stays', m.export.creature_size, 3);
+      check.eq(
+        'the shape and the helpers',
+        [m.draft.size.aspect, m.draft.prompt_helpers],
+        ['1:1', [SINGLE]],
+      );
+      check.eq('the export: full resolution, and the size stays', m.export, {
+        grid: { mode: 'px' },
+        creature_size: 3,
+        format: 'png',
+      });
       await check.until('no pack is picked', () => packs(w), []);
       await ui.id('pre-row').scrollIntoViewIfNeeded();
     }),
