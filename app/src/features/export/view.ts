@@ -1,6 +1,7 @@
 // Pure view logic for the Export panel (EXP §7): form → settings, the plan line, the Replace
 // note, Start's state and error wording. No commands here; the store calls the core.
 import type {
+  CreatureSize,
   ExportFormat,
   ExportPhase,
   ExportPlan,
@@ -15,6 +16,8 @@ export interface ExportForm {
   source: string;
   cols: string;
   rows: string;
+  /** Squares a side (tokens only); null = the grid counts, undefined = never set (R170). */
+  creatureSize: CreatureSize | null | undefined;
   target: string;
   format: ExportFormat;
   /** Keep transparency (FR-EXP-37); null = never set, which means on. */
@@ -26,6 +29,7 @@ export const emptyForm: ExportForm = {
   source: '',
   cols: '',
   rows: '',
+  creatureSize: undefined,
   target: '',
   format: 'png',
   keepAlpha: null,
@@ -33,13 +37,23 @@ export const emptyForm: ExportForm = {
 
 const text = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v));
 
-/** The form for settings loaded from the core (`export_get_settings`, FR-EXP-25). */
-export function formOf(s: ExportSettings): ExportForm {
+/** The creature sizes the panel offers (FR-PRE-19). */
+export const CREATURE_SIZE_LABELS: { size: CreatureSize; label: string }[] = [
+  { size: 0.5, label: 'Tiny ½' },
+  { size: 1, label: 'Small or Medium 1' },
+  { size: 2, label: 'Large 2' },
+  { size: 3, label: 'Huge 3' },
+  { size: 4, label: 'Gargantuan 4' },
+];
+
+/** The form for the core's settings (`export_get_settings`, FR-EXP-25). */
+export function formOf(s: Partial<ExportSettings>): ExportForm {
   return {
     mode: s.grid?.mode ?? 'px',
     source: text(s.grid?.source_px_per_square),
     cols: text(s.grid?.cols),
     rows: text(s.grid?.rows),
+    creatureSize: s.creature_size,
     target: text(s.target_px_per_square),
     format: s.format ?? 'png',
     keepAlpha: s.keep_alpha ?? null,
@@ -56,7 +70,9 @@ export function alphaBox(
   return { checked: form.keepAlpha ?? true, reason: null };
 }
 
-export type FieldName = 'source' | 'cols' | 'rows' | 'target';
+/** The fields the user types in. */
+export type TextField = 'source' | 'cols' | 'rows' | 'target';
+export type FieldName = TextField | 'creatureSize';
 
 export interface FieldError {
   /** The form field, or null for a plan-level limit (scale, output size). */
@@ -65,7 +81,7 @@ export interface FieldError {
 }
 
 function parse(
-  field: FieldName,
+  field: TextField,
   raw: string,
   integer: boolean,
 ): { value: number | null } | { error: FieldError } {
@@ -78,23 +94,25 @@ function parse(
 }
 
 /** The settings for the form, or the first field that isn't a number (checked before the core).
- *  Without a grid value the target is disabled and sent as null (FR-EXP-07). */
+ *  Without a creature size or a grid value the target is disabled and sent as null (FR-EXP-07). */
 export function settingsOf(
   form: ExportForm,
 ): { settings: ExportSettingsInput } | { error: FieldError } {
   const hasSource = formHasSource(form);
-  const fields: [FieldName, string, boolean][] = [
+  const fields: [TextField, string, boolean][] = [
     ['source', form.source, false],
     ['cols', form.cols, true],
     ['rows', form.rows, true],
     ['target', form.target, true],
   ];
-  const v: Partial<Record<FieldName, number | null>> = {};
+  const v: Partial<Record<TextField, number | null>> = {};
   for (const [name, raw, int] of fields) {
-    // Only the active grid mode's fields can block.
+    // Only the active grid mode's fields can block, and none while a creature size hides them.
     const active =
-      (name === 'target' && hasSource) ||
-      (form.mode === 'px' ? name === 'source' : name === 'cols' || name === 'rows');
+      name === 'target'
+        ? hasSource
+        : !form.creatureSize &&
+          (form.mode === 'px' ? name === 'source' : name === 'cols' || name === 'rows');
     const r = parse(name, raw, int);
     if ('error' in r) {
       if (active) return r;
@@ -109,6 +127,8 @@ export function settingsOf(
         cols: v.cols ?? null,
         rows: v.rows ?? null,
       },
+      // Never set stays unsaved; "Use the grid" is an explicit null (R170).
+      ...(form.creatureSize === undefined ? {} : { creature_size: form.creatureSize }),
       target_px_per_square: hasSource ? (v.target ?? null) : null,
       format: form.format,
       // Never set stays unsaved (FR-EXP-37).
@@ -117,8 +137,10 @@ export function settingsOf(
   };
 }
 
-/** Whether the target field is usable: the active grid mode gives a source (FR-EXP-07). */
+/** Whether the target field is usable: a creature size or the active grid mode gives a source
+ *  (FR-EXP-07). */
 export function formHasSource(form: ExportForm): boolean {
+  if (form.creatureSize) return true;
   return (form.mode === 'px' ? form.source : form.cols).trim() !== '';
 }
 
@@ -127,6 +149,7 @@ const FIELD_OF: Record<string, FieldName | null> = {
   cols: 'cols',
   rows: 'rows',
   target_px_per_square: 'target',
+  creature_size: 'creatureSize',
 };
 
 /** `invalid_settings{field, limit}` in words, attached to its form field (FR-EXP-06..08). */

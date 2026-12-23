@@ -6,15 +6,19 @@ import {
   api,
   ApiError,
   onEvent,
+  type CreatureSize,
   type Events,
+  type ExportFormat,
   type ExportPhase,
   type ExportPlan,
   type ExportSettingsInput,
 } from '../../api';
+import { projectHasImage } from '../../shared/generateTabs';
 import { projectStore, type LeaveReason } from '../../store/project';
 import {
   emptyForm,
   errorText,
+  formHasSource,
   formOf,
   invalidSettingsError,
   ORIGINAL_FAILED,
@@ -26,6 +30,18 @@ import {
   type OriginalState,
   type PhaseWeights,
 } from './view';
+
+/** What another feature may set at once ({@link applyExportSettings}). */
+export type ExportSettingsPatch = {
+  creature_size?: CreatureSize | null;
+  target_px_per_square?: number | null;
+  format?: ExportFormat;
+};
+export type ExportSettingsListener = (
+  projectId: string,
+  settings: ExportSettingsInput,
+  by: 'user' | 'apply',
+) => void;
 
 export interface ExportRun {
   /** Null until `export_start` returns; events for this project's one export still apply. */
@@ -55,9 +71,11 @@ export interface AgentExport {
 
 export interface ExportState {
   projectId: string | null;
+  /** The project has no image yet (FR-GEN-03): its settings work, a plan and Start don't. */
+  noImage: boolean;
   expanded: boolean;
   form: ExportForm;
-  /** Settings for the form as last accepted by the core. */
+  /** The settings the core last accepted (or loaded); null while they load. */
   settings: ExportSettingsInput | null;
   fieldError: FieldError | null;
   plan: ExportPlan | null;
@@ -84,6 +102,7 @@ export interface ExportState {
 
 const initial: ExportState = {
   projectId: null,
+  noImage: false,
   expanded: false,
   form: emptyForm,
   settings: null,
@@ -120,6 +139,16 @@ const retired = new Set<string>();
 /** Menu exports whose `export_start` / `export_file` hasn't answered yet (#63): their early
  *  events are theirs, never another caller's. */
 let menuStarting = 0;
+/** Loads, edits and applies reach the core one at a time, in the order they were made: each
+ *  sends a whole record, so an older one must never land on a newer one (#79). */
+let turn: Promise<unknown> = Promise.resolve();
+/** Bumped when a load or an apply replaces the form. */
+let rebases = 0;
+/** One list per load or apply on its way: the edits made meanwhile, put back on top of its form. */
+const collecting = new Set<Partial<ExportForm>[]>();
+/** `state.settings` came from the core; false when it couldn't be read. */
+let known = false;
+const settingsListeners = new Set<ExportSettingsListener>();
 /** Cancels the running menu export (#63), set while one of this project's runs. */
 let menuCancel: (() => Promise<void>) | null = null;
 
@@ -212,7 +241,7 @@ function originalReady(): void {
 const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
 async function prefetch(projectId: string): Promise<void> {
-  if (prefetched === projectId) return;
+  if (prefetched === projectId || state.noImage) return;
   prefetched = projectId;
   try {
     const r = await api.export.prefetchOriginal();
@@ -224,6 +253,177 @@ async function prefetch(projectId: string): Promise<void> {
     const { code, message } = codeOf(e);
     set({ original: { kind: 'failed', message: errorText(code, message) } });
   }
+}
+
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const mine = turn.then(run);
+  turn = mine.catch(() => undefined);
+  return mine;
+}
+
+/** The core's settings as the form sends them, so the two compare. */
+function normal(s: Partial<ExportSettingsInput>): ExportSettingsInput {
+  const r = settingsOf(formOf(s));
+  // Numbers from the core always parse.
+  return 'settings' in r ? r.settings : (s as ExportSettingsInput);
+}
+
+const same = (a: ExportSettingsInput | null, b: ExportSettingsInput) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/** The form is what the core has: nothing half typed, refused or on its way. */
+function formAccepted(): boolean {
+  const r = settingsOf(state.form);
+  return 'settings' in r && same(state.settings, r.settings);
+}
+
+/** The core accepted `settings`: whoever listens hears of a change (never of a load). */
+function accepted(settings: ExportSettingsInput, by: 'user' | 'apply'): void {
+  const changed = !same(state.settings, settings);
+  known = true;
+  set({ settings });
+  if (!changed || !state.projectId) return;
+  for (const l of [...settingsListeners]) l(state.projectId, settings, by);
+}
+
+/** The form becomes `settings`, with the edits made meanwhile on top. */
+function rebase(settings: ExportSettingsInput, late: Partial<ExportForm>[]): void {
+  rebases++;
+  const form: ExportForm = Object.assign(formOf(settings), ...late);
+  const r = settingsOf(form);
+  set({ form, ...('error' in r ? { fieldError: r.error, plan: null } : { fieldError: null }) });
+}
+
+/** Why the core refused the settings or the plan. */
+function showRefusal(e: unknown): void {
+  const err = codeOf(e);
+  if (err.code === 'invalid_settings' || err.code === 'invalid_input')
+    set({
+      fieldError: invalidSettingsError(err.field, limitOf(err.detail)),
+      plan: null,
+      planError: null,
+    });
+  else if (err.code === 'no_image') set({ plan: null, fieldError: null, planError: null });
+  else set({ plan: null, fieldError: null, planError: errorText(err.code, err.message) });
+}
+
+/** Plans the accepted settings; the answer counts only while `seq` is the latest. */
+async function planNow(projectId: string, seq: number): Promise<void> {
+  const { settings, noImage } = state;
+  if (!settings) return;
+  if (noImage) {
+    set({ plan: null, planError: null, fieldError: null });
+    return;
+  }
+  const stale = () => seq !== syncSeq || state.projectId !== projectId;
+  try {
+    const plan = await api.export.plan(settings);
+    if (stale()) return;
+    set({ planError: null, fieldError: null });
+    setPlan(plan);
+  } catch (e) {
+    if (!stale()) showRefusal(e);
+  }
+}
+
+/** Reads the project's settings into the form and plans them. Not an edit: nothing is sent back
+ *  (R101, FR-EXP-25: opening never commits). */
+async function load(projectId: string): Promise<void> {
+  const late: Partial<ExportForm>[] = [];
+  collecting.add(late);
+  try {
+    await inTurn(async () => {
+      if (state.projectId !== projectId) return;
+      const s = await api.export.getSettings().catch(() => null);
+      if (state.projectId !== projectId) return;
+      known = s !== null;
+      const settings = normal(s ?? {});
+      set({ settings });
+      rebase(settings, late);
+    });
+  } finally {
+    collecting.delete(late);
+  }
+  // An edit made meanwhile plans itself.
+  if (state.projectId === projectId && !late.length) await planNow(projectId, ++syncSeq);
+}
+
+/** The project got its first image, or an undo took it away (FR-GEN-03, 29). */
+function imageChanged(hasImage: boolean): void {
+  if (state.noImage === !hasImage) return;
+  prefetched = null;
+  set({
+    noImage: !hasImage,
+    plan: null,
+    planError: null,
+    transparent: false,
+    original: { kind: 'loading' },
+  });
+  if (!hasImage || !state.projectId) return;
+  if (state.expanded) void prefetch(state.projectId);
+  void exportStore.refreshPlan();
+}
+
+/** `base` with `patch` on top. As "Use the grid" in the panel, a cleared creature size takes the
+ *  target with it when no grid gives a source (FR-PRE-20). */
+function patched(base: ExportSettingsInput, patch: ExportSettingsPatch): ExportSettingsInput {
+  const out = { ...base };
+  if (patch.creature_size !== undefined) out.creature_size = patch.creature_size;
+  if (patch.format !== undefined) out.format = patch.format;
+  if (patch.target_px_per_square !== undefined)
+    out.target_px_per_square = patch.target_px_per_square;
+  else if (patch.creature_size === null && !formHasSource(formOf(out)))
+    out.target_px_per_square = null;
+  return out;
+}
+
+/** Puts `patch` on top of the settings the core last accepted, for this project only (#79). The
+ *  panel's form, its plan and the display size follow; something half typed in the form goes.
+ *  Resolves once the core has them; rejects with its error, and then nothing has changed. A
+ *  project that isn't the open one (any more) is refused with `unknown_id`. */
+export async function applyExportSettings(
+  projectId: string,
+  patch: ExportSettingsPatch,
+): Promise<void> {
+  const open = () => {
+    const { project, opening } = projectStore.get();
+    // While another project opens, the core may have it already.
+    if (opening !== null || project?.project_id !== projectId)
+      throw new ApiError({
+        code: 'unknown_id',
+        message: 'the project is not open any more',
+        field: 'project_id',
+      });
+    return project;
+  };
+  // Right after an open the panel may not have rendered yet.
+  void exportStore.bind(projectId, projectHasImage(open()));
+  const late: Partial<ExportForm>[] = [];
+  collecting.add(late);
+  try {
+    await inTurn(async () => {
+      open();
+      const base =
+        known && state.settings ? state.settings : normal(await api.export.getSettings());
+      open();
+      const next = patched(base, patch);
+      await api.export.setSettings(next);
+      if (state.projectId !== projectId) return;
+      const settings = normal(next);
+      rebase(settings, late);
+      accepted(settings, 'apply');
+    });
+  } finally {
+    collecting.delete(late);
+  }
+  if (state.projectId === projectId && !late.length) void planNow(projectId, ++syncSeq);
+}
+
+/** Told after every change of the settings the core accepted, never after a load. `by` says who
+ *  made it. Returns the unsubscribe. */
+export function onExportSettings(listener: ExportSettingsListener): () => void {
+  settingsListeners.add(listener);
+  return () => void settingsListeners.delete(listener);
 }
 
 export const exportStore = {
@@ -241,6 +441,9 @@ export const exportStore = {
     prefetched = null;
     held = [];
     menuCancel = null;
+    turn = Promise.resolve();
+    collecting.clear();
+    known = false;
     set(initial);
   },
 
@@ -306,11 +509,18 @@ export const exportStore = {
     return listening;
   },
 
-  /** Follows the open project: loads its settings (FR-EXP-25) and the plan. */
-  async bind(projectId: string | null): Promise<void> {
-    if (state.projectId === projectId) return;
+  /** Follows the open project: loads its settings (FR-EXP-25) and the plan. With no image yet
+   *  there is nothing to plan or decode (FR-GEN-03), but the settings count (#79). */
+  async bind(projectId: string | null, hasImage = true): Promise<void> {
+    if (state.projectId === projectId) {
+      if (projectId) imageChanged(hasImage);
+      return;
+    }
     syncSeq++;
     prefetched = null;
+    // What the old project still had on its way stops by itself.
+    turn = Promise.resolve();
+    known = false;
     // The old project's export (canceled by the close) is no longer ours.
     runSeq++;
     if (state.run?.exportId) retired.add(state.run.exportId);
@@ -319,34 +529,17 @@ export const exportStore = {
       expanded: state.expanded,
       focusTick: state.focusTick,
       projectId,
+      noImage: !hasImage,
     });
     menuCancel = null;
     if (!projectId) return;
     if (state.expanded) void prefetch(projectId);
-    try {
-      const s = await api.export.getSettings();
-      if (state.projectId !== projectId) return;
-      set({ form: formOf(s) });
-    } catch {
-      // No settings yet (or EXP unavailable): keep the empty form.
-    }
-    // Loading isn't an edit: only plan (R101, FR-EXP-25: opening never commits).
-    await exportStore.sync(false);
+    await load(projectId);
   },
 
   /** Re-reads the settings in effect (after a resolved conflict) and re-plans. */
   async reloadSettings(): Promise<void> {
-    const projectId = state.projectId;
-    if (!projectId) return;
-    let form = emptyForm;
-    try {
-      form = formOf(await api.export.getSettings());
-    } catch {
-      // No settings: the empty form, as on open.
-    }
-    if (state.projectId !== projectId) return;
-    set({ form });
-    await exportStore.sync(false);
+    if (state.projectId) await load(state.projectId);
   },
 
   setExpanded(expanded: boolean): void {
@@ -362,14 +555,18 @@ export const exportStore = {
 
   /** A field changed: session settings, then the plan (FR-EXP-25: no commit per keystroke). */
   edit(patch: Partial<ExportForm>): Promise<void> {
-    set({ form: { ...state.form, ...patch } });
+    // "Use the grid" with no grid: a target needs a source, so it goes too (FR-PRE-20).
+    const all =
+      patch.creatureSize === null && !formHasSource({ ...state.form, ...patch })
+        ? { ...patch, target: '' }
+        : patch;
+    for (const late of collecting) late.push(all);
+    set({ form: { ...state.form, ...all } });
     return exportStore.sync();
   },
 
-  /** Sends the form to the core and refreshes the plan; the latest call wins. `push` false (the
-   *  form was just loaded from the core) only plans: the core's settings are already these, and
-   *  sending them would mark them for a commit (R101, FR-EXP-25). */
-  async sync(push = true): Promise<void> {
+  /** Sends the form to the core and refreshes the plan; the latest call's plan wins. */
+  async sync(): Promise<void> {
     const projectId = state.projectId;
     if (!projectId) return;
     const seq = ++syncSeq;
@@ -378,40 +575,39 @@ export const exportStore = {
       set({ fieldError: parsed.error, plan: null, planError: null });
       return;
     }
+    const before = rebases;
     const stale = () => seq !== syncSeq || state.projectId !== projectId;
     try {
-      if (push) {
-        await api.export.setSettings(parsed.settings);
-        if (stale()) return;
-      }
-      const plan = await api.export.plan(parsed.settings);
-      if (stale()) return;
-      set({ settings: parsed.settings, planError: null, fieldError: null });
-      setPlan(plan);
+      const sent = await inTurn(async () => {
+        if (state.projectId !== projectId) return false;
+        // A load or an apply landed first: this edit is on top of its form now.
+        const now = before === rebases ? parsed : settingsOf(state.form);
+        if ('error' in now) return false;
+        await api.export.setSettings(now.settings);
+        if (state.projectId === projectId) accepted(now.settings, 'user');
+        return true;
+      });
+      if (sent && !stale()) await planNow(projectId, seq);
     } catch (e) {
-      if (stale()) return;
-      const err = codeOf(e);
-      if (err.code === 'invalid_settings' || err.code === 'invalid_input')
-        set({
-          fieldError: invalidSettingsError(err.field, limitOf(err.detail)),
-          plan: null,
-          planError: null,
-        });
-      else set({ plan: null, fieldError: null, planError: errorText(err.code, err.message) });
+      if (!stale()) showRefusal(e);
     }
   },
 
-  /** Re-plans with the accepted settings (after an export, the file exists; after the layer stack
-   *  changed, FR-EXP-38). */
+  /** Re-plans the accepted settings (after an export, the file exists; after the layer stack
+   *  changed, FR-EXP-38, or the image did). An edit on its way or refused plans itself. */
   async refreshPlan(): Promise<void> {
-    const { settings, projectId } = state;
-    if (!settings || !projectId) return;
+    const { settings, projectId, noImage } = state;
+    if (!settings || !projectId || noImage || !formAccepted()) return;
+    const stale = () => state.projectId !== projectId || state.settings !== settings;
     try {
       const plan = await api.export.plan(settings);
-      if (state.projectId !== projectId || state.settings !== settings) return;
+      if (stale() || !formAccepted()) return;
+      set({ fieldError: null, planError: null });
       setPlan(plan);
-    } catch {
-      // The next edit re-plans.
+    } catch (e) {
+      // A new image the size doesn't fit (FR-EXP-08): the plan says so. Anything else: the next
+      // edit re-plans.
+      if (!stale() && formAccepted() && codeOf(e).code === 'invalid_settings') showRefusal(e);
     }
   },
 

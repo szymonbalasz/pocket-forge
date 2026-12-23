@@ -105,6 +105,29 @@ describe('export panel view', () => {
     expect(formOf({ source_px_per_square: null, target_px_per_square: null })).toEqual(emptyForm);
   });
 
+  test('FR-PRE-20 a creature size gives the source; the hidden grid keeps its text and never blocks', () => {
+    const f = { ...emptyForm, creatureSize: 2 as const, target: '140', source: 'abc' };
+    expect(formHasSource(f)).toBe(true);
+    expect(settingsOf(f)).toMatchObject({
+      settings: { creature_size: 2, target_px_per_square: 140 },
+    });
+    expect(settingsOf({ ...f, creatureSize: null })).toEqual({
+      error: { field: 'source', message: 'Enter a number' },
+    });
+    expect(invalidSettingsError('creature_size', { one_of: [1] }).field).toBe('creatureSize');
+  });
+
+  test('FR-EXP-06 R170 never set is left out, "Use the grid" is sent as null', () => {
+    const sent = (creatureSize: 1 | null | undefined) => {
+      const parsed = settingsOf({ ...emptyForm, creatureSize });
+      return 'settings' in parsed ? parsed.settings : null;
+    };
+    expect(sent(undefined)).not.toHaveProperty('creature_size');
+    expect(sent(null)).toHaveProperty('creature_size', null);
+    expect(formOf({ creature_size: null }).creatureSize).toBeNull();
+    expect(formOf({}).creatureSize).toBeUndefined();
+  });
+
   test('FR-EXP-37 Keep transparency: hidden when opaque, on by default, off for JPEG', () => {
     const form = { ...emptyForm };
     expect(alphaBox(form, false)).toBeNull();

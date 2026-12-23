@@ -189,8 +189,9 @@ pub(crate) fn settings_output(state: &mut State) -> CoreResult<Value> {
 }
 
 /// `export_set_settings`: validates against the open image (with none yet, the ranges only,
-/// FR-EXP-04), keeps them as session state, marks them for the next draft save and emits `export:settings-changed` when the two px-per-square
-/// values change. Never commits (FR-EXP-25).
+/// FR-EXP-04), keeps them as session state, marks them for the next draft save and emits
+/// `export:settings-changed` when the two px-per-square values change. Never commits
+/// (FR-EXP-25).
 pub(crate) fn set_settings(
     ctx: &Context,
     state: &mut State,
