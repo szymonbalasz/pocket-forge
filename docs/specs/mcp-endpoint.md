@@ -46,7 +46,7 @@ Tier **A** ([feature-tiers](../feature-tiers.md), row "MCP endpoint", #36), star
 | FR-MCP-04 | Each connection presents the token first. A wrong or missing token closes the connection and nothing runs. The token is at least 128 bits from the OS random source, new at each app start, sent as `Authorization: Bearer`, never logged and never in a tool result (OQ-MCP-02). |
 | FR-MCP-05 | The **bridge** is the app exe started as `pocket-forge --mcp-stdio` (OQ-MCP-01, 09). It resolves `<data-dir>` as the app does (`PF_DATA_DIR`, else the default) and re-reads the endpoint file at each tool call, so the app may start after Claude Code, and restart or crash under it. It answers `initialize`, `ping` and `tools/list` itself, from the tool table compiled into the same exe, so the tools are listed even while the app is down. A `tools/call` with no reachable app returns `app_not_running` ("Pocket Forge isn't running. Start it, turn on Agent connections and call again"). The bridge never launches the app (OQ-MCP-03). |
 | FR-MCP-06 | A second app instance on the same data dir that finds a live endpoint file doesn't serve and never overwrites the file (the spike saw the last-started instance take the file and strand the first). Its Settings row says "Another Pocket Forge window serves agents". Instances with different data dirs never see each other's file (OQ-MCP-03, 05). |
-| FR-MCP-07 | The listener binds `127.0.0.1` only. It refuses (403) any request that has an `Origin` header, or a `Host` other than `127.0.0.1:<port>` or `localhost:<port>`. It serves no SSE (GET → 405). |
+| FR-MCP-07 | The listener binds `127.0.0.1` only. It refuses (403) any request that has an `Origin` header, or a `Host` other than `127.0.0.1:<port>` or `localhost:<port>`. It serves no SSE (GET → 405). Before it refuses a request, here or for FR-MCP-04, it reads and drops the rest of the body, up to 16 MiB and 2 s, so the client gets the answer and not a connection reset. |
 | FR-MCP-08 | Settings shows the one-time setup command, built from the running app's own paths, with a Copy button (§7). |
 
 **Tools** (OQ-MCP-06–08, 23, 27, 28)
@@ -280,7 +280,7 @@ None open. Every question was resolved at the gate (#67): the bold pick as writt
 | `iterations_list{project_id}` | `rgn_iterations_list` | |
 | `models_list{operation}` / `model_capabilities{model_id}` | `provider_list_models`, `provider_get_capabilities` | |
 | `prompt_helpers_list{kind}` | `prm_helpers_list` | read only |
-| `presets_list{kind}` | `pre_list` | read only (FR-PRE-25, #79) |
+| `presets_list{kind}` | `pre_list` | that kind's presets, and the owner's last choice for it; read only (FR-PRE-25, #79) |
 | `preset_resolve{project_id, preset_id, model_id}` | `pre_resolve` | the preset's values for that model, for the agent's own inputs; writes nothing (FR-PRE-25, #79) |
 | `references_list{project_id, model_id, references?}` | `ref_list_packs`, `ref_resolve` | |
 | `generate_estimate{project_id, draft}` | `project_get`, `gen_size_fit`, `gen_controls_evaluate`, `gen_job_estimate` (its output carries `final_prompt`, R127, R128) | estimate id, cost, needs, final prompt, size notices |

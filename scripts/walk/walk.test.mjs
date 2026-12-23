@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 
 import { decodePng } from '../lib/png.mjs';
+import { squarePng } from './lib/fixture.mjs';
 import { countPixels, diffAround, everyOther, locate, sameRgb } from './lib/pixels.mjs';
 import { checker, runWalk, slug, step } from './lib/steps.mjs';
 import { cell, summary } from './lib/summary.mjs';
@@ -237,6 +238,13 @@ function withFolder(f) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test('#79 the walks’ own PNGs read back pixel for pixel', () => {
+  const png = decodePng(squarePng(3, (x, y) => [x, y, 7, x === y ? 0 : 255]));
+  assert.deepEqual([png.width, png.height], [3, 3]);
+  assert.deepEqual([...png.rgb.subarray(15, 18)], [2, 1, 7]);
+  assert.deepEqual([...png.alpha], [0, 255, 255, 255, 0, 255, 255, 255, 0]);
+});
 
 test("BL-79 only a folder inside the walk's own may become a library", () =>
   withFolder((top) => {

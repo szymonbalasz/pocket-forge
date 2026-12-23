@@ -123,6 +123,69 @@ test('FR-EXP-19 FR-EXP-27 Start → progress → done toast with copy path, then
   });
 });
 
+/** A token whose image isn't decoded yet: a taller section, and Keep transparency comes late. */
+async function openLateToken(page: Page) {
+  await openExport(page, {
+    name: 'Ogre',
+    kind: 'token',
+    image: { w: 1024, h: 1024 },
+    transparent: true,
+    originalReadyMs: null,
+  });
+  await expandExport(page, false);
+  await expect(page.getByTestId('exp-panel-creature-size')).toBeFocused();
+  await expect(plan(page)).toContainText('exports/Ogre.png');
+  await expect(page.getByTestId('exp-panel-alpha')).toBeHidden();
+}
+
+/** The decode is done: the plan is made again and now knows the transparency. */
+async function decoded(page: Page) {
+  await page.evaluate(() => {
+    (window as unknown as { __pfExp: { originalReady: boolean } }).__pfExp.originalReady = true;
+  });
+  await emit(page, 'project:original-ready', null);
+  await expect(page.getByTestId('exp-panel-alpha')).toBeAttached();
+  await expect(start(page)).toBeEnabled();
+}
+
+const scrollTop = (page: Page) =>
+  page.getByTestId('app-slot-right').evaluate((el) => Math.round(el.scrollTop));
+
+test('EXP §7 Ctrl+E shows the section down to the Export button, also when the plan comes late', async ({
+  page,
+}) => {
+  await openLateToken(page);
+  await expect(start(page)).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('exp-panel-start-reason')).toBeInViewport({ ratio: 1 });
+  await decoded(page);
+  await expect(start(page)).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('exp-panel-creature-size')).toBeFocused();
+
+  // The plan is in: a changed one never scrolls the panel.
+  const top = await scrollTop(page);
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await expect(start(page)).not.toBeInViewport();
+  await emit(page, 'project:original-ready', null);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))));
+  expect(await scrollTop(page)).toBe(top);
+
+  // Too tall for the panel: the focused control wins.
+  await page.setViewportSize({ width: 1280, height: 200 });
+  await page.keyboard.press('Control+e');
+  await expect(page.getByTestId('exp-panel-creature-size')).toBeInViewport({ ratio: 1 });
+  await expect(start(page)).not.toBeInViewport();
+});
+
+test('EXP §7 a person who scrolled before the plan came is not scrolled back', async ({ page }) => {
+  await openLateToken(page);
+  await expect.poll(() => scrollTop(page)).toBeGreaterThan(0);
+  await page.getByTestId('app-slot-right').hover({ position: { x: 20, y: 20 } });
+  await page.mouse.wheel(0, -2000);
+  await expect.poll(() => scrollTop(page)).toBe(0);
+  await decoded(page);
+  expect(await scrollTop(page)).toBe(0);
+});
+
 test('FR-EXP-15 an existing file shows Replace with its size and age', async ({ page }) => {
   await openExport(page, {
     existing: [{ path: 'exports/Crypt.png', bytes: 12.3 * 1024 * 1024, ageMs: 2 * 86400_000 }],

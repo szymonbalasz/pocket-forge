@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 
 use hyper::body::Incoming;
-use hyper::{Method, Request, Response, StatusCode, header};
+use hyper::{HeaderMap, Method, Request, Response, StatusCode, header};
 use hyper_util::rt::TokioIo;
 use pf_core::Core;
 use pf_core::mcp::{McpReason, McpStatus, McpSwitch};
@@ -361,41 +361,50 @@ fn reply(status: StatusCode, body: String, close: bool) -> Response<String> {
 }
 
 /// FR-MCP-07: a `Host` of `127.0.0.1:<port>` or `localhost:<port>` only.
-fn host_ok(req: &Request<Incoming>, port: u16) -> bool {
-    req.headers()
+fn host_ok(headers: &HeaderMap, port: u16) -> bool {
+    headers
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .is_some_and(|h| h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}"))
 }
 
+/// Answers a request without running anything. The rest of its body is read first, or the client
+/// may never see the answer ([`http::discard_body`]). If that was cut short, the connection closes:
+/// there is no next request to find on it. A body over the limit can still end in a reset.
+async fn refuse(status: StatusCode, body: &mut Incoming, close: bool) -> Response<String> {
+    let whole = http::discard_body(body, http::MAX_BODY, http::DISCARD_TIME).await;
+    reply(status, String::new(), close || !whole)
+}
+
 async fn handle(req: Request<Incoming>, conn: &Arc<Conn>) -> Response<String> {
     let shared = &conn.shared;
+    let (head, mut body) = req.into_parts();
     // FR-MCP-07: browsers (and DNS rebinding) send Origin; nothing legitimate here does.
-    if req.headers().contains_key(header::ORIGIN) || !host_ok(&req, shared.port) {
-        return reply(StatusCode::FORBIDDEN, String::new(), true);
+    if head.headers.contains_key(header::ORIGIN) || !host_ok(&head.headers, shared.port) {
+        return refuse(StatusCode::FORBIDDEN, &mut body, true).await;
     }
-    let auth = req
-        .headers()
+    let auth = head
+        .headers
         .get(header::AUTHORIZATION)
         .and_then(|a| a.to_str().ok());
     if !shared.token.accepts(auth) {
         // FR-MCP-04: nothing runs, and the connection closes.
-        return reply(StatusCode::UNAUTHORIZED, String::new(), true);
+        return refuse(StatusCode::UNAUTHORIZED, &mut body, true).await;
     }
     if !conn.authed.swap(true, Ordering::SeqCst) {
         shared.count(1);
     }
-    if req.uri().path() != "/mcp" {
-        return reply(StatusCode::NOT_FOUND, String::new(), false);
+    if head.uri.path() != "/mcp" {
+        return refuse(StatusCode::NOT_FOUND, &mut body, false).await;
     }
-    if req.method() != Method::POST {
+    if head.method != Method::POST {
         // No SSE stream and no session to delete.
-        return reply(StatusCode::METHOD_NOT_ALLOWED, String::new(), false);
+        return refuse(StatusCode::METHOD_NOT_ALLOWED, &mut body, false).await;
     }
-    let body = match http::read_body(req.into_body(), http::MAX_BODY).await {
+    let body = match http::read_body(&mut body, http::MAX_BODY).await {
         Ok(b) => b,
         Err(BodyError::TooLarge) => {
-            return reply(StatusCode::PAYLOAD_TOO_LARGE, String::new(), true);
+            return refuse(StatusCode::PAYLOAD_TOO_LARGE, &mut body, true).await;
         }
         Err(BodyError::Read(_)) => return reply(StatusCode::BAD_REQUEST, String::new(), true),
     };

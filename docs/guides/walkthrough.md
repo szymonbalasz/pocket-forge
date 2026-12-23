@@ -9,6 +9,7 @@ A **walk** is a script that uses the real debug app like a person: real mouse an
 | [`home-and-settings`](../../scripts/walk/walks/home-and-settings.mjs) | Search on Home, Copy diagnostics, Open log folder |
 | [`library-folder`](../../scripts/walk/walks/library-folder.mjs) | The library folder: choose it at first start, change it in Settings, change back |
 | [`transparent-export`](../../scripts/walk/walks/transparent-export.mjs) | A generated token: export with its transparency, with an edit across its outline, as JPEG and without the transparency |
+| [`presets`](../../scripts/walk/walks/presets.mjs) | [Token and item presets](../specs/token-item-presets.md) §13: a new token from a preset and a creature size, a preset of your own with a pack, items on a model with fewer choices, a deleted pack, a restart, a token from before presets |
 
 ## Run it
 

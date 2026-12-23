@@ -75,3 +75,20 @@ function matchesAt(shot, image, ox, oy, tolerance) {
   }
   return true;
 }
+
+/** The canvas around the image (`--pf-bg-0`). The darkest rock on the walks' map is 40, 40, 40. */
+const SURROUND = [0x1b, 0x1b, 0x1b];
+
+/** Where the image is on a picture of the canvas: the box around every pixel that isn't surround. */
+export function imageOn({ width, height, rgb }) {
+  let [left, top, right, bottom] = [width, height, 0, 0];
+  for (let y = 0, i = 0; y < height; y++)
+    for (let x = 0; x < width; x++, i += 3) {
+      if (SURROUND.every((v, c) => Math.abs(rgb[i + c] - v) <= 4)) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x + 1);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y + 1);
+    }
+  return { left, top, right, bottom };
+}

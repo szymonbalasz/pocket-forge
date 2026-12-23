@@ -16,6 +16,7 @@ import { Ui } from './lib/ui.mjs';
 import coreLoop from './walks/core-loop.mjs';
 import homeAndSettings from './walks/home-and-settings.mjs';
 import libraryFolder from './walks/library-folder.mjs';
+import presets from './walks/presets.mjs';
 import promptChat from './walks/prompt-chat.mjs';
 import transparentExport from './walks/transparent-export.mjs';
 
@@ -26,6 +27,7 @@ const WALKS = {
   'home-and-settings': homeAndSettings,
   'library-folder': libraryFolder,
   'transparent-export': transparentExport,
+  presets,
 };
 
 const names = process.argv.slice(2).filter((a) => a !== '--');

@@ -1,11 +1,12 @@
 //! The curated tool table (Appendix A, OQ-MCP-06). **Append-only, one module per build slice**:
-//! slice 1 is [`read`]; slices 3, 4 and 6 add their own modules and one line each to [`all`] and
-//! [`SOURCES`]. A tool maps its input, runs core commands through the [`Adapter`] in a fixed
+//! slice 1 is [`read`]; slices 3, 4 and 6 and the presets add their own modules and one line each
+//! to [`all`] and [`SOURCES`]. A tool maps its input, runs core commands through the [`Adapter`] in a fixed
 //! order and shapes the output (FR-MCP-01); rules that decide outcomes stay in the core.
 
 pub mod generate;
 pub mod jobs;
 pub mod library;
+pub mod presets;
 pub mod read;
 pub mod region;
 
@@ -68,6 +69,7 @@ pub fn all() -> impl Iterator<Item = &'static Tool> {
         region::TOOLS,
         generate::TOOLS,
         jobs::TOOLS,
+        presets::TOOLS,
     ]
     .into_iter()
     .flatten()
@@ -85,6 +87,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("tools/region.rs", include_str!("region.rs")),
     ("tools/generate.rs", include_str!("generate.rs")),
     ("tools/jobs.rs", include_str!("jobs.rs")),
+    ("tools/presets.rs", include_str!("presets.rs")),
 ];
 
 /// `tools/list` entries.
@@ -250,6 +253,8 @@ mod tests {
         "models_list",
         "model_capabilities",
         "prompt_helpers_list",
+        "presets_list",
+        "preset_resolve",
         "references_list",
         "generate_estimate",
         "generate_submit",

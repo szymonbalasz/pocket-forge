@@ -53,6 +53,12 @@ export class Ui {
     return this.id(testId).getAttribute(name);
   }
 
+  /** Opens the select `testId` and clicks its option `value`. */
+  async choose(testId, value) {
+    await this.id(testId).click();
+    await this.page.locator(`[data-testid="${testId}-option"][data-record-id="${value}"]`).click();
+  }
+
   /** The next open dialog answers `paths` instead of showing (a native dialog is outside the
    *  page). Only that one answer is replaced, once; the click that asks for it is real. */
   async answerOpenDialog(paths) {

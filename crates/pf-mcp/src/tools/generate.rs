@@ -94,11 +94,11 @@ fn operation_prop() -> Value {
     json!({"type": "string", "enum": ["generate", "edit_masked"], "description": "generate = New image, edit_masked = region edit"})
 }
 
-fn project_prop() -> Value {
+pub(super) fn project_prop() -> Value {
     id_schema("The open project's id (see app_status)")
 }
 
-fn model_prop() -> Value {
+pub(super) fn model_prop() -> Value {
     json!({"type": "string", "minLength": 1, "maxLength": 200, "description": "A model_id from models_list"})
 }
 
