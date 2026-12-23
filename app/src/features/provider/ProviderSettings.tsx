@@ -57,6 +57,7 @@ function SettingsForm() {
       setResult({ state: 'error', text: messageOf(e) });
     } finally {
       setBusy(null);
+      if (kind !== 'test') providerStore.forgetBalance();
       void providerStore.refresh();
     }
   };

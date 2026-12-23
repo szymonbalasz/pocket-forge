@@ -153,7 +153,8 @@ fn fr_prv_22_balance_is_plan_plus_one_shot_with_the_period_end() {
             "/teams/team_1/limits",
             200,
             json!({
-                "limits": {"creativeUnits": 1500}, "values": {"creativeUnits": 300, "periodEnd": "2026-12-01T00:00:00Z"},
+                "limits": {"creativeUnits": 1500}, "values": {"creativeUnits": 300},
+                "period": {"start": "2026-11-01T00:00:00Z", "end": "2026-12-01T00:00:00Z"},
                 "oneShotCreativeUnits": [{"remaining": 30}, {"remaining": 4}],
             }),
         )],
@@ -191,6 +192,24 @@ fn fr_prv_22_no_team_id_or_401_403_is_unknown() {
             project_id: None,
         });
         assert_eq!(block_on(r.p.balance()).unwrap(), crate::Balance::Unknown);
+    }
+}
+
+/// The balance is read again and again (FR-PRV-42), so a key that can't read the team must not
+/// turn the whole provider to `auth error`. A 401 still does: the key itself was refused.
+#[test]
+fn fr_prv_41_a_403_on_the_balance_keeps_the_connectivity() {
+    for (status, after) in [(403, Connectivity::Ok), (401, Connectivity::AuthError)] {
+        let limits = ex(Method::Get, "/teams/t/limits", status, json!({}));
+        let r = rig_with(vec![get_model(V3), limits], &[V3]);
+        r.p.set_account(ProviderAccount {
+            team_id: Some("t".into()),
+            project_id: None,
+        });
+        block_on(r.p.get_capabilities(V3, Operation::EditMasked)).unwrap();
+        assert_eq!(r.p.connectivity(), Connectivity::Ok);
+        assert_eq!(block_on(r.p.balance()).unwrap(), crate::Balance::Unknown);
+        assert_eq!(r.p.connectivity(), after, "{status}");
     }
 }
 

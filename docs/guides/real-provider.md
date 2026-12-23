@@ -5,7 +5,7 @@ The real Scenario provider runs on your machine only, never in CI (FR-PRV-28, [p
 ## 1. Enter the key (free)
 - Start the app with `corepack pnpm dev:real` (run `corepack pnpm env:init` once first). The console prints a **REAL PROVIDER** banner. `PF_DATA_DIR` and `PF_LIBRARY_DIR` still point into `.pf-dev/`.
 - Click the status chip (or **Settings**). Enter the API key and secret, then **Save**. They go to the OS credential store (`pocket-forge/scenario`) and nowhere else.
-- Optional: enter the team id. Without it the balance shows `unknown`.
+- Optional: enter the team id. Without it the bottom left of the window shows `Balance unknown`. With it, compare the number with the one on the Scenario website once.
 - Click **Test connection**. The chip should read `Scenario · ok`.
 - Next to the chip, the **Real credits** badge stays visible as long as Scenario is active. It shows `no spend cap yet` until your first submit asks you for a spend cap and a per-job threshold.
 
