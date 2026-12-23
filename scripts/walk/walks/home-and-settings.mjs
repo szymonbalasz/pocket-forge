@@ -23,6 +23,11 @@ export default {
       async (w) => {
         const { app, check, ui } = w;
         await app.start();
+        await check.until(
+          'the balance shows at the bottom left',
+          () => ui.text('prv-status-balance'),
+          (t) => /^Balance 1,000 /.test(t ?? ''),
+        );
         await ui.create([titledMap(w.dir, 'Old Crypt'), titledMap(w.dir, 'Harbour')]);
         await ui.id('prj-rail-tokens').click();
         await check.until('Home shows Tokens', () => ui.text('prj-home-title'), 'Tokens');

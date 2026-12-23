@@ -12,11 +12,20 @@ const base: ProviderSeed = {
   testDelayMs: 0,
 };
 
-test('FR-PRV-07 fake mode shows the fake badge with its balance', async ({ page }) => {
+test('FR-PRV-07 fake mode shows the fake badge; FR-PRV-42 its balance at the left end', async ({
+  page,
+}) => {
   await mockProvider(page, { ...base, mode: 'fake' });
   const chip = page.getByTestId('prv-status-chip');
   await expect(chip).toHaveAttribute('data-state', 'fake');
-  await expect(chip).toHaveText('Fake provider · 1,234 fake');
+  await expect(chip).toHaveText('Fake provider');
+  const balance = page.getByTestId('prv-status-balance');
+  await expect(balance).toHaveText('Balance 1,234 fake');
+  // Bottom left: the first segment that shows, at the left edge of the window.
+  const box = (await balance.boundingBox())!;
+  const view = page.viewportSize()!;
+  expect(box.x).toBeLessThan(24);
+  expect(box.y + box.height).toBeGreaterThan(view.height - 32);
 });
 
 test('FR-PRV-06 FR-PRV-07 save clears the fields, stores the key and shows its suffix', async ({
@@ -34,7 +43,8 @@ test('FR-PRV-06 FR-PRV-07 save clears the fields, stores the key and shows its s
   await expect(page.getByTestId('prv-settings-key')).toHaveValue('');
   await expect(page.getByTestId('prv-settings-secret')).toHaveValue('');
   await expect(chip).toHaveAttribute('data-state', 'configured');
-  await expect(chip).toHaveText('Scenario · configured …abcd · unknown');
+  await expect(chip).toHaveText('Scenario · configured …abcd');
+  await expect(page.getByTestId('prv-status-balance')).toHaveText('Balance unknown');
   const sent = (await calls(page)).filter((c) => c.cmd.startsWith('provider_'));
   expect(sent).toContainEqual({
     cmd: 'provider_credentials_set',
@@ -74,7 +84,8 @@ test('FR-PRV-07 an unreachable provider shows offline', async ({ page }) => {
   await chip.click();
   await page.getByTestId('prv-settings-test').click();
   await expect(chip).toHaveAttribute('data-state', 'offline');
-  await expect(chip).toHaveText('offline · unknown');
+  await expect(chip).toHaveText('offline');
+  await expect(page.getByTestId('prv-status-balance')).toHaveAttribute('data-state', 'unknown');
 });
 
 test('FR-PRV-07 a working connection shows ok and the balance', async ({ page }) => {
@@ -83,7 +94,30 @@ test('FR-PRV-07 a working connection shows ok and the balance', async ({ page })
   await chip.click();
   await page.getByTestId('prv-settings-test').click();
   await expect(page.getByTestId('prv-settings-result')).toHaveText('Connected.');
-  await expect(chip).toHaveText('Scenario · ok · 1,234 CU');
+  await expect(chip).toHaveText('Scenario · ok');
+  await expect(page.getByTestId('prv-status-balance')).toHaveText('Balance 1,234 CU');
+});
+
+test('FR-PRV-42 the balance follows a job and opens the settings', async ({ page }) => {
+  await mockProvider(page, { ...base, stored: 'k-wxyz', connectivity: 'ok' });
+  const balance = page.getByTestId('prv-status-balance');
+  await expect(balance).toHaveText('Balance 1,234 CU');
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __pfMockHandlers: Record<string, () => unknown>;
+      __pfMock: { emit(event: string, payload: unknown): void };
+    };
+    w.__pfMockHandlers.provider_balance = () => ({
+      kind: 'known',
+      remaining: 1222,
+      unit: 'CU',
+      period_end: null,
+    });
+    w.__pfMock.emit('rgn:spend', { spend: 12, cap: 50 });
+  });
+  await expect(balance).toHaveText('Balance 1,222 CU');
+  await balance.click();
+  await expect(page.getByTestId('prv-settings-panel')).toBeVisible();
 });
 
 test('FR-PRV-28 the real provider shows a real-credits badge with the spend cap', async ({

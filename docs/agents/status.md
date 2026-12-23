@@ -27,6 +27,10 @@ At most 5 worker sessions at once. Workers are interactive Claude Code sessions 
 | 3 | Transparent project Export ([ADR 0008](../architecture/adr/0008-export-transparency.md)) | `build/alpha-export` | merged (#79) |
 | 2 | A reopened project shows its image whole and centred: BL-83, found by the walks | `fix/canvas-fit` | merged (R169) |
 | 3 | Token and item presets: spec | `spec/token-item-presets` | accepted (#79), with its changes to the other specs |
+| 4 | Presets 1: core commands, built-ins, two helpers (R171) | `build/presets-core` | building |
+| 4 | Presets 2: creature size in the export settings (R170) | `build/creature-size` | building |
+| 4 | Presets 3: the window, against mocked commands | `build/presets-ui` | building |
+| 4 | Presets 4: two MCP tools and the presets walk | `build/presets-mcp` | after 1 and 2 |
 | — | Docs cleanup, gate doc with the 2026-11-10 owner questions | `main` | orchestrator |
 
 **Released:** v0.1.621 is what the installed app offers (promoted 2026-12-23, #79). Later versions are held.

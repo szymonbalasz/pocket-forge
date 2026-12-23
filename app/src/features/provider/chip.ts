@@ -1,5 +1,7 @@
-// The provider status chip's label and state (provider spec §7). Pure, so it is unit tested.
+// The labels and states of the provider status chip and the balance segment (provider spec §7).
+// Pure, so they are unit tested.
 import type { Balance, ProviderStatus, Spend } from '../../api';
+import { dateLabel } from '../../shared/dates';
 
 export type ChipState = 'fake' | 'ok' | 'offline' | 'auth_error' | 'not_configured' | 'configured';
 
@@ -16,6 +18,45 @@ const units = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 export function balanceLabel(balance: Balance | null): string {
   if (!balance || balance.kind === 'unknown') return 'unknown';
   return `${units.format(balance.remaining)} ${balance.unit}`;
+}
+
+export interface BalanceView {
+  /** `stale`: the last known balance, while the provider doesn't report one. */
+  state: 'known' | 'stale' | 'unknown';
+  label: string;
+  title: string;
+}
+
+/** FR-PRV-42: the balance segment; `null` hides it (no usable key, or not read yet). */
+export function balanceViewOf(
+  status: ProviderStatus | null,
+  balance: Balance | null,
+  last: Balance | null,
+): BalanceView | null {
+  if (!status?.configured || status.connectivity === 'auth_error' || !balance) return null;
+  if (balance.kind === 'known') {
+    const end = balance.period_end ? dateLabel(balance.period_end) : '';
+    return {
+      state: 'known',
+      label: `Balance ${balanceLabel(balance)}`,
+      title: `Credits left on the provider account${end ? `; the billing period ends ${end}` : ''}`,
+    };
+  }
+  if (last?.kind === 'known') {
+    return {
+      state: 'stale',
+      label: `Balance ${balanceLabel(last)}`,
+      title: 'Last known balance: the provider isn’t reporting it right now',
+    };
+  }
+  return {
+    state: 'unknown',
+    label: 'Balance unknown',
+    title:
+      status.connectivity === 'offline'
+        ? 'The provider can’t be reached'
+        : 'Enter your team id in Settings to see the balance. If it is there, the key may not be allowed to read it.',
+  };
 }
 
 /** The always-visible real-provider badge (FR-PRV-28): real credits, and the spend cap. */
@@ -37,8 +78,7 @@ export function realBadgeOf(status: ProviderStatus, spend: Spend | null): RealBa
   };
 }
 
-export function chipOf(status: ProviderStatus, balance: Balance | null): Chip {
-  const withBalance = (s: string) => `${s} · ${balanceLabel(balance)}`;
+export function chipOf(status: ProviderStatus): Chip {
   if (status.mode === 'fake') {
     const issue =
       status.connectivity === 'offline'
@@ -48,7 +88,7 @@ export function chipOf(status: ProviderStatus, balance: Balance | null): Chip {
           : '';
     return {
       state: 'fake',
-      label: withBalance(`Fake provider${issue}`),
+      label: `Fake provider${issue}`,
       linksToSettings: false,
     };
   }
@@ -59,13 +99,13 @@ export function chipOf(status: ProviderStatus, balance: Balance | null): Chip {
     case 'auth_error':
       return { state: 'auth_error', label: 'auth error', linksToSettings: true };
     case 'offline':
-      return { state: 'offline', label: withBalance('offline'), linksToSettings: false };
+      return { state: 'offline', label: 'offline', linksToSettings: false };
     case 'ok':
-      return { state: 'ok', label: withBalance('Scenario · ok'), linksToSettings: false };
+      return { state: 'ok', label: 'Scenario · ok', linksToSettings: false };
     default:
       return {
         state: 'configured',
-        label: withBalance(`Scenario · configured …${status.key_suffix ?? ''}`),
+        label: `Scenario · configured …${status.key_suffix ?? ''}`,
         linksToSettings: false,
       };
   }
