@@ -17,7 +17,7 @@ import {
 import { revealLabel } from '../../shared/platform';
 import { projectStore } from '../../store/project';
 import { exportStore } from './store';
-import { errorText, fileNameOf } from './view';
+import { errorText, fileNameOf, invalidSettingsError } from './view';
 
 /** What a menu export does, so Replace can run it again. */
 export type MenuJob =
@@ -77,6 +77,15 @@ const MENU_ERROR: Record<string, string> = {
 };
 
 function messageOf(e: unknown): { code: string; text: string; detail?: unknown } {
+  // The panel's own size doesn't fit the image (a new one, FR-EXP-08): not the file name's fault.
+  if (e instanceof ApiError && e.code === 'invalid_settings' && e.field !== 'dest') {
+    const limit = (e.detail as { limit?: unknown } | null | undefined)?.limit;
+    return {
+      code: e.code,
+      text: `Check the size in the Export panel: ${invalidSettingsError(e.field, limit).message}`,
+      detail: e.detail,
+    };
+  }
   if (e instanceof ApiError)
     return {
       code: e.code,
@@ -160,7 +169,7 @@ function originalReady(): Promise<boolean> {
   });
 }
 
-/** The panel's current grid and target (FR-EXP-30, 31): the settings the core last accepted,
+/** The panel's current size and target (FR-EXP-30, 31): the settings the core last accepted,
  *  else the defaults (no grid, full resolution, PNG). */
 function panelSettings(): ExportSettingsInput {
   return (

@@ -9,6 +9,8 @@ pub const MIN_PX_PER_SQUARE: u32 = 8;
 pub const MAX_PX_PER_SQUARE: u32 = 1024;
 /// Grid size range in cells, for `cols` and `rows` (FR-EXP-06).
 pub const MAX_CELLS: u32 = 1000;
+/// Creature sizes, in squares a side (FR-PRE-19).
+pub const CREATURE_SIZES: [f64; 5] = [0.5, 1.0, 2.0, 3.0, 4.0];
 /// Largest scale (FR-EXP-08, OQ-EXP-05).
 pub const MAX_SCALE: f64 = 4.0;
 /// Largest output side (FR-EXP-08).
@@ -16,13 +18,16 @@ pub const MAX_OUTPUT_SIDE: u32 = 16384;
 /// Width ÷ cols and height ÷ rows may differ by this fraction before "Grid isn't square".
 const SQUARE_TOLERANCE: f64 = 0.01;
 
-/// How the owner describes the grid (FR-EXP-06).
+/// Where the source px per square comes from (FR-EXP-06).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GridInput {
     /// Source px per square, 8–1024.
     PxPerSquare(f64),
     /// Grid size in cells: `cols` 1–1000, optional `rows` 1–1000.
     Cells { cols: u32, rows: Option<u32> },
+    /// A token's squares a side, one of [`CREATURE_SIZES`]: the image's long side fills them
+    /// (FR-PRE-20). The 8–1024 range is for a typed source only.
+    CreatureSize(f64),
 }
 
 /// The bound a setting broke (`invalid_settings{field, limit}`).
@@ -32,6 +37,8 @@ pub enum Limit {
     Max(f64),
     /// The setting needs another one first (target needs a source, FR-EXP-07).
     Requires(&'static str),
+    /// Only these values.
+    OneOf(&'static [f64]),
 }
 
 /// A setting outside its limits (`invalid_settings{field, limit}`).
@@ -94,32 +101,63 @@ fn check_range(field: &'static str, value: f64, min: f64, max: f64) -> Result<()
     }
 }
 
+/// The ranges of the grid input (FR-EXP-06): what can be checked without an image.
+fn check_grid(grid: GridInput) -> Result<(), InvalidSetting> {
+    let cells = f64::from(MAX_CELLS);
+    match grid {
+        GridInput::PxPerSquare(v) => check_range(
+            "source_px_per_square",
+            v,
+            f64::from(MIN_PX_PER_SQUARE),
+            f64::from(MAX_PX_PER_SQUARE),
+        ),
+        GridInput::Cells { cols, rows } => {
+            check_range("cols", f64::from(cols), 1.0, cells)?;
+            rows.map_or(Ok(()), |r| check_range("rows", f64::from(r), 1.0, cells))
+        }
+        GridInput::CreatureSize(v) if CREATURE_SIZES.contains(&v) => Ok(()),
+        GridInput::CreatureSize(_) => Err(invalid("creature_size", Limit::OneOf(&CREATURE_SIZES))),
+    }
+}
+
+/// The ranges of the settings, and that a target has a source: what can be checked before there
+/// is an image (FR-EXP-04). [`plan_size`] adds the limits that need its size.
+pub fn check_ranges(grid: Option<GridInput>, target: Option<u32>) -> Result<(), InvalidSetting> {
+    grid.map_or(Ok(()), check_grid)?;
+    match target {
+        None => Ok(()),
+        Some(_) if grid.is_none() => Err(invalid(
+            "target_px_per_square",
+            Limit::Requires("source_px_per_square"),
+        )),
+        Some(t) => check_range(
+            "target_px_per_square",
+            f64::from(t),
+            f64::from(MIN_PX_PER_SQUARE),
+            f64::from(MAX_PX_PER_SQUARE),
+        ),
+    }
+}
+
 /// Source px per square from the grid input, with the "Grid isn't square" warning (FR-EXP-06).
 pub fn source_px_per_square(
     grid: GridInput,
     width: u32,
     height: u32,
 ) -> Result<(f64, Option<SizeWarning>), InvalidSetting> {
-    let (min, max) = (f64::from(MIN_PX_PER_SQUARE), f64::from(MAX_PX_PER_SQUARE));
-    match grid {
-        GridInput::PxPerSquare(v) => {
-            check_range("source_px_per_square", v, min, max)?;
-            Ok((v, None))
-        }
+    check_grid(grid)?;
+    Ok(match grid {
+        GridInput::PxPerSquare(v) => (v, None),
         GridInput::Cells { cols, rows } => {
-            check_range("cols", f64::from(cols), 1.0, f64::from(MAX_CELLS))?;
             let source = f64::from(width) / f64::from(cols);
-            let mut warning = None;
-            if let Some(rows) = rows {
-                check_range("rows", f64::from(rows), 1.0, f64::from(MAX_CELLS))?;
+            let not_square = rows.is_some_and(|rows| {
                 let by_rows = f64::from(height) / f64::from(rows);
-                if (source - by_rows).abs() > SQUARE_TOLERANCE * source {
-                    warning = Some(SizeWarning::GridNotSquare);
-                }
-            }
-            Ok((source, warning))
+                (source - by_rows).abs() > SQUARE_TOLERANCE * source
+            });
+            (source, not_square.then_some(SizeWarning::GridNotSquare))
         }
-    }
+        GridInput::CreatureSize(squares) => (f64::from(width.max(height)) / squares, None),
+    })
 }
 
 /// Output size and scale for a `width × height` source (FR-EXP-06..08).
@@ -129,6 +167,7 @@ pub fn plan_size(
     grid: Option<GridInput>,
     target: Option<u32>,
 ) -> Result<Sizing, InvalidSetting> {
+    check_ranges(grid, target)?;
     let mut warnings = Vec::new();
     let source = match grid {
         Some(g) => {
@@ -139,22 +178,8 @@ pub fn plan_size(
         None => None,
     };
     let scale = match (source, target) {
-        (_, None) => 1.0,
-        (None, Some(_)) => {
-            return Err(invalid(
-                "target_px_per_square",
-                Limit::Requires("source_px_per_square"),
-            ));
-        }
-        (Some(s), Some(t)) => {
-            check_range(
-                "target_px_per_square",
-                f64::from(t),
-                f64::from(MIN_PX_PER_SQUARE),
-                f64::from(MAX_PX_PER_SQUARE),
-            )?;
-            f64::from(t) / s
-        }
+        (Some(s), Some(t)) => f64::from(t) / s,
+        _ => 1.0,
     };
     if scale > MAX_SCALE {
         return Err(invalid("scale", Limit::Max(MAX_SCALE)));
@@ -272,6 +297,66 @@ mod tests {
         }
         assert!(plan_size(4200, 5600, Some(GridInput::PxPerSquare(8.0)), None).is_ok());
         assert!(plan_size(4200, 5600, Some(GridInput::PxPerSquare(1024.0)), None).is_ok());
+    }
+
+    #[test]
+    fn fr_pre_20_source_is_the_long_side_over_the_squares() {
+        let size = |v: f64| Some(GridInput::CreatureSize(v));
+        // (squares, source on 1024 × 1024, output at 140 px per square)
+        for (squares, source, out) in [
+            (0.5, 2048.0, 70),
+            (1.0, 1024.0, 140),
+            (2.0, 512.0, 280),
+            (3.0, 1024.0 / 3.0, 420),
+            (4.0, 256.0, 560),
+        ] {
+            let s = plan_size(1024, 1024, size(squares), Some(140)).unwrap();
+            assert_eq!(
+                (s.source_px_per_square, s.width, s.height),
+                (Some(source), out, out),
+                "{squares} squares"
+            );
+            assert!(s.warnings.is_empty(), "nothing is enlarged up to size 4");
+            // 4:5: the long side fills the squares, whichever way it lies.
+            let long = f64::from(out);
+            let short = (long * 0.8).round() as u32;
+            let s = plan_size(800, 1000, size(squares), Some(140)).unwrap();
+            assert_eq!(s.source_px_per_square, Some(1000.0 / squares));
+            assert_eq!((s.width, s.height), (short, out), "{squares} squares, 4:5");
+            let s = plan_size(1000, 800, size(squares), Some(140)).unwrap();
+            assert_eq!((s.width, s.height), (out, short), "{squares} squares, 5:4");
+        }
+        // No target: full resolution, as with a grid.
+        assert_eq!(plan_size(800, 1000, size(2.0), None).unwrap().scale, 1.0);
+        // EXP's limits stay: 100 px over 4 squares is 25 px each, and 140 is 5.6 times that.
+        assert_eq!(
+            plan_size(100, 100, size(4.0), Some(140)).unwrap_err(),
+            invalid("scale", Limit::Max(4.0))
+        );
+    }
+
+    #[test]
+    fn fr_pre_19_only_the_five_creature_sizes() {
+        for v in [0.0, 0.25, 1.5, 5.0, -1.0, f64::NAN] {
+            assert_eq!(
+                check_ranges(Some(GridInput::CreatureSize(v)), None).unwrap_err(),
+                invalid("creature_size", Limit::OneOf(&CREATURE_SIZES)),
+                "{v}"
+            );
+        }
+    }
+
+    #[test]
+    fn fr_exp_04_ranges_are_checked_without_an_image() {
+        let size = Some(GridInput::CreatureSize(1.0));
+        assert_eq!(check_ranges(size, Some(140)), Ok(()));
+        assert_eq!(check_ranges(cells(10, Some(10)), Some(70)), Ok(()));
+        assert_eq!(check_ranges(None, None), Ok(()));
+        let field = |g, t| check_ranges(g, t).unwrap_err().field;
+        assert_eq!(field(cells(1001, None), None), "cols");
+        assert_eq!(field(cells(10, Some(0)), None), "rows");
+        assert_eq!(field(size, Some(1025)), "target_px_per_square");
+        assert_eq!(field(None, Some(70)), "target_px_per_square");
     }
 
     #[test]

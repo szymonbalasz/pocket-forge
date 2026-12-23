@@ -80,8 +80,8 @@ impl ExpState {
             self.project_id = Some(id);
             self.session = None;
             self.pending_since = None;
-            let (w, h) = size(p);
-            self.last_emitted = Some(current_settings(self, p).px_per_square(w, h));
+            self.last_emitted =
+                Some(current_settings(self, p).px_per_square(p.manifest.image_size()));
         }
     }
 
@@ -127,17 +127,46 @@ impl ExpState {
     }
 }
 
-/// `layers[0]`'s size (FR-EXP-04 amended); 0 × 0 with no image (FR-GEN-03).
-fn size(p: &OpenProject) -> (u32, u32) {
-    p.manifest.image_size().unwrap_or((0, 0))
+/// The settings the manifest record holds, if any.
+fn saved_settings(p: &OpenProject) -> Option<ExportSettings> {
+    ExportSettings::from_record(p.manifest.export.as_ref(), p.manifest.kind)
+}
+
+/// The settings in effect, if any were ever chosen: this session's, else the manifest record's.
+fn chosen_settings(exp: &ExpState, p: &OpenProject) -> Option<ExportSettings> {
+    exp.session
+        .clone()
+        .filter(|_| exp.project_id == Some(p.manifest.project_id))
+        .or_else(|| saved_settings(p))
 }
 
 /// The settings in effect: this session's, else the manifest record's, else the defaults.
-fn current_settings(exp: &ExpState, p: &OpenProject) -> ExportSettings {
-    exp.session
-        .clone()
-        .or_else(|| ExportSettings::from_record(p.manifest.export.as_ref()))
-        .unwrap_or_else(ExportSettings::defaults)
+pub(crate) fn current_settings(exp: &ExpState, p: &OpenProject) -> ExportSettings {
+    chosen_settings(exp, p).unwrap_or_else(ExportSettings::defaults)
+}
+
+/// A command input's settings for this project: what the caller left out is the project's own
+/// (R170), and a creature size is for tokens only (FR-EXP-06).
+fn input_settings(
+    exp: &ExpState,
+    p: &OpenProject,
+    input: ExportSettings,
+) -> CoreResult<ExportSettings> {
+    input.check_kind(p.manifest.kind)?;
+    Ok(input.or_current(&current_settings(exp, p)))
+}
+
+/// Sends `export:settings-changed` when the source or the target isn't what was last sent
+/// (FR-EXP-26).
+fn emit_px_per_square(ctx: &Context, exp: &mut ExpState, p: &OpenProject) {
+    let values = current_settings(exp, p).px_per_square(p.manifest.image_size());
+    if exp.last_emitted != Some(values) {
+        exp.last_emitted = Some(values);
+        ctx.emit(
+            "export:settings-changed",
+            json!({ "source": values.0, "target": values.1 }),
+        );
+    }
 }
 
 /// What `export_get_settings` / `export_set_settings` return: the settings (when any were ever
@@ -146,14 +175,10 @@ pub(crate) fn settings_output(state: &mut State) -> CoreResult<Value> {
     let State { project, exp, .. } = state;
     let p = project.as_ref().ok_or_else(crate::commands::no_project)?;
     exp.bind(p);
-    let chosen = exp
-        .session
-        .clone()
-        .or_else(|| ExportSettings::from_record(p.manifest.export.as_ref()));
-    let (w, h) = size(p);
+    let chosen = chosen_settings(exp, p);
     let (source, target) = chosen
         .as_ref()
-        .map_or((None, None), |s| s.px_per_square(w, h));
+        .map_or((None, None), |s| s.px_per_square(p.manifest.image_size()));
     let mut out = match chosen.map(|s| s.record_fields()) {
         Some(m) => m,
         None => serde_json::Map::new(),
@@ -163,9 +188,10 @@ pub(crate) fn settings_output(state: &mut State) -> CoreResult<Value> {
     Ok(Value::Object(out))
 }
 
-/// `export_set_settings`: validates against the open image, keeps them as session state, marks
-/// them for the next draft save and emits `export:settings-changed` when the two px-per-square
-/// values change. Never commits (FR-EXP-25).
+/// `export_set_settings`: validates against the open image (with none yet, the ranges only,
+/// FR-EXP-04), keeps them as session state, marks them for the next draft save and emits
+/// `export:settings-changed` when the two px-per-square values change. Never commits
+/// (FR-EXP-25).
 pub(crate) fn set_settings(
     ctx: &Context,
     state: &mut State,
@@ -173,12 +199,10 @@ pub(crate) fn set_settings(
 ) -> CoreResult<bool> {
     let State { project, exp, .. } = state;
     let p = project.as_ref().ok_or_else(crate::commands::no_project)?;
-    p.require_image()?;
     exp.bind(p);
-    let settings = settings.or_current(&current_settings(exp, p));
-    let (w, h) = size(p);
-    settings.sizing(w, h)?;
-    let committed = ExportSettings::from_record(p.manifest.export.as_ref());
+    let settings = input_settings(exp, p, settings)?;
+    settings.check(p.manifest.image_size())?;
+    let committed = saved_settings(p);
     let changed = current_settings(exp, p) != settings;
     exp.session = Some(settings.clone());
     if committed.as_ref() == Some(&settings) {
@@ -186,14 +210,7 @@ pub(crate) fn set_settings(
     } else if changed || exp.pending_since.is_none() {
         exp.pending_since = Some(ctx.now());
     }
-    let values = settings.px_per_square(w, h);
-    if exp.last_emitted != Some(values) {
-        exp.last_emitted = Some(values);
-        ctx.emit(
-            "export:settings-changed",
-            json!({ "source": values.0, "target": values.1 }),
-        );
-    }
+    emit_px_per_square(ctx, exp, p);
     let needs_timer = exp.pending_since.is_some() && !exp.debounce_active;
     if needs_timer {
         exp.debounce_active = true;
@@ -296,15 +313,23 @@ pub(crate) fn on_conflict_resolved(
     exp.bind(p);
     exp.session = None;
     exp.pending_since = None;
-    let (w, h) = size(p);
-    let values = current_settings(exp, p).px_per_square(w, h);
-    if exp.last_emitted != Some(values) {
-        exp.last_emitted = Some(values);
-        ctx.emit(
-            "export:settings-changed",
-            json!({ "source": values.0, "target": values.1 }),
-        );
+    emit_px_per_square(ctx, exp, p);
+}
+
+/// The hook for a commit that may change `layers[0]` (a pick, a dropped base image, a restore):
+/// the source px per square follows the new image, so the display size does too (FR-EXP-26,
+/// FR-PRE-21).
+pub(crate) fn on_base_changed(ctx: &Context, state: &mut State) {
+    let State { project, exp, .. } = state;
+    let Some(p) = project.as_ref() else {
+        return;
+    };
+    if exp.project_id != Some(p.manifest.project_id) {
+        // Nothing read the settings yet, so nothing is known to be out of date but "no source".
+        exp.bind(p);
+        exp.last_emitted = Some((None, None));
     }
+    emit_px_per_square(ctx, exp, p);
 }
 
 /// PRJ's `unsaved` check for EXP (FR-PRJ-21): commits pending settings now; true if a `locked`

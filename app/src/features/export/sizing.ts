@@ -1,11 +1,19 @@
 // Export size maths (FR-EXP-06..08, FR-EXP-11, FR-EXP-14), a mirror of `pf-imaging`
 // `sizing.rs` with the same test vectors. The core owns the real plan (`export_plan`); this copy
 // keeps the mocked core honest until EXP slice 3 and lets the panel name the file it will write.
-import type { CoreErrorShape, ExportFormat, ExportGrid, ExportLimit } from '../../api';
+import type {
+  CoreErrorShape,
+  CreatureSize,
+  ExportFormat,
+  ExportGrid,
+  ExportLimit,
+} from '../../api';
 
 export const MIN_PX_PER_SQUARE = 8;
 export const MAX_PX_PER_SQUARE = 1024;
 export const MAX_CELLS = 1000;
+/** Squares a side (FR-PRE-19). */
+export const CREATURE_SIZES: CreatureSize[] = [0.5, 1, 2, 3, 4];
 export const MAX_SCALE = 4;
 export const MAX_OUTPUT_SIDE = 16384;
 export const WEBP_MAX_SIDE = 16383;
@@ -76,16 +84,22 @@ export function sourcePxPerSquare(
   return { source, warning };
 }
 
-/** Output size and scale for a `width × height` source (FR-EXP-06..08). Throws InvalidSetting. */
+/** Output size and scale for a `width × height` source (FR-EXP-06..08). A creature size counts
+ *  instead of the grid: the long side fills its squares (FR-PRE-20). Throws InvalidSetting. */
 export function planSize(
   width: number,
   height: number,
   grid: ExportGrid | null,
   target: number | null,
+  creatureSize: CreatureSize | null = null,
 ): Sizing {
   const warnings: SizeWarning[] = [];
   let source: number | null = null;
-  if (grid) {
+  if (creatureSize !== null) {
+    if (!CREATURE_SIZES.includes(creatureSize))
+      throw new InvalidSetting('creature_size', { one_of: CREATURE_SIZES });
+    source = Math.max(width, height) / creatureSize;
+  } else if (grid) {
     const s = sourcePxPerSquare(grid, width, height);
     source = s.source;
     if (s.warning) warnings.push(s.warning);

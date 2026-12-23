@@ -39,6 +39,8 @@ export interface ExportSeed {
   recordSaved: boolean;
   /** The base image has transparent pixels (FR-EXP-36). */
   transparent: boolean;
+  /** The project's kind; only a token has a creature size (FR-PRE-19). */
+  kind: 'map' | 'token' | 'item';
 }
 
 export const CRYPT = { w: 4200, h: 5600 };
@@ -58,6 +60,7 @@ export const defaultExportSeed: ExportSeed = {
   webpFallback: false,
   recordSaved: true,
   transparent: false,
+  kind: 'map',
 };
 
 interface EvalInput {
@@ -79,7 +82,7 @@ function evalPlan({ settings, w, h, name, existing }: EvalInput): EvalResult {
     format: 'png',
   };
   try {
-    const size = planSize(w, h, s.grid, s.target_px_per_square);
+    const size = planSize(w, h, s.grid, s.target_px_per_square, s.creature_size);
     const path = exportPath(name, size.target, s.format);
     const mib = 1024 * 1024;
     const full = (w * h * 3) / mib;
@@ -128,6 +131,7 @@ export async function openExport(page: Page, seed: Partial<ExportSeed> = {}): Pr
       const h = (w.__pfMockHandlers ??= {}) as Record<string, (input: Rec) => unknown>;
       w.__pfMockSnapshot = {
         name: seed.name,
+        kind: seed.kind,
         project_dir: projectDir,
         read_only: seed.readOnly,
       };
@@ -161,14 +165,28 @@ export async function openExport(page: Page, seed: Partial<ExportSeed> = {}): Pr
       w.__pfExp = st;
       const fail = (code: string, message: string, extra: Rec = {}) =>
         Promise.reject({ code, message, ...extra });
+      // What the caller left out is the project's own (R170).
+      const own = (settings: Rec): Rec =>
+        st.settings && 'creature_size' in st.settings && !('creature_size' in settings)
+          ? { ...settings, creature_size: st.settings.creature_size }
+          : settings;
       const run = (settings: Rec | null) =>
-        evaluate({
-          settings,
-          w: seed.image.w,
-          h: seed.image.h,
-          name: seed.name,
-          existing: st.existing,
-        });
+        settings?.creature_size && seed.kind !== 'token'
+          ? Promise.resolve({
+              ok: false as const,
+              error: {
+                code: 'invalid_settings',
+                message: 'only tokens have a creature size',
+                field: 'creature_size',
+              } as Rec,
+            })
+          : evaluate({
+              settings,
+              w: seed.image.w,
+              h: seed.image.h,
+              name: seed.name,
+              existing: st.existing,
+            });
       const withSource = (settings: Rec | null, source: number | null) => ({
         ...(settings ?? {}),
         source_px_per_square: source,
@@ -180,7 +198,7 @@ export async function openExport(page: Page, seed: Partial<ExportSeed> = {}): Pr
         return withSource(st.settings, r.ok ? r.source : null);
       };
       h.export_set_settings = async (input) => {
-        const settings = input.settings as Rec;
+        const settings = own(input.settings as Rec);
         const r = await run(settings);
         if (!r.ok) return Promise.reject(r.error);
         st.settings = settings;
@@ -194,7 +212,7 @@ export async function openExport(page: Page, seed: Partial<ExportSeed> = {}): Pr
         return out;
       };
       h.export_plan = async (input) => {
-        const r = await run(input.settings as Rec);
+        const r = await run(own(input.settings as Rec));
         if (!r.ok) return Promise.reject(r.error);
         // Known once the image is decoded (FR-EXP-39).
         return seed.transparent
@@ -232,7 +250,7 @@ export async function openExport(page: Page, seed: Partial<ExportSeed> = {}): Pr
           return fail('invalid_settings', 'the file name must end in .png, .jpg or .webp', {
             field: 'dest',
           });
-        const asked = input.settings as Rec;
+        const asked = own(input.settings as Rec);
         const format = extFormat ?? override ?? (asked.format as string);
         const settings = { ...asked, format };
         const r = await run(settings);
@@ -345,7 +363,8 @@ export function exportState(page: Page): Promise<{
 /** Expands the Export section with Ctrl+E and waits for the original. */
 export async function expandExport(page: Page, waitReady = true): Promise<void> {
   await page.keyboard.press('Control+e');
-  await expect(page.getByTestId('exp-panel-grid-mode')).toBeVisible();
+  // The grid is hidden while a creature size is set; the target always shows.
+  await expect(page.getByTestId('exp-panel-target-ppsq')).toBeVisible();
   if (waitReady)
     await expect(page.getByTestId('exp-panel')).toHaveAttribute('data-state-panel', 'ready');
 }
