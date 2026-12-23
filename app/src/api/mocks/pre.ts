@@ -134,6 +134,9 @@ export function installPreMock(seed: PreMockSeed = {}): void {
       values: copy(input.values as PresetValues),
       builtin: false,
     };
+    // As the core stores it: full resolution is an absent target.
+    if (saved.values.export?.target_px_per_square === null)
+      delete saved.values.export.target_px_per_square;
     if (old) s.items[s.items.indexOf(old)] = saved;
     else s.items.push(saved);
     emit('pre:changed', list());
@@ -192,7 +195,7 @@ export function installPreMock(seed: PreMockSeed = {}): void {
       else
         note(
           'model_missing',
-          `The model ${v.model_id} isn't offered, so the current one stays.`,
+          `The model "${v.model_id}" isn't offered, so the current model stays.`,
           v.model_id,
         );
     }
@@ -209,7 +212,11 @@ export function installPreMock(seed: PreMockSeed = {}): void {
       );
       for (const h of v.helpers)
         if (!usable.some((u) => u.id === h.id))
-          note('helper_missing', `The helper "${h.label}" isn't available, so it's off.`, h.label);
+          note(
+            'helper_missing',
+            `The prompt helper "${h.label}" isn't available, so it is off.`,
+            h.label,
+          );
       const wanted = v.helpers.map((h) => h.id);
       values.prompt_helpers = usable
         .filter((u) => wanted.includes(u.id) || (preset.builtin && u.default_on))
@@ -247,7 +254,7 @@ export function installPreMock(seed: PreMockSeed = {}): void {
       const c = caps.controls.find((x) => x.role === 'background');
       if (c?.allowed.includes(v.background)) values.controls = { [c.name]: v.background };
       else if (v.background === 'transparent')
-        note('background_unavailable', "This model can't make a transparent background");
+        note('background_unavailable', "This model can't make a transparent background.");
     }
 
     // FR-PRE-10.
@@ -257,28 +264,34 @@ export function installPreMock(seed: PreMockSeed = {}): void {
       for (const p of v.packs) {
         const c = cards.find((x) => x.pack_id === p.pack_id);
         if (c) found.push({ pack_id: c.pack_id, name: c.name });
-        else
-          note(
-            'pack_missing',
-            `The pack "${p.pack_name}" wasn't found, so it's skipped.`,
-            p.pack_name,
-          );
+        else note('pack_missing', `The reference pack "${p.pack_name}" wasn't found.`, p.pack_name);
       }
       values.packs = found;
       if (found.length && !caps.slots.length)
-        note('references_unavailable', "This model takes no references, so the packs aren't sent.");
+        note(
+          'references_unavailable',
+          "This model takes no references, so the picked packs aren't sent.",
+        );
     }
 
     // FR-PRE-22: size 1 only for a target with neither a creature size nor a grid.
     if (v.export) {
-      const out: Rec = { ...v.export };
+      const out: Rec = {
+        ...(preset.kind === 'token'
+          ? { target_px_per_square: v.export.target_px_per_square ?? null }
+          : {}),
+        format: v.export.format,
+      };
       if (preset.kind === 'token' && v.export.target_px_per_square && input.project_id) {
         type G = { source_px_per_square?: number | null; cols?: number | null };
         const now = (await Promise.resolve(ask('export_get_settings')).catch(() => null)) as
           { creature_size?: number | null; grid?: G } | null | undefined;
         if (!now?.creature_size && !now?.grid?.source_px_per_square && !now?.grid?.cols) {
           out.creature_size = 1;
-          note('creature_size_set', 'The creature size is set to 1 square.');
+          note(
+            'creature_size_set',
+            'The creature size is set to 1, because the target px per square needs one.',
+          );
         }
       }
       values.export = out;

@@ -467,8 +467,7 @@ export function createPresetFlow(host: PresetHost) {
       exportSeen = now;
       if (by !== 'user' || !before) return;
       // An item preset sets no target.
-      const target =
-        now.target !== before.target && (!known || ex?.target_px_per_square !== undefined);
+      const target = now.target !== before.target && known?.kind !== 'item';
       if (!target && now.format === before.format) return;
       const was = get().preset;
       edited('export');

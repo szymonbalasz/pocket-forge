@@ -1665,7 +1665,7 @@ export interface PresetValues {
   background?: 'transparent' | 'opaque';
   packs?: { pack_id: string; pack_name: string }[];
   model_id?: string;
-  /** `target_px_per_square`: tokens only; null = full resolution. */
+  /** `target_px_per_square`: tokens only; null or absent = full resolution. */
   export?: { target_px_per_square?: number | null; format: ExportFormat };
 }
 

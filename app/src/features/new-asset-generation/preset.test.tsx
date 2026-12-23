@@ -435,6 +435,28 @@ describe('the label', () => {
     expect(gen.get().preset?.changed).toBe(true);
   });
 
+  test('FR-PRE-12 a target set after a full-resolution preset counts; on an item preset none does', async () => {
+    await setup();
+    // The core lists a full-resolution preset without its target.
+    const full = await handlers().pre_save!({
+      kind: 'token',
+      name: 'Full',
+      values: { export: { target_px_per_square: null, format: 'png' } },
+    });
+    await pick((full as Preset).id);
+    expect(ex.calls.at(-1)![1]).toEqual({ target_px_per_square: null, format: 'png' });
+    expect(screen.getByTestId('pre-row-summary').textContent).toBe('full resolution PNG');
+    await userExport({ target_px_per_square: 140 });
+    expect(gen.get().preset?.changed).toBe(true);
+    act(() => projectStore.reset());
+    cleanup();
+    fake.uninstall();
+    await setup({ kind: 'item' });
+    await pick('builtin:item-icon');
+    await userExport({ target_px_per_square: 70 });
+    expect(gen.get().preset?.changed).toBe(false);
+  });
+
   test('FR-PRE-12 picking or removing a pack counts only if the preset holds packs; ticks never do', async () => {
     const pack = async () =>
       ((await handlers().ref_list_packs!({})) as { pack_id: string; name: string }[]).find(
