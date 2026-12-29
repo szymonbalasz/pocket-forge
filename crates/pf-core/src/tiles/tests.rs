@@ -88,6 +88,16 @@ fn wait_built(e: &Env, key: &str) {
     }
 }
 
+/// The build's last event comes just after it stops counting as building (`BuildJob::run`), so
+/// `wait_built` alone can look too early on a loaded machine.
+fn wait_event(e: &Env, name: &str) {
+    let t = Instant::now();
+    while !e.events.names().iter().any(|n| n == name) {
+        assert!(t.elapsed() < Duration::from_secs(60), "no {name}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn scheme_path(url: &str) -> &str {
     let i = url.find("/t/").or_else(|| url.find("/i/")).unwrap();
     &url[i..]
@@ -168,7 +178,7 @@ fn fr_edt_07_fr_edt_09_builds_smallest_first_and_serves_every_tile() {
 
     wait_built(&e, &key);
     assert_eq!(progress_levels(&e, &key), [2, 1, 0], "smallest first");
-    assert!(e.events.names().contains(&"edt:tiles-ready".to_string()));
+    wait_event(&e, "edt:tiles-ready");
     let dir = cache_root(&e.core.ctx.data_dir).join(&key);
     let file: PyramidFile =
         serde_json::from_slice(&std::fs::read(dir.join(PYRAMID_FILE)).unwrap()).unwrap();
@@ -238,7 +248,7 @@ fn fr_edt_10_aborted_build_is_never_served_and_rebuilt_on_reopen() {
     let key = desc["key"].as_str().unwrap().to_owned();
     wait_built(&e, &key);
     assert_eq!(progress_levels(&e, &key), [2, 1]);
-    assert!(e.events.names().contains(&"edt:tiles-failed".to_string()));
+    wait_event(&e, "edt:tiles-failed");
     // Levels 2 and 1 are served; level 0 is not built: 425.
     assert_eq!(
         e.core
